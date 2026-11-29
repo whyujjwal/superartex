@@ -15,7 +15,10 @@ import { copyText } from "@/lib/utils";
 
 import { ReportFind } from "./report-find";
 
-type ReportState = { status: "loading" | "error"; text?: string } | { status: "ready"; text: string };
+type ReportSnapshot = { text: string; loadedAt: Date };
+type ReportState =
+  | { status: "loading" | "error"; snapshot?: ReportSnapshot }
+  | { status: "ready"; snapshot: ReportSnapshot };
 type ReportSection = { id: string; heading: HTMLHeadingElement; label: string };
 
 export function ReportTab({ taskId }: { taskId: string }) {
@@ -29,9 +32,10 @@ function TaskReport({ taskId }: { taskId: string }) {
   const preview = React.useRef<HTMLElement>(null);
   const copyTimeout = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const titleId = React.useId();
+  const { snapshot } = state;
   const loading = state.status === "loading";
-  const hasLoaded = state.text !== undefined;
-  const report = state.text ?? "";
+  const hasLoaded = snapshot !== undefined;
+  const report = snapshot?.text ?? "";
   const safeTaskId = taskId.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 80) || "unknown";
   const reportFileStem = `task-${safeTaskId}-report`;
   const print = useReportPrint(report ? reportFileStem : null);
@@ -41,10 +45,10 @@ function TaskReport({ taskId }: { taskId: string }) {
     const controller = new AbortController();
     api.report(taskId, controller.signal).then(
       (text) => {
-        if (!controller.signal.aborted) setState({ status: "ready", text });
+        if (!controller.signal.aborted) setState({ status: "ready", snapshot: { text, loadedAt: new Date() } });
       },
       () => {
-        if (!controller.signal.aborted) setState((current) => ({ status: "error", text: current.text }));
+        if (!controller.signal.aborted) setState((current) => ({ status: "error", snapshot: current.snapshot }));
       },
     );
     return () => controller.abort();
@@ -116,7 +120,7 @@ function TaskReport({ taskId }: { taskId: string }) {
   }
 
   function loadReport() {
-    setState((current) => (current.status === "loading" ? current : { status: "loading", text: current.text }));
+    setState((current) => (current.status === "loading" ? current : { status: "loading", snapshot: current.snapshot }));
   }
 
   return (
@@ -162,6 +166,14 @@ function TaskReport({ taskId }: { taskId: string }) {
         </div>
       </CardHeader>
       <CardContent>
+        {snapshot && (
+          <p className="mb-2 text-muted-foreground text-xs">
+            Last loaded{" "}
+            <time dateTime={snapshot.loadedAt.toISOString()}>
+              {snapshot.loadedAt.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}
+            </time>
+          </p>
+        )}
         {hasLoaded && loading && (
           <p role="status" className="mb-2 text-muted-foreground text-sm">
             Refreshing report…
