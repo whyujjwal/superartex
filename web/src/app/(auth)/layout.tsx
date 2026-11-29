@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { APP_CONFIG } from "@/config/app-config";
 
 import styles from "./auth.module.css";
+import { AuthConnectionStatus } from "./auth-connection-status";
 
 export default function AuthLayout({ children }: { readonly children: ReactNode }) {
   return (
@@ -12,7 +13,10 @@ export default function AuthLayout({ children }: { readonly children: ReactNode 
         <span className={styles.wordmark}>{APP_CONFIG.name}</span>
       </header>
       <main className={styles.main}>
-        <div className={styles.content}>{children}</div>
+        <div className={styles.content}>
+          <AuthConnectionStatus />
+          {children}
+        </div>
       </main>
     </div>
   );
