@@ -25,10 +25,11 @@ const shortcuts = [
   { label: "Toggle sidebar", key: TOGGLE_SIDEBAR_KEY },
 ];
 
-export function KeyboardShortcutsDialog() {
+export function KeyboardShortcutsDialog({ showPageSearch = true }: { showPageSearch?: boolean }) {
   const switchId = useId();
   const shortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
   const setShortcutsEnabled = usePreferencesStore((state) => state.setWorkspaceShortcutsEnabled);
+  const availableShortcuts = showPageSearch ? shortcuts : shortcuts.filter(({ key }) => key !== SEARCH_PAGES_KEY);
 
   function changeShortcutsEnabled(enabled: boolean) {
     setShortcutsEnabled(enabled);
@@ -64,7 +65,7 @@ export function KeyboardShortcutsDialog() {
         </div>
         {shortcutsEnabled && (
           <dl className="divide-y divide-border">
-            {shortcuts.map(({ label, key }) => (
+            {availableShortcuts.map(({ label, key }) => (
               <div key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
                 <dt className="font-medium">{label}</dt>
                 <dd className="flex items-center gap-1.5">
