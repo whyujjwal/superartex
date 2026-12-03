@@ -16,8 +16,12 @@ const compiled = ts.transpileModule(
 function mountPasswordInput(props = {}) {
   const exports = {};
   const state = [];
+  const effects = [];
+  const timers = new Map();
   let nextState = 0;
-  let cleanup;
+  let nextEffect = 0;
+  let nextTimer = 0;
+  let clock = 0;
   const visibilityListeners = new Set();
   const document = {
     visibilityState: "visible",
@@ -30,8 +34,12 @@ function mountPasswordInput(props = {}) {
   };
   const imports = {
     react: {
-      useEffect(effect) {
-        cleanup ??= effect();
+      useEffect(effect, dependencies) {
+        const index = nextEffect++;
+        const previous = effects[index];
+        if (previous && dependencies.every((value, index) => Object.is(value, previous.dependencies[index]))) return;
+        previous?.cleanup?.();
+        effects[index] = { dependencies, cleanup: effect() };
       },
       useState(initial) {
         const index = nextState++;
@@ -45,19 +53,39 @@ function mountPasswordInput(props = {}) {
     "@/components/ui/input": { Input: "input" },
     "@/lib/utils": { cn: (...classes) => classes.filter(Boolean).join(" ") },
   };
-  runInNewContext(compiled, { exports, require: (name) => imports[name], document });
+  runInNewContext(compiled, {
+    exports,
+    require: (name) => imports[name],
+    document,
+    setTimeout(callback, delay) {
+      const id = nextTimer++;
+      timers.set(id, { callback, expires: clock + delay });
+      return id;
+    },
+    clearTimeout: (id) => timers.delete(id),
+  });
   return {
     render() {
       nextState = 0;
+      nextEffect = 0;
       return exports.PasswordInput({ id: "password", ...props });
     },
+    advance(milliseconds) {
+      clock += milliseconds;
+      for (const [id, { callback, expires }] of timers) {
+        if (expires > clock) continue;
+        timers.delete(id);
+        callback();
+      }
+    },
+    timers,
     visibilityListeners,
     setVisibility(visibilityState) {
       document.visibilityState = visibilityState;
       for (const listener of visibilityListeners) listener();
     },
     unmount() {
-      cleanup?.();
+      for (const { cleanup } of effects) cleanup?.();
     },
   };
 }
@@ -133,10 +161,52 @@ test("switching away remasks a revealed setup token and keeps its value", () => 
   assert.equal(input().type, "text");
 });
 
-test("unmounting removes the password visibility listener", () => {
+test("a revealed password re-masks after 30 seconds without changing its value", () => {
+  const fixture = mountPasswordInput({ value: "synthetic-password" });
+  const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
+  const reveal = () => findElement(fixture.render(), (element) => element.type === "button").props;
+
+  reveal().onClick();
+  assert.equal(input().type, "text");
+  fixture.advance(29_999);
+  assert.equal(input().type, "text");
+  fixture.advance(1);
+  assert.equal(input().type, "password");
+  assert.equal(input().value, "synthetic-password");
+  assert.equal(reveal()["aria-label"], "Show password");
+});
+
+test("re-revealing after manual or background re-masking gets a fresh 30 seconds", () => {
   const fixture = mountPasswordInput();
+  const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
+  const reveal = () => findElement(fixture.render(), (element) => element.type === "button").props;
+
+  for (const hide of [() => reveal().onClick(), () => fixture.setVisibility("hidden")]) {
+    reveal().onClick();
+    assert.equal(input().type, "text");
+    fixture.advance(10_000);
+    hide();
+    assert.equal(input().type, "password");
+    assert.equal(fixture.timers.size, 0);
+    fixture.setVisibility("visible");
+    reveal().onClick();
+    assert.equal(input().type, "text");
+    fixture.advance(29_999);
+    assert.equal(input().type, "text");
+    fixture.advance(1);
+    assert.equal(input().type, "password");
+  }
+});
+
+test("unmounting removes the password visibility listener and an active expiry timer", () => {
+  const fixture = mountPasswordInput();
+  const reveal = findElement(fixture.render(), (element) => element.type === "button").props;
+  assert.equal(fixture.timers.size, 0);
+  reveal.onClick();
   fixture.render();
+  assert.equal(fixture.timers.size, 1);
   assert.equal(fixture.visibilityListeners.size, 1);
   fixture.unmount();
+  assert.equal(fixture.timers.size, 0);
   assert.equal(fixture.visibilityListeners.size, 0);
 });

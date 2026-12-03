@@ -123,6 +123,8 @@ function fixture({
     exports: passwordInput,
     require: (name) => imports[name],
     document: { addEventListener: noop, removeEventListener: noop },
+    setTimeout: noop,
+    clearTimeout: noop,
   });
   runInNewContext(setup ? setupForm : login ? loginForm : changePasswordForm, {
     exports,

@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
+const PASSWORD_REVEAL_DURATION_MS = 30_000;
+
 type PasswordInputProps = Omit<ComponentProps<typeof Input>, "id" | "type"> & {
   id: string;
   passwordLabel?: string;
@@ -31,6 +33,13 @@ export function PasswordInput({
     document.addEventListener("visibilitychange", hideOnBackground);
     return () => document.removeEventListener("visibilitychange", hideOnBackground);
   }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+
+    const expiry = setTimeout(() => setVisible(false), PASSWORD_REVEAL_DURATION_MS);
+    return () => clearTimeout(expiry);
+  }, [visible]);
 
   return (
     <div>
