@@ -19,6 +19,7 @@ type ReportSnapshot = { text: string; loadedAt: Date };
 type ReportState =
   | { status: "loading" | "error"; snapshot?: ReportSnapshot }
   | { status: "ready"; snapshot: ReportSnapshot };
+type ReportFormat = "markdown" | "plain text";
 type ReportSection = { id: string; heading: HTMLHeadingElement; label: string };
 
 export function ReportTab({ taskId }: { taskId: string }) {
@@ -62,11 +63,16 @@ function TaskReport({ taskId }: { taskId: string }) {
     };
   }, []);
 
-  async function copyReport(format: "markdown" | "plain text") {
+  function getReportText(format: ReportFormat) {
+    if (format === "markdown") return report;
+    const text = preview.current?.innerText;
+    return text?.trim() ? text : undefined;
+  }
+
+  async function copyReport(format: ReportFormat) {
     if (!report || !mounted.current) return;
-    const plainText = format === "plain text";
-    const text = plainText ? preview.current?.innerText : report;
-    if (!text || (plainText && !text.trim())) {
+    const text = getReportText(format);
+    if (!text) {
       toast.error("No report text to copy");
       return;
     }
@@ -76,7 +82,7 @@ function TaskReport({ taskId }: { taskId: string }) {
       toast.error("Copy failed; please select the text and copy it manually");
       return;
     }
-    if (plainText) {
+    if (format === "plain text") {
       toast.success("Plain text copied");
       return;
     }
@@ -103,13 +109,21 @@ function TaskReport({ taskId }: { taskId: string }) {
     }
   }
 
-  function download() {
+  function downloadReport(format: ReportFormat) {
     if (!report || !mounted.current) return;
 
-    const url = URL.createObjectURL(new Blob([report], { type: "text/markdown;charset=utf-8" }));
+    const text = getReportText(format);
+    if (!text) {
+      toast.error("No report text to download");
+      return;
+    }
+    const markdown = format === "markdown";
+    const type = markdown ? "text/markdown" : "text/plain";
+    const extension = markdown ? "md" : "txt";
+    const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${reportFileStem}.md`;
+    link.download = `${reportFileStem}.${extension}`;
     try {
       document.body.appendChild(link);
       link.click();
@@ -140,8 +154,11 @@ function TaskReport({ taskId }: { taskId: string }) {
               <Button type="button" size="sm" variant="outline" onClick={() => void copyReport("plain text")}>
                 Copy plain text
               </Button>
-              <Button type="button" size="sm" variant="outline" onClick={download}>
+              <Button type="button" size="sm" variant="outline" onClick={() => downloadReport("markdown")}>
                 <DownloadIcon aria-hidden="true" /> Download
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => downloadReport("plain text")}>
+                Download plain text
               </Button>
               <Button type="button" size="sm" variant="outline" onClick={print}>
                 <PrinterIcon aria-hidden="true" /> Print
