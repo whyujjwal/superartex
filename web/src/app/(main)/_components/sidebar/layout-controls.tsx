@@ -86,7 +86,7 @@ export function LayoutControls() {
   const setUiScale = usePreferencesStore((s) => s.setUiScale);
   const setMotion = usePreferencesStore((s) => s.setMotion);
   const setFocusOutline = usePreferencesStore((s) => s.setFocusOutline);
-  const focusOutlineLabelId = useId();
+  const appearanceId = useId();
   const importInput = useRef<HTMLInputElement>(null);
   const importSequence = useRef(0);
   const restoreDefaultsButton = useRef<HTMLButtonElement>(null);
@@ -251,20 +251,29 @@ export function LayoutControls() {
         align="end"
         collisionPadding={8}
         className="max-h-(--radix-popover-content-available-height) max-w-(--radix-popover-content-available-width) overflow-y-auto"
+        aria-labelledby={`${appearanceId}-title`}
       >
         <div className="flex flex-col gap-5">
           <div className="space-y-1.5">
-            <h4 className="font-medium text-sm leading-none">Preferences</h4>
+            <h4 id={`${appearanceId}-title`} className="font-medium text-sm leading-none">
+              Preferences
+            </h4>
             <p className="text-muted-foreground text-xs">Customize your dashboard layout preferences.</p>
           </div>
           <div className="space-y-3 **:data-[slot=toggle-group]:w-full **:data-[slot=toggle-group-item]:flex-1 **:data-[slot=toggle-group-item]:text-xs">
             <div className="space-y-1">
-              <Label className="font-medium text-xs">Theme Preset</Label>
+              <Label
+                id={`${appearanceId}-theme-preset-label`}
+                htmlFor={`${appearanceId}-theme-preset`}
+                className="font-medium text-xs"
+              >
+                Theme Preset
+              </Label>
               <Select value={themePreset} onValueChange={onThemePresetChange}>
-                <SelectTrigger size="sm" className="w-full text-xs">
+                <SelectTrigger id={`${appearanceId}-theme-preset`} size="sm" className="w-full text-xs">
                   <SelectValue placeholder="Preset" />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent aria-labelledby={`${appearanceId}-theme-preset-label`}>
                   <SelectGroup>
                     {THEME_PRESET_OPTIONS.map((preset) => (
                       <SelectItem key={preset.value} className="text-xs" value={preset.value}>
@@ -284,12 +293,14 @@ export function LayoutControls() {
             </div>
 
             <div className="space-y-1">
-              <Label className="font-medium text-xs">Fonts</Label>
+              <Label id={`${appearanceId}-font-label`} htmlFor={`${appearanceId}-font`} className="font-medium text-xs">
+                Fonts
+              </Label>
               <Select value={font} onValueChange={onFontChange}>
-                <SelectTrigger size="sm" className="w-full text-xs">
+                <SelectTrigger id={`${appearanceId}-font`} size="sm" className="w-full text-xs">
                   <SelectValue placeholder="Select font" />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent aria-labelledby={`${appearanceId}-font-label`}>
                   <SelectGroup>
                     {fontOptions.map((font) => (
                       <SelectItem key={font.key} className="text-xs" value={font.key}>
@@ -302,11 +313,11 @@ export function LayoutControls() {
             </div>
 
             <div className="space-y-1">
-              <Label id="ui-scale-label" className="font-medium text-xs">
+              <Label id={`${appearanceId}-ui-scale-label`} className="font-medium text-xs">
                 UI Scale
               </Label>
               <ToggleGroup
-                aria-labelledby="ui-scale-label"
+                aria-labelledby={`${appearanceId}-ui-scale-label`}
                 size="sm"
                 spacing={0}
                 variant="outline"
@@ -323,11 +334,11 @@ export function LayoutControls() {
             </div>
 
             <div className="space-y-1">
-              <Label id="motion-label" className="font-medium text-xs">
+              <Label id={`${appearanceId}-motion-label`} className="font-medium text-xs">
                 Motion
               </Label>
               <ToggleGroup
-                aria-labelledby="motion-label"
+                aria-labelledby={`${appearanceId}-motion-label`}
                 size="sm"
                 spacing={0}
                 variant="outline"
@@ -344,11 +355,11 @@ export function LayoutControls() {
             </div>
 
             <div className="space-y-1">
-              <Label id={focusOutlineLabelId} className="font-medium text-xs">
+              <Label id={`${appearanceId}-focus-outline-label`} className="font-medium text-xs">
                 Focus outline
               </Label>
               <ToggleGroup
-                aria-labelledby={focusOutlineLabelId}
+                aria-labelledby={`${appearanceId}-focus-outline-label`}
                 size="sm"
                 spacing={0}
                 variant="outline"
@@ -365,8 +376,11 @@ export function LayoutControls() {
             </div>
 
             <div className="space-y-1">
-              <Label className="font-medium text-xs">Theme Mode</Label>
+              <Label id={`${appearanceId}-theme-mode-label`} className="font-medium text-xs">
+                Theme Mode
+              </Label>
               <ToggleGroup
+                aria-labelledby={`${appearanceId}-theme-mode-label`}
                 size="sm"
                 spacing={0}
                 variant="outline"
@@ -387,8 +401,11 @@ export function LayoutControls() {
             </div>
 
             <div className="space-y-1">
-              <Label className="font-medium text-xs">Page Layout</Label>
+              <Label id={`${appearanceId}-page-layout-label`} className="font-medium text-xs">
+                Page Layout
+              </Label>
               <ToggleGroup
+                aria-labelledby={`${appearanceId}-page-layout-label`}
                 size="sm"
                 spacing={0}
                 variant="outline"
@@ -406,8 +423,11 @@ export function LayoutControls() {
             </div>
 
             <div className="space-y-1">
-              <Label className="font-medium text-xs">Navbar Behavior</Label>
+              <Label id={`${appearanceId}-navbar-behavior-label`} className="font-medium text-xs">
+                Navbar Behavior
+              </Label>
               <ToggleGroup
+                aria-labelledby={`${appearanceId}-navbar-behavior-label`}
                 size="sm"
                 spacing={0}
                 variant="outline"
@@ -425,8 +445,11 @@ export function LayoutControls() {
             </div>
 
             <div className="space-y-1">
-              <Label className="font-medium text-xs">Sidebar Style</Label>
+              <Label id={`${appearanceId}-sidebar-style-label`} className="font-medium text-xs">
+                Sidebar Style
+              </Label>
               <ToggleGroup
+                aria-labelledby={`${appearanceId}-sidebar-style-label`}
                 size="sm"
                 spacing={0}
                 variant="outline"
@@ -447,8 +470,11 @@ export function LayoutControls() {
             </div>
 
             <div className="space-y-1">
-              <Label className="font-medium text-xs">Sidebar Collapse Mode</Label>
+              <Label id={`${appearanceId}-sidebar-collapse-mode-label`} className="font-medium text-xs">
+                Sidebar Collapse Mode
+              </Label>
               <ToggleGroup
+                aria-labelledby={`${appearanceId}-sidebar-collapse-mode-label`}
                 size="sm"
                 spacing={0}
                 variant="outline"
