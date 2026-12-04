@@ -10,8 +10,9 @@ import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Toggle } from "@/components/ui/toggle";
 import { api } from "@/lib/api";
-import { copyText } from "@/lib/utils";
+import { cn, copyText } from "@/lib/utils";
 
 import { ReportFind } from "./report-find";
 
@@ -298,13 +299,16 @@ function ReportPreview({
   const selectId = React.useId();
   const previewId = React.useId();
   const [expanded, setExpanded] = React.useState(false);
+  const [wrapCode, setWrapCode] = React.useState(false);
+  const [hasCodeBlocks, setHasCodeBlocks] = React.useState(false);
   const [sections, setSections] = React.useState<ReportSection[]>([]);
   const [selectedSection, setSelectedSection] = React.useState("");
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: The rendered headings need to be read again when the report changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Read the rendered report again when its content changes.
   React.useLayoutEffect(() => {
     const container = preview.current;
     if (!container) return;
+    setHasCodeBlocks(container.querySelectorAll("pre").length > 0);
     const headings = container.querySelectorAll<HTMLHeadingElement>("h1, h2, h3, h4, h5, h6");
     const visibleHeadings: Omit<ReportSection, "id">[] = [];
     const counts = new Map<string, number>();
@@ -372,16 +376,28 @@ function ReportPreview({
             </Button>
           </div>
         )}
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="ms-auto"
-          aria-controls={previewId}
-          onClick={() => setExpanded((value) => !value)}
-        >
-          {expanded ? "Compact preview" : "Expand preview"}
-        </Button>
+        <div className="ms-auto flex flex-wrap items-center gap-2">
+          {hasCodeBlocks && (
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              pressed={wrapCode}
+              onPressedChange={setWrapCode}
+            >
+              Wrap code lines
+            </Toggle>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-controls={previewId}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? "Compact preview" : "Expand preview"}
+          </Button>
+        </div>
       </div>
       <ReportFind preview={preview} previewId={previewId} report={report} />
       <section
@@ -390,7 +406,11 @@ function ReportPreview({
         aria-labelledby={titleId}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: The independently scrollable preview needs keyboard focus for scrolling.
         tabIndex={0}
-        className={`${expanded ? "max-h-[85dvh]" : "max-h-[60vh]"} overflow-auto rounded-md border bg-muted/20 p-4 focus-visible:outline-2 focus-visible:outline-ring [&::highlight(superartex-report-match)]:bg-amber-200 [&::highlight(superartex-report-match)]:text-black [&_[data-report-match]]:outline-2 [&_[data-report-match]]:outline-ring`}
+        className={cn(
+          expanded ? "max-h-[85dvh]" : "max-h-[60vh]",
+          "overflow-auto rounded-md border bg-muted/20 p-4 focus-visible:outline-2 focus-visible:outline-ring [&::highlight(superartex-report-match)]:bg-amber-200 [&::highlight(superartex-report-match)]:text-black [&_[data-report-match]]:outline-2 [&_[data-report-match]]:outline-ring",
+          wrapCode && "[&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere",
+        )}
       >
         <Markdown text={report} allowImages={false} firstHeadingLevel={3} reportTableRegions />
       </section>
