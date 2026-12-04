@@ -42,6 +42,7 @@ function fixture({
   login = false,
   authStatus = async () => ({ initialized: false }),
   changePassword = async () => undefined,
+  returnFocusRef = { current: null },
   signIn = async () => ({ token: "issued-session" }),
   crypto,
 } = {}) {
@@ -172,7 +173,7 @@ function fixture({
     nextEffect = 0;
     return setup || login
       ? exports.default()
-      : exports.ChangePasswordDialog({ open, onOpenChange: (next) => openChanges.push(next) });
+      : exports.ChangePasswordDialog({ open, onOpenChange: (next) => openChanges.push(next), returnFocusRef });
   }
 
   const getProps = (matches) => findElement(render(), matches).props;
@@ -362,6 +363,49 @@ test("confirmation feedback clears when passwords match and only two values are 
   await setImmediate();
   assert.deepEqual(dialog.calls, [["legacy", "a new password"]]);
   assert.deepEqual(dialog.openChanges, [false]);
+});
+
+test("change-password autofocus enters the current field and returns only when focus is unclaimed", () => {
+  const returnFocusRef = { current: null };
+  const form = fixture({ returnFocusRef });
+  const ownerDocument = { body: {} };
+  ownerDocument.activeElement = ownerDocument.body;
+  const currentPassword = {
+    ownerDocument,
+    focus: () => {
+      ownerDocument.activeElement = currentPassword;
+    },
+  };
+  const trigger = {
+    isConnected: true,
+    ownerDocument,
+    focus: () => {
+      ownerDocument.activeElement = trigger;
+    },
+  };
+  returnFocusRef.current = trigger;
+  form.byId("cp-old").ref.current = currentPassword;
+  const content = findElement(form.render(), (element) => element.props.children?.type === "form").props;
+  const openFocus = new Event("openAutoFocus", { cancelable: true });
+  content.onOpenAutoFocus(openFocus);
+  assert.equal(ownerDocument.activeElement, currentPassword);
+  assert.equal(openFocus.defaultPrevented, true);
+
+  const outsideControl = {};
+  ownerDocument.activeElement = outsideControl;
+  const closeFocus = new Event("closeAutoFocus", { cancelable: true });
+  content.onCloseAutoFocus(closeFocus);
+  assert.equal(ownerDocument.activeElement, outsideControl);
+  assert.equal(closeFocus.defaultPrevented, true);
+
+  ownerDocument.activeElement = ownerDocument.body;
+  trigger.isConnected = false;
+  content.onCloseAutoFocus(new Event("closeAutoFocus", { cancelable: true }));
+  assert.equal(ownerDocument.activeElement, ownerDocument.body);
+
+  trigger.isConnected = true;
+  content.onCloseAutoFocus(new Event("closeAutoFocus", { cancelable: true }));
+  assert.equal(ownerDocument.activeElement, trigger);
 });
 
 test("change password keeps a wrong-current-password error inline and preserves values for retry", async () => {

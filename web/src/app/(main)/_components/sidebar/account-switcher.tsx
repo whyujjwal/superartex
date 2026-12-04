@@ -16,7 +16,7 @@ import {
 import { auth } from "@/lib/auth";
 import { cn, getInitials } from "@/lib/utils";
 
-import { ChangePasswordDialog } from "./change-password-dialog";
+import { ChangePasswordDialog, useChangePasswordDialog } from "./change-password-dialog";
 import { SessionExpiryLabel } from "./session-expiry-label";
 
 export function AccountSwitcher({
@@ -31,7 +31,7 @@ export function AccountSwitcher({
   }>;
 }) {
   const [activeUser, setActiveUser] = useState(users[0]);
-  const [pwOpen, setPwOpen] = useState(false);
+  const passwordDialog = useChangePasswordDialog();
 
   function handleLogout() {
     auth.clearToken();
@@ -46,14 +46,20 @@ export function AccountSwitcher({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="ghost" size="icon" aria-label="Account menu">
+          <Button ref={passwordDialog.triggerRef} type="button" variant="ghost" size="icon" aria-label="Account menu">
             <Avatar className="size-8 rounded-lg" aria-hidden="true">
               <AvatarImage src={activeUser.avatar || undefined} alt="" />
               <AvatarFallback>{getInitials(activeUser.name)}</AvatarFallback>
             </Avatar>
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent className="min-w-56 space-y-1 rounded-lg" side="bottom" align="end" sideOffset={4}>
+        <DropdownMenuContent
+          className="min-w-56 space-y-1 rounded-lg"
+          side="bottom"
+          align="end"
+          sideOffset={4}
+          onCloseAutoFocus={passwordDialog.handleMenuCloseAutoFocus}
+        >
           {users.map((user) => (
             <DropdownMenuItem
               key={user.email}
@@ -83,7 +89,7 @@ export function AccountSwitcher({
           ))}
           <DropdownMenuSeparator />
           <SessionExpiryLabel />
-          <DropdownMenuItem onClick={() => setPwOpen(true)}>
+          <DropdownMenuItem onSelect={passwordDialog.openFromMenu}>
             <KeyRound />
             Change password
           </DropdownMenuItem>
@@ -93,7 +99,11 @@ export function AccountSwitcher({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <ChangePasswordDialog open={pwOpen} onOpenChange={setPwOpen} />
+      <ChangePasswordDialog
+        open={passwordDialog.open}
+        onOpenChange={passwordDialog.setOpen}
+        returnFocusRef={passwordDialog.triggerRef}
+      />
     </>
   );
 }

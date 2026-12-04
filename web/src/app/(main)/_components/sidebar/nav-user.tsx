@@ -1,7 +1,5 @@
 "use client";
 
-import * as React from "react";
-
 import { EllipsisVertical, KeyRound, LogOut } from "lucide-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -17,7 +15,7 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/c
 import { auth } from "@/lib/auth";
 import { getInitials } from "@/lib/utils";
 
-import { ChangePasswordDialog } from "./change-password-dialog";
+import { ChangePasswordDialog, useChangePasswordDialog } from "./change-password-dialog";
 import { SessionExpiryLabel } from "./session-expiry-label";
 
 export function NavUser({
@@ -30,7 +28,7 @@ export function NavUser({
   };
 }) {
   const { isMobile } = useSidebar();
-  const [pwOpen, setPwOpen] = React.useState(false);
+  const passwordDialog = useChangePasswordDialog();
 
   function handleLogout() {
     auth.clearToken();
@@ -45,6 +43,7 @@ export function NavUser({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
+              ref={passwordDialog.triggerRef}
               size="lg"
               className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
             >
@@ -66,6 +65,7 @@ export function NavUser({
             side={isMobile ? "bottom" : "right"}
             align="end"
             sideOffset={4}
+            onCloseAutoFocus={passwordDialog.handleMenuCloseAutoFocus}
           >
             <DropdownMenuLabel className="p-0 font-normal">
               <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
@@ -81,7 +81,7 @@ export function NavUser({
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <SessionExpiryLabel />
-            <DropdownMenuItem onClick={() => setPwOpen(true)}>
+            <DropdownMenuItem onSelect={passwordDialog.openFromMenu}>
               <KeyRound />
               Change password
             </DropdownMenuItem>
@@ -93,7 +93,11 @@ export function NavUser({
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>
-      <ChangePasswordDialog open={pwOpen} onOpenChange={setPwOpen} />
+      <ChangePasswordDialog
+        open={passwordDialog.open}
+        onOpenChange={passwordDialog.setOpen}
+        returnFocusRef={passwordDialog.triggerRef}
+      />
     </SidebarMenu>
   );
 }

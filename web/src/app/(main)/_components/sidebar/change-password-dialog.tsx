@@ -39,12 +39,33 @@ const SAFE_SERVER_ERRORS = new Set([
   "Could not save the password. Please try again.",
 ]);
 
+export function useChangePasswordDialog() {
+  const [open, setOpen] = React.useState(false);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const openingFromMenu = React.useRef(false);
+
+  function openFromMenu() {
+    openingFromMenu.current = true;
+    setOpen(true);
+  }
+
+  function handleMenuCloseAutoFocus(event: Event) {
+    if (!openingFromMenu.current) return;
+    openingFromMenu.current = false;
+    event.preventDefault();
+  }
+
+  return { open, setOpen, triggerRef, openFromMenu, handleMenuCloseAutoFocus };
+}
+
 export function ChangePasswordDialog({
   open,
   onOpenChange,
+  returnFocusRef,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly returnFocusRef: React.RefObject<HTMLButtonElement | null>;
 }) {
   const [oldPassword, setOldPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
@@ -127,7 +148,23 @@ export function ChangePasswordDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        className="sm:max-w-md"
+        onOpenAutoFocus={(event) => {
+          const input = currentPasswordInput.current;
+          if (!input) return;
+          input.focus({ preventScroll: true });
+          if (input.ownerDocument.activeElement === input) event.preventDefault();
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const trigger = returnFocusRef.current;
+          // Radix restores focus after unmount. Leave a control focused in the meantime alone.
+          if (trigger?.isConnected && trigger.ownerDocument.activeElement === trigger.ownerDocument.body) {
+            trigger.focus({ preventScroll: true });
+          }
+        }}
+      >
         <form onSubmit={submit}>
           <DialogHeader>
             <DialogTitle>Change password</DialogTitle>
