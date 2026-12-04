@@ -48,21 +48,10 @@ import { applyThemePreset } from "@/lib/preferences/theme-utils";
 import { copyText } from "@/lib/utils";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
+import { appearanceLabels } from "./appearance-labels";
 import { PasteAppearanceJson } from "./paste-appearance-json";
 
 const appearanceKeys = Object.keys(PREFERENCE_DEFAULTS) as PreferenceKey[];
-const appearanceLabels = {
-  themePreset: "Theme Preset",
-  font: "Fonts",
-  uiScale: "UI Scale",
-  motion: "Motion",
-  focusOutline: "Focus outline",
-  themeMode: "Theme Mode",
-  contentLayout: "Page Layout",
-  navbarStyle: "Navbar Behavior",
-  sidebarVariant: "Sidebar Style",
-  sidebarCollapsible: "Sidebar Collapse Mode",
-};
 
 export function LayoutControls() {
   const appearance = usePreferencesStore(
@@ -318,13 +307,13 @@ export function LayoutControls() {
             <p role="status" className={hasMatchingSettings ? "sr-only" : "text-muted-foreground text-sm"}>
               {!hasMatchingSettings && "No appearance settings match."}
             </p>
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.themePreset)}>
+            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.theme_preset)}>
               <Label
                 id={`${appearanceId}-theme-preset-label`}
                 htmlFor={`${appearanceId}-theme-preset`}
                 className="font-medium text-xs"
               >
-                {appearanceLabels.themePreset}
+                {appearanceLabels.theme_preset}
               </Label>
               <Select value={themePreset} onValueChange={onThemePresetChange}>
                 <SelectTrigger id={`${appearanceId}-theme-preset`} size="sm" className="w-full text-xs">
@@ -369,9 +358,9 @@ export function LayoutControls() {
               </Select>
             </div>
 
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.uiScale)}>
+            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.ui_scale)}>
               <Label id={`${appearanceId}-ui-scale-label`} className="font-medium text-xs">
-                {appearanceLabels.uiScale}
+                {appearanceLabels.ui_scale}
               </Label>
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-ui-scale-label`}
@@ -411,9 +400,9 @@ export function LayoutControls() {
               </ToggleGroup>
             </div>
 
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.focusOutline)}>
+            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.focus_outline)}>
               <Label id={`${appearanceId}-focus-outline-label`} className="font-medium text-xs">
-                {appearanceLabels.focusOutline}
+                {appearanceLabels.focus_outline}
               </Label>
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-focus-outline-label`}
@@ -432,9 +421,9 @@ export function LayoutControls() {
               </ToggleGroup>
             </div>
 
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.themeMode)}>
+            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.theme_mode)}>
               <Label id={`${appearanceId}-theme-mode-label`} className="font-medium text-xs">
-                {appearanceLabels.themeMode}
+                {appearanceLabels.theme_mode}
               </Label>
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-theme-mode-label`}
@@ -457,9 +446,9 @@ export function LayoutControls() {
               </ToggleGroup>
             </div>
 
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.contentLayout)}>
+            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.content_layout)}>
               <Label id={`${appearanceId}-page-layout-label`} className="font-medium text-xs">
-                {appearanceLabels.contentLayout}
+                {appearanceLabels.content_layout}
               </Label>
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-page-layout-label`}
@@ -479,9 +468,9 @@ export function LayoutControls() {
               </ToggleGroup>
             </div>
 
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.navbarStyle)}>
+            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.navbar_style)}>
               <Label id={`${appearanceId}-navbar-behavior-label`} className="font-medium text-xs">
-                {appearanceLabels.navbarStyle}
+                {appearanceLabels.navbar_style}
               </Label>
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-navbar-behavior-label`}
@@ -501,9 +490,9 @@ export function LayoutControls() {
               </ToggleGroup>
             </div>
 
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.sidebarVariant)}>
+            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.sidebar_variant)}>
               <Label id={`${appearanceId}-sidebar-style-label`} className="font-medium text-xs">
-                {appearanceLabels.sidebarVariant}
+                {appearanceLabels.sidebar_variant}
               </Label>
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-sidebar-style-label`}
@@ -526,9 +515,9 @@ export function LayoutControls() {
               </ToggleGroup>
             </div>
 
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.sidebarCollapsible)}>
+            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.sidebar_collapsible)}>
               <Label id={`${appearanceId}-sidebar-collapse-mode-label`} className="font-medium text-xs">
-                {appearanceLabels.sidebarCollapsible}
+                {appearanceLabels.sidebar_collapsible}
               </Label>
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-sidebar-collapse-mode-label`}
@@ -571,7 +560,7 @@ export function LayoutControls() {
                 Copy JSON
               </Button>
             </div>
-            <PasteAppearanceJson onApply={importPastedSettings} />
+            <PasteAppearanceJson appearance={appearance} onApply={importPastedSettings} />
             <div>
               <Button
                 ref={restoreDefaultsButton}
