@@ -6,7 +6,7 @@ import { Slot } from "radix-ui"
 
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
-import { TOGGLE_SIDEBAR_KEY } from "@/lib/workspace-shortcuts"
+import { matchesWorkspaceShortcut, TOGGLE_SIDEBAR_KEY } from "@/lib/workspace-shortcuts"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
@@ -100,10 +100,7 @@ function SidebarProvider({
     if (!keyboardShortcutEnabled) return
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key === TOGGLE_SIDEBAR_KEY &&
-        (event.metaKey || event.ctrlKey)
-      ) {
+      if (matchesWorkspaceShortcut(event, TOGGLE_SIDEBAR_KEY)) {
         event.preventDefault()
         toggleSidebar()
       }

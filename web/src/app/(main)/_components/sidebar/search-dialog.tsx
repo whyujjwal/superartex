@@ -17,7 +17,7 @@ import {
   CommandList,
   CommandSeparator,
 } from "@/components/ui/command";
-import { SEARCH_PAGES_KEY } from "@/lib/workspace-shortcuts";
+import { matchesWorkspaceShortcut, SEARCH_PAGES_KEY } from "@/lib/workspace-shortcuts";
 import type { NavMainItem } from "@/navigation/sidebar/sidebar-items";
 import { sidebarItems } from "@/navigation/sidebar/sidebar-items";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
@@ -88,15 +88,23 @@ export function SearchDialog() {
   React.useEffect(() => {
     if (!shortcutsEnabled) return;
 
-    const down = (e: KeyboardEvent) => {
-      if (e.key === SEARCH_PAGES_KEY && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault();
+    const down = (event: KeyboardEvent) => {
+      if (matchesWorkspaceShortcut(event, SEARCH_PAGES_KEY)) {
+        event.preventDefault();
         setOpen((prev) => !prev);
       }
     };
     document.addEventListener("keydown", down);
     return () => document.removeEventListener("keydown", down);
   }, [shortcutsEnabled]);
+
+  const handleSearchInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    // Handle the repeat shortcut before cmdk consumes Ctrl+J as item navigation.
+    if (shortcutsEnabled && matchesWorkspaceShortcut(event.nativeEvent, SEARCH_PAGES_KEY, event.currentTarget)) {
+      event.preventDefault();
+      setOpen(false);
+    }
+  };
 
   const handleOpenChange = (value: boolean) => {
     setOpen(value);
@@ -159,7 +167,12 @@ export function SearchDialog() {
       </Button>
       <CommandDialog open={open} onOpenChange={handleOpenChange}>
         <Command>
-          <CommandInput placeholder="Search pages…" value={query} onValueChange={setQuery} />
+          <CommandInput
+            placeholder="Search pages…"
+            value={query}
+            onValueChange={setQuery}
+            onKeyDown={handleSearchInputKeyDown}
+          />
           <CommandList>
             <CommandEmpty>No results found.</CommandEmpty>
             {query ? renderGroups(searchItems) : renderGroups(recommendations)}
