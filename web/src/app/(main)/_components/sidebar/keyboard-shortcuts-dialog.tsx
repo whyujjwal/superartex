@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import { Keyboard } from "lucide-react";
 
@@ -17,19 +17,47 @@ import { Kbd } from "@/components/ui/kbd";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { setLocalStorageValue } from "@/lib/local-storage.client";
-import { SEARCH_PAGES_KEY, TOGGLE_SIDEBAR_KEY, WORKSPACE_SHORTCUTS_STORAGE_KEY } from "@/lib/workspace-shortcuts";
+import {
+  matchesShortcutHelpKey,
+  OPEN_SHORTCUTS_HELP_KEY,
+  SEARCH_PAGES_KEY,
+  TOGGLE_SIDEBAR_KEY,
+  WORKSPACE_SHORTCUTS_STORAGE_KEY,
+} from "@/lib/workspace-shortcuts";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
+
+const OPEN_KEYBOARD_LAYER_SELECTOR = [
+  "dialog[open]",
+  '[aria-modal="true"]:not([hidden]):not([data-state="closed"])',
+  ':is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"])[data-state="open"]',
+].join(", ");
 
 const shortcuts = [
   { label: "Search pages", key: SEARCH_PAGES_KEY },
   { label: "Toggle sidebar", key: TOGGLE_SIDEBAR_KEY },
+  { label: "Open keyboard shortcuts", key: OPEN_SHORTCUTS_HELP_KEY },
 ];
 
 export function KeyboardShortcutsDialog({ showPageSearch = true }: { showPageSearch?: boolean }) {
   const switchId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
   const shortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
   const setShortcutsEnabled = usePreferencesStore((state) => state.setWorkspaceShortcutsEnabled);
   const availableShortcuts = showPageSearch ? shortcuts : shortcuts.filter(({ key }) => key !== SEARCH_PAGES_KEY);
+
+  useEffect(() => {
+    if (!shortcutsEnabled) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const button = trigger.current;
+      if (!button || !matchesShortcutHelpKey(event) || document.querySelector(OPEN_KEYBOARD_LAYER_SELECTOR)) return;
+      event.preventDefault();
+      button.click();
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [shortcutsEnabled]);
 
   function changeShortcutsEnabled(enabled: boolean) {
     setShortcutsEnabled(enabled);
@@ -40,10 +68,12 @@ export function KeyboardShortcutsDialog({ showPageSearch = true }: { showPageSea
     <Dialog>
       <DialogTrigger asChild>
         <Button
+          ref={trigger}
           type="button"
           size="icon"
           variant="ghost"
           aria-label="Keyboard shortcuts"
+          aria-keyshortcuts={shortcutsEnabled ? OPEN_SHORTCUTS_HELP_KEY : undefined}
           title="Keyboard shortcuts"
           className="shrink-0 text-muted-foreground"
         >
@@ -55,7 +85,7 @@ export function KeyboardShortcutsDialog({ showPageSearch = true }: { showPageSea
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>
             {shortcutsEnabled
-              ? "Use Ctrl on Windows and Linux or Command on macOS."
+              ? "Key combinations use Ctrl on Windows and Linux or Command on macOS."
               : "Workspace shortcuts are off in this browser."}
           </DialogDescription>
         </DialogHeader>
@@ -69,9 +99,15 @@ export function KeyboardShortcutsDialog({ showPageSearch = true }: { showPageSea
               <div key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
                 <dt className="font-medium">{label}</dt>
                 <dd className="flex items-center gap-1.5">
-                  <Kbd>Ctrl + {key.toUpperCase()}</Kbd>
-                  <span className="text-muted-foreground text-xs">or</span>
-                  <Kbd>Command + {key.toUpperCase()}</Kbd>
+                  {key === OPEN_SHORTCUTS_HELP_KEY ? (
+                    <Kbd>{key}</Kbd>
+                  ) : (
+                    <>
+                      <Kbd>Ctrl + {key.toUpperCase()}</Kbd>
+                      <span className="text-muted-foreground text-xs">or</span>
+                      <Kbd>Command + {key.toUpperCase()}</Kbd>
+                    </>
+                  )}
                 </dd>
               </div>
             ))}
