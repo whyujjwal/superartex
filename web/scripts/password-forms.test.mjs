@@ -469,6 +469,43 @@ test("setup stays closed until an in-place status retry confirms it is uninitial
   assert.deepEqual(form.calls, []);
 });
 
+test("sign-in identifies credential fields for password managers and keeps submission in the API", async () => {
+  const form = fixture({
+    login: true,
+    authStatus: async () => ({ initialized: true }),
+    async signIn() {
+      throw new loginErrors.LoginError("Incorrect username or password");
+    },
+  });
+  form.render();
+  await setImmediate();
+
+  const username = form.byId("username");
+  assert.equal(username.name, "username");
+  assert.equal(username.autoComplete, "username");
+  assert.equal(username.value, "SUPERARTEX");
+  assert.equal(username.readOnly, true);
+  const password = findElement(form.passwordField("password"), (element) => element.type === "input").props;
+  assert.equal(password.id, "password");
+  assert.equal(password.name, "password");
+  assert.equal(password.type, "password");
+  assert.equal(password.autoComplete, "current-password");
+
+  const view = form.render();
+  assert.equal(findElement(view, (element) => element.props.htmlFor === username.id).props.children, "Username");
+  assert.equal(findElement(view, (element) => element.props.htmlFor === password.id).props.children, "Password");
+
+  form.input("password", "synthetic sign-in password");
+  form.byId("agree-terms").onCheckedChange(true);
+  const submitForm = findElement(form.render(), (element) => element.type === "form").props;
+  assert.equal(submitForm.method, "post");
+  assert.equal(submitForm.action, undefined);
+  let preventedDefault = false;
+  await submitForm.onSubmit({ preventDefault: () => (preventedDefault = true) });
+  assert.equal(preventedDefault, true);
+  assert.deepEqual(form.calls, [["SUPERARTEX", "synthetic sign-in password"]]);
+});
+
 test("login can retry the status check without clearing the password or terms choice", async () => {
   let checks = 0;
   const retry = Promise.withResolvers();

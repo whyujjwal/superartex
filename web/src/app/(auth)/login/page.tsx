@@ -163,15 +163,23 @@ export default function LoginPage() {
           </Button>
         </div>
       )}
-      <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+      <form method="post" onSubmit={handleSubmit} className="flex flex-col gap-5">
         <div className="space-y-2">
           <Label htmlFor="username">Username</Label>
-          <Input id="username" value="SUPERARTEX" readOnly className="h-11 bg-muted font-mono text-muted-foreground" />
+          <Input
+            id="username"
+            name="username"
+            autoComplete="username"
+            value="SUPERARTEX"
+            readOnly
+            className="h-11 bg-muted font-mono text-muted-foreground"
+          />
         </div>
         <div className="space-y-2">
           <Label htmlFor="password">Password</Label>
           <PasswordInput
             id="password"
+            name="password"
             ref={passwordRef}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
