@@ -11,7 +11,13 @@ import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
-import { getNewPasswordFeedback, NEW_PASSWORD_REQUIREMENTS } from "@/lib/new-password";
+import {
+  generateNewPassword,
+  getNewPasswordFeedback,
+  NEW_PASSWORD_REQUIREMENTS,
+  PASSWORD_GENERATED,
+  PASSWORD_GENERATION_FAILED,
+} from "@/lib/new-password";
 import { cn } from "@/lib/utils";
 
 import styles from "../auth.module.css";
@@ -22,6 +28,8 @@ export default function SetupPage() {
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [generation, setGeneration] = useState(0);
+  const [generationMessage, setGenerationMessage] = useState("");
   const [setupToken, setSetupToken] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -53,6 +61,22 @@ export default function SetupPage() {
       active = false;
     };
   }, [router, status]);
+
+  function handleGenerate(event: React.MouseEvent<HTMLButtonElement>) {
+    if (loading) return;
+    const generated = generateNewPassword();
+    if (generated === null) {
+      setGenerationMessage(PASSWORD_GENERATION_FAILED);
+      return;
+    }
+
+    event.currentTarget.focus({ preventScroll: true });
+    setPassword(generated);
+    setConfirm(generated);
+    setGeneration((previous) => previous + 1);
+    setGenerationMessage(PASSWORD_GENERATED);
+    setError("");
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -127,10 +151,14 @@ export default function SetupPage() {
           <div className="space-y-2">
             <Label htmlFor="password">New password</Label>
             <PasswordInput
+              key={generation}
               id="password"
               passwordLabel="new password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setGenerationMessage("");
+              }}
               autoComplete="new-password"
               required
               aria-describedby="setup-password-requirements setup-password-feedback"
@@ -149,14 +177,32 @@ export default function SetupPage() {
             <p role="status" className="sr-only">
               {lengthAnnouncement}
             </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={handleGenerate} disabled={loading}>
+                Generate password
+              </Button>
+              <p
+                role="status"
+                className={cn(
+                  "text-xs",
+                  generationMessage === PASSWORD_GENERATION_FAILED ? "text-destructive" : "text-muted-foreground",
+                )}
+              >
+                {generationMessage}
+              </p>
+            </div>
           </div>
           <div className="space-y-2">
             <Label htmlFor="confirm">Confirm password</Label>
             <PasswordInput
+              key={generation}
               id="confirm"
               passwordLabel="password confirmation"
               value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
+              onChange={(e) => {
+                setConfirm(e.target.value);
+                setGenerationMessage("");
+              }}
               autoComplete="new-password"
               required
               aria-describedby="setup-confirm-feedback"

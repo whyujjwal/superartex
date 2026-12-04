@@ -24,8 +24,7 @@ const changePasswordForm = compile("../src/app/(main)/_components/sidebar/change
 const loginForm = compile("../src/app/(auth)/login/page.tsx");
 const setupForm = compile("../src/app/(auth)/setup/page.tsx");
 const passwordInputCode = compile("../src/components/ui/password-input.tsx");
-const newPassword = {};
-runInNewContext(compile("../src/lib/new-password.ts"), { exports: newPassword, TextEncoder });
+const newPasswordCode = compile("../src/lib/new-password.ts");
 const loginErrors = {};
 runInNewContext(compile("../src/lib/api.ts"), { exports: loginErrors, require: () => ({}) });
 
@@ -44,9 +43,12 @@ function fixture({
   authStatus = async () => ({ initialized: false }),
   changePassword = async () => undefined,
   signIn = async () => ({ token: "issued-session" }),
+  crypto,
 } = {}) {
   const exports = {};
   const passwordInput = {};
+  const newPassword = {};
+  runInNewContext(newPasswordCode, { exports: newPassword, TextEncoder, crypto });
   const state = [];
   const calls = [];
   const openChanges = [];
@@ -212,6 +214,92 @@ function assertLengthFeedback(form, id, detail, announcement) {
     (element) => element.props.role === "status" && element.props.className === "sr-only",
   );
   assert.equal(status?.props.children, announcement);
+}
+
+for (const setup of [true, false]) {
+  const description = setup ? "setup" : "change password";
+  const fieldId = setup ? "password" : "cp-new";
+  const confirmationId = setup ? "confirm" : "cp-confirm";
+  const verifierId = setup ? "setup-token" : "cp-old";
+
+  test(`${description} generates a matching local password and remasks only the two new fields`, async () => {
+    const source = [0, 63, 64, 127, 128, 191, 192, 255];
+    const form = fixture({
+      setup,
+      crypto: {
+        getRandomValues(bytes) {
+          assert.equal(bytes.length, 24);
+          for (let index = 0; index < bytes.length; index++) bytes[index] = source[index % source.length];
+          return bytes;
+        },
+      },
+    });
+    form.render();
+    if (setup) await setImmediate();
+    form.input(verifierId, "synthetic verifier");
+    form.input(fieldId, "manual new password");
+    form.input(confirmationId, "manual confirmation");
+
+    const field = (id) => findElement(form.render(), (element) => element.props.id === id);
+    const originalKeys = [field(verifierId).key, field(fieldId).key, field(confirmationId).key];
+    const generate = findElement(form.render(), (element) => element.props.children === "Generate password");
+    assert.ok(generate, "the form should have an explicit generation control");
+    assert.equal(generate.props.type, "button");
+    let focused = false;
+    generate.props.onClick({
+      currentTarget: {
+        focus: () => {
+          focused = true;
+        },
+      },
+    });
+
+    const expected = "A_A_A_A_".repeat(3);
+    assert.equal(field(fieldId).props.value, expected);
+    assert.equal(field(confirmationId).props.value, expected);
+    assert.equal(field(verifierId).props.value, "synthetic verifier");
+    assert.equal(field(verifierId).key, originalKeys[0]);
+    assert.notEqual(field(fieldId).key, originalKeys[1]);
+    assert.notEqual(field(confirmationId).key, originalKeys[2]);
+    assert.equal(focused, true);
+    const result = findElement(
+      form.render(),
+      (element) => element.props.children === "Generated and filled both password fields.",
+    );
+    assert.equal(result?.props.role, "status");
+    assert.equal(form.submitDisabled(), false);
+    assert.deepEqual(form.calls, []);
+    assert.deepEqual(form.sessionTokens, []);
+  });
+
+  test(`${description} preserves typed passwords when secure generation is unavailable`, async () => {
+    const form = fixture({
+      setup,
+      crypto: setup
+        ? undefined
+        : {
+            getRandomValues() {
+              throw new Error("internal random source detail");
+            },
+          },
+    });
+    form.render();
+    if (setup) await setImmediate();
+    form.input(fieldId, "manual new password");
+    form.input(confirmationId, "manual confirmation");
+    const generate = findElement(form.render(), (element) => element.props.children === "Generate password");
+    assert.ok(generate, "the form should have an explicit generation control");
+    generate.props.onClick({ currentTarget: {} });
+
+    assert.equal(form.byId(fieldId).value, "manual new password");
+    assert.equal(form.byId(confirmationId).value, "manual confirmation");
+    const result = findElement(
+      form.render(),
+      (element) => element.props.children === "Password generation is unavailable. Enter a password manually.",
+    );
+    assert.equal(result?.props.role, "status");
+    assert.deepEqual(form.calls, []);
+  });
 }
 
 test("new password guidance applies the server's character and UTF-8 byte limits", () => {

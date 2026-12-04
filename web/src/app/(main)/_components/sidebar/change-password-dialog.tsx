@@ -16,7 +16,13 @@ import {
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import { api } from "@/lib/api";
-import { getNewPasswordFeedback, NEW_PASSWORD_REQUIREMENTS } from "@/lib/new-password";
+import {
+  generateNewPassword,
+  getNewPasswordFeedback,
+  NEW_PASSWORD_REQUIREMENTS,
+  PASSWORD_GENERATED,
+  PASSWORD_GENERATION_FAILED,
+} from "@/lib/new-password";
 import { cn } from "@/lib/utils";
 
 const WRONG_CURRENT_PASSWORD = "Current password is wrong";
@@ -43,6 +49,8 @@ export function ChangePasswordDialog({
   const [oldPassword, setOldPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
+  const [generation, setGeneration] = React.useState(0);
+  const [generationMessage, setGenerationMessage] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const [submissionError, setSubmissionError] = React.useState("");
   const dialogVersion = React.useRef(0);
@@ -59,6 +67,7 @@ export function ChangePasswordDialog({
       setOldPassword("");
       setNewPassword("");
       setConfirmPassword("");
+      setGenerationMessage("");
       setSubmissionError("");
     }
     return () => {
@@ -75,6 +84,22 @@ export function ChangePasswordDialog({
   function handleOpenChange(next: boolean) {
     if (!next) dialogVersion.current++;
     onOpenChange(next);
+  }
+
+  function handleGenerate(event: React.MouseEvent<HTMLButtonElement>) {
+    if (saving) return;
+    const generated = generateNewPassword();
+    if (generated === null) {
+      setGenerationMessage(PASSWORD_GENERATION_FAILED);
+      return;
+    }
+
+    event.currentTarget.focus({ preventScroll: true });
+    setNewPassword(generated);
+    setConfirmPassword(generated);
+    setGeneration((previous) => previous + 1);
+    setGenerationMessage(PASSWORD_GENERATED);
+    if (!wrongPassword) setSubmissionError("");
   }
 
   async function submit(e: React.FormEvent) {
@@ -138,6 +163,7 @@ export function ChangePasswordDialog({
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="cp-new">New password</Label>
               <PasswordInput
+                key={generation}
                 id="cp-new"
                 passwordLabel="new password"
                 autoComplete="new-password"
@@ -148,6 +174,7 @@ export function ChangePasswordDialog({
                 disabled={saving}
                 onChange={(e) => {
                   setNewPassword(e.target.value);
+                  setGenerationMessage("");
                   if (!wrongPassword) setSubmissionError("");
                 }}
               />
@@ -163,10 +190,25 @@ export function ChangePasswordDialog({
               <p role="status" className="sr-only">
                 {lengthAnnouncement}
               </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={handleGenerate} disabled={saving}>
+                  Generate password
+                </Button>
+                <p
+                  role="status"
+                  className={cn(
+                    "text-xs",
+                    generationMessage === PASSWORD_GENERATION_FAILED ? "text-destructive" : "text-muted-foreground",
+                  )}
+                >
+                  {generationMessage}
+                </p>
+              </div>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="cp-confirm">Confirm new password</Label>
               <PasswordInput
+                key={generation}
                 id="cp-confirm"
                 passwordLabel="new password confirmation"
                 autoComplete="new-password"
@@ -177,6 +219,7 @@ export function ChangePasswordDialog({
                 disabled={saving}
                 onChange={(e) => {
                   setConfirmPassword(e.target.value);
+                  setGenerationMessage("");
                   if (!wrongPassword) setSubmissionError("");
                 }}
               />
