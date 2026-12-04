@@ -88,6 +88,7 @@ export function ReportFind({
   report: string;
 }) {
   const queryId = React.useId();
+  const queryInput = React.useRef<HTMLInputElement>(null);
   const [query, setQuery] = React.useState("");
   const [matches, setMatches] = React.useState<Match[]>([]);
   const [index, setIndex] = React.useState(0);
@@ -117,6 +118,11 @@ export function ReportFind({
     setIndex((current) => (current + step + matches.length) % matches.length);
   }
 
+  function clearSearch() {
+    setQuery("");
+    queryInput.current?.focus();
+  }
+
   const status = term
     ? matches.length
       ? `${index + 1} of ${matches.length} ${matches.length === 1 ? "match" : "matches"}`
@@ -130,6 +136,7 @@ export function ReportFind({
       </label>
       <Input
         id={queryId}
+        ref={queryInput}
         type="search"
         autoComplete="off"
         autoCorrect="off"
@@ -138,13 +145,23 @@ export function ReportFind({
         value={query}
         onChange={(event) => setQuery(event.currentTarget.value)}
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Escape" && query) {
+            event.preventDefault();
+            event.stopPropagation();
+            clearSearch();
+            return;
+          }
+          if (event.key !== "Enter") return;
           event.preventDefault();
           moveMatch(event.shiftKey ? -1 : 1);
         }}
-        className="w-56 min-w-0 max-w-full"
+        className="w-56 min-w-0 max-w-full appearance-none [&::-webkit-search-cancel-button]:hidden"
         aria-controls={previewId}
       />
+      <Button type="button" size="sm" variant="outline" disabled={!query} onClick={clearSearch}>
+        Clear search
+      </Button>
       <Button type="button" size="sm" variant="outline" disabled={matches.length < 2} onClick={() => moveMatch(-1)}>
         Previous match
       </Button>
