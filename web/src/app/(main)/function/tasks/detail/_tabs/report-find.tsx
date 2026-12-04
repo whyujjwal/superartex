@@ -2,6 +2,7 @@ import * as React from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Toggle } from "@/components/ui/toggle";
 
 const highlightName = "superartex-report-match";
 const blockSelector = "p, li, pre, blockquote, th, td, h1, h2, h3, h4, h5, h6";
@@ -28,9 +29,9 @@ function indexPreview(preview: HTMLElement) {
   return blocks;
 }
 
-function findMatches(blocks: TextBlock[], query: string) {
+function findMatches(blocks: TextBlock[], query: string, matchCase: boolean) {
   const words = query.split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const pattern = new RegExp(words.join("\\s+"), "giu");
+  const pattern = new RegExp(words.join("\\s+"), matchCase ? "gu" : "giu");
   const matches: Match[] = [];
   for (const block of blocks) {
     for (const match of block.text.matchAll(pattern)) {
@@ -90,6 +91,7 @@ export function ReportFind({
   const queryId = React.useId();
   const queryInput = React.useRef<HTMLInputElement>(null);
   const [query, setQuery] = React.useState("");
+  const [matchCase, setMatchCase] = React.useState(false);
   const [matches, setMatches] = React.useState<Match[]>([]);
   const [index, setIndex] = React.useState(0);
   const indexed = React.useRef<{ report: string; blocks: TextBlock[] } | null>(null);
@@ -102,10 +104,10 @@ export function ReportFind({
       setMatches((current) => (current.length ? [] : current));
     } else {
       indexed.current ??= { report, blocks: indexPreview(container) };
-      setMatches(findMatches(indexed.current.blocks, term));
+      setMatches(findMatches(indexed.current.blocks, term, matchCase));
     }
     setIndex(0);
-  }, [preview, report, term]);
+  }, [preview, report, term, matchCase]);
 
   const match = matches[index];
   React.useLayoutEffect(() => {
@@ -162,6 +164,9 @@ export function ReportFind({
       <Button type="button" size="sm" variant="outline" disabled={!query} onClick={clearSearch}>
         Clear search
       </Button>
+      <Toggle size="sm" variant="outline" aria-controls={previewId} pressed={matchCase} onPressedChange={setMatchCase}>
+        Match case
+      </Toggle>
       <Button type="button" size="sm" variant="outline" disabled={matches.length < 2} onClick={() => moveMatch(-1)}>
         Previous match
       </Button>
