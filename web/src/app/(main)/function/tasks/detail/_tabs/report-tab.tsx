@@ -96,9 +96,12 @@ function TaskReport({ taskId }: { taskId: string }) {
     return text?.trim() ? text : undefined;
   }
 
-  async function copyReport(format: ReportFormat, trigger: HTMLButtonElement) {
+  async function copyReportText(
+    text: string | undefined,
+    format: ReportFormat | "section text",
+    trigger: HTMLButtonElement,
+  ) {
     if (!reportVisible || !mounted.current) return;
-    const text = getReportText(format);
     if (!text) {
       toast.error("No report text to copy");
       return;
@@ -110,8 +113,8 @@ function TaskReport({ taskId }: { taskId: string }) {
       toast.error("Copy failed; please select the text and copy it manually");
       return;
     }
-    if (format === "plain text") {
-      toast.success("Plain text copied");
+    if (format !== "markdown") {
+      toast.success(format === "section text" ? "Section text copied" : "Plain text copied");
       return;
     }
     setCopiedReport(report);
@@ -198,7 +201,7 @@ function TaskReport({ taskId }: { taskId: string }) {
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={(event) => void copyReport("markdown", event.currentTarget)}
+                onClick={(event) => void copyReportText(report, "markdown", event.currentTarget)}
               >
                 {copiedReport === report ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />} Copy
               </Button>
@@ -206,7 +209,7 @@ function TaskReport({ taskId }: { taskId: string }) {
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={(event) => void copyReport("plain text", event.currentTarget)}
+                onClick={(event) => void copyReportText(getReportText("plain text"), "plain text", event.currentTarget)}
               >
                 Copy plain text
               </Button>
@@ -278,7 +281,12 @@ function TaskReport({ taskId }: { taskId: string }) {
         {report ? (
           <div id={previewDisclosureId}>
             {reportVisible ? (
-              <ReportPreview report={report} titleId={titleId} preview={preview} />
+              <ReportPreview
+                report={report}
+                titleId={titleId}
+                preview={preview}
+                onCopySection={(text, trigger) => void copyReportText(text, "section text", trigger)}
+              />
             ) : (
               <p role="status" className="rounded-md border border-dashed p-4 text-muted-foreground text-sm">
                 Report preview is hidden.
@@ -392,10 +400,12 @@ function ReportPreview({
   report,
   titleId,
   preview,
+  onCopySection,
 }: {
   report: string;
   titleId: string;
   preview: React.RefObject<HTMLElement | null>;
+  onCopySection: (text: string, trigger: HTMLButtonElement) => void;
 }) {
   const selectId = React.useId();
   const previewId = React.useId();
@@ -406,6 +416,8 @@ function ReportPreview({
   const [hasCodeBlocks, setHasCodeBlocks] = React.useState(false);
   const [sections, setSections] = React.useState<ReportSection[]>([]);
   const [selectedSection, setSelectedSection] = React.useState("");
+  const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
+  const selectedHeading = sections[selectedIndex]?.heading;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Read the rendered report again when its content changes.
   React.useLayoutEffect(() => {
@@ -439,15 +451,24 @@ function ReportPreview({
   }, [preview, report]);
 
   function jumpToSection() {
-    if (!selectedSection) return;
     const container = preview.current;
-    const heading = sections[Number(selectedSection)]?.heading;
+    const heading = selectedHeading;
     if (!container || !heading || !container.contains(heading)) return;
 
     container.scrollTop +=
       heading.getBoundingClientRect().top - container.getBoundingClientRect().top - container.clientTop;
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
+  }
+
+  function copySection(trigger: HTMLButtonElement) {
+    const container = preview.current;
+    const heading = selectedHeading;
+    const nextHeading = sections[selectedIndex + 1]?.heading;
+    if (!container || !heading || !container.contains(heading)) return;
+    if (nextHeading && !container.contains(nextHeading)) return;
+
+    onCopySection(readSectionText(container, heading, nextHeading), trigger);
   }
 
   function jumpToTop() {
@@ -460,7 +481,7 @@ function ReportPreview({
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        {sections.length > 1 && (
+        {sections.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             <label htmlFor={selectId} className="font-medium text-sm">
               Jump to section
@@ -481,8 +502,17 @@ function ReportPreview({
                 </NativeSelectOption>
               ))}
             </NativeSelect>
-            <Button type="button" size="sm" variant="outline" disabled={!selectedSection} onClick={jumpToSection}>
+            <Button type="button" size="sm" variant="outline" disabled={!selectedHeading} onClick={jumpToSection}>
               Go
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!selectedHeading}
+              onClick={(event) => copySection(event.currentTarget)}
+            >
+              Copy section text
             </Button>
           </div>
         )}
@@ -552,6 +582,27 @@ function ReportPreview({
       </section>
     </>
   );
+}
+
+function readSectionText(container: HTMLElement, heading: HTMLHeadingElement, nextHeading?: HTMLHeadingElement) {
+  const chunks = [heading.innerText];
+  let current: Node | null = heading;
+  while (current && current !== container) {
+    const sibling: ChildNode | null = current.nextSibling;
+    if (!sibling) {
+      current = current.parentNode;
+      continue;
+    }
+
+    current = sibling;
+    // Read a partial subtree one sibling at a time so it cannot include the next heading.
+    while (nextHeading && current !== nextHeading && current.firstChild && current.contains(nextHeading)) {
+      current = current.firstChild;
+    }
+    if (current === nextHeading) break;
+    chunks.push(current instanceof HTMLElement ? current.innerText : (current.textContent ?? ""));
+  }
+  return chunks.join("").trim();
 }
 
 function observeReportTables(preview: HTMLElement) {
