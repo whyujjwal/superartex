@@ -48,6 +48,7 @@ import { applyThemePreset } from "@/lib/preferences/theme-utils";
 import { copyText } from "@/lib/utils";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
+import { AppearanceChangesPreview } from "./appearance-changes-preview";
 import { appearanceLabels } from "./appearance-labels";
 import { PasteAppearanceJson } from "./paste-appearance-json";
 
@@ -92,10 +93,15 @@ export function LayoutControls() {
   const setMotion = usePreferencesStore((s) => s.setMotion);
   const setFocusOutline = usePreferencesStore((s) => s.setFocusOutline);
   const appearanceId = useId();
+  const appearanceOpen = useRef(false);
   const importInput = useRef<HTMLInputElement>(null);
-  const importSequence = useRef(0);
+  const importButton = useRef<HTMLButtonElement>(null);
+  const importReviewHeading = useRef<HTMLHeadingElement>(null);
+  const fileReadSequence = useRef(0);
+  const resetSequence = useRef(0);
   const restoreDefaultsButton = useRef<HTMLButtonElement>(null);
   const [settingsFilter, setSettingsFilter] = useState("");
+  const [importReview, setImportReview] = useState<{ name: string; settings: ImportedAppearanceSettings } | null>(null);
   const [resetSnapshot, setResetSnapshot] = useState<{ appearance: PreferenceValueMap; sequence: number } | null>(null);
   const isDefaultAppearance = appearanceKeys.every((key) => appearance[key] === PREFERENCE_DEFAULTS[key]);
   const canUndoReset = resetSnapshot !== null && isDefaultAppearance;
@@ -106,6 +112,10 @@ export function LayoutControls() {
   useEffect(() => {
     if (!isDefaultAppearance) setResetSnapshot(null);
   }, [isDefaultAppearance]);
+
+  useEffect(() => {
+    if (importReview) importReviewHeading.current?.focus();
+  }, [importReview]);
 
   const onThemePresetChange = (preset: ThemePreset) => {
     applyThemePreset(preset);
@@ -189,6 +199,9 @@ export function LayoutControls() {
   };
 
   const applyImportedSettings = (settings: ImportedAppearanceSettings) => {
+    fileReadSequence.current++;
+    resetSequence.current++;
+    setResetSnapshot(null);
     applyPreferences(settings);
     toast.success("Appearance imported.");
   };
@@ -219,30 +232,36 @@ export function LayoutControls() {
   const importSettings = async (input: HTMLInputElement) => {
     const file = input.files?.[0];
     input.value = "";
-    if (!file) return;
+    if (!file || !appearanceOpen.current) return;
 
-    setResetSnapshot(null);
-    const sequence = ++importSequence.current;
+    const sequence = ++fileReadSequence.current;
+    setImportReview(null);
     const text = file.size <= MAX_APPEARANCE_FILE_BYTES ? await file.text().catch(() => null) : null;
-    if (sequence !== importSequence.current || importInput.current !== input) return;
+    if (sequence !== fileReadSequence.current || importInput.current !== input) return;
 
     const settings = text === null ? null : parseAppearanceFile(text);
     if (!settings) {
       toast.error("Choose a valid SUPERARTEX appearance JSON file.");
       return;
     }
-    applyImportedSettings(settings);
+    setImportReview({ name: file.name, settings });
   };
 
-  const importPastedSettings = (settings: ImportedAppearanceSettings) => {
-    importSequence.current++;
-    setResetSnapshot(null);
-    applyImportedSettings(settings);
+  const closeImportReview = () => {
+    setImportReview(null);
+    importButton.current?.focus();
+  };
+
+  const applyFileImport = () => {
+    if (!importReview) return;
+    applyImportedSettings(importReview.settings);
+    closeImportReview();
   };
 
   const restoreDefaults = () => {
-    const previousSequence = importSequence.current;
-    const sequence = ++importSequence.current;
+    fileReadSequence.current++;
+    const previousSequence = resetSequence.current;
+    const sequence = ++resetSequence.current;
     applyPreferences(PREFERENCE_DEFAULTS);
     setResetSnapshot((snapshot) => {
       if (!isDefaultAppearance) return { appearance, sequence };
@@ -252,8 +271,9 @@ export function LayoutControls() {
   };
 
   const undoReset = () => {
-    if (!canUndoReset || resetSnapshot.sequence !== importSequence.current) return;
-    importSequence.current++;
+    if (!canUndoReset || resetSnapshot.sequence !== resetSequence.current) return;
+    fileReadSequence.current++;
+    resetSequence.current++;
     applyPreferences(resetSnapshot.appearance);
     setResetSnapshot(null);
     restoreDefaultsButton.current?.focus();
@@ -263,7 +283,12 @@ export function LayoutControls() {
   return (
     <Popover
       onOpenChange={(open) => {
-        if (!open) setSettingsFilter("");
+        appearanceOpen.current = open;
+        if (!open) {
+          fileReadSequence.current++;
+          setImportReview(null);
+          setSettingsFilter("");
+        }
       }}
     >
       <input
@@ -542,6 +567,7 @@ export function LayoutControls() {
                 Export JSON
               </Button>
               <Button
+                ref={importButton}
                 type="button"
                 size="sm"
                 variant="outline"
@@ -560,7 +586,30 @@ export function LayoutControls() {
                 Copy JSON
               </Button>
             </div>
-            <PasteAppearanceJson appearance={appearance} onApply={importPastedSettings} />
+            {importReview ? (
+              <section aria-labelledby={`${appearanceId}-import-review`} className="space-y-2">
+                <h5
+                  ref={importReviewHeading}
+                  id={`${appearanceId}-import-review`}
+                  tabIndex={-1}
+                  className="font-medium"
+                >
+                  Review appearance import
+                </h5>
+                <p className="wrap-anywhere text-muted-foreground text-xs">{importReview.name}</p>
+                <AppearanceChangesPreview appearance={appearance} settings={importReview.settings} />
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={closeImportReview}>
+                    Cancel
+                  </Button>
+                  <Button type="button" size="sm" onClick={applyFileImport}>
+                    Apply settings
+                  </Button>
+                </div>
+              </section>
+            ) : (
+              <PasteAppearanceJson appearance={appearance} onApply={applyImportedSettings} />
+            )}
             <div>
               <Button
                 ref={restoreDefaultsButton}
