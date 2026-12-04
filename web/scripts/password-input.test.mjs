@@ -23,6 +23,7 @@ function mountPasswordInput(props = {}) {
   let nextTimer = 0;
   let clock = 0;
   const visibilityListeners = new Set();
+  const window = new EventTarget();
   const document = {
     visibilityState: "visible",
     addEventListener(type, listener) {
@@ -62,6 +63,7 @@ function mountPasswordInput(props = {}) {
     exports,
     require: (name) => imports[name],
     document,
+    window,
     setTimeout(callback, delay) {
       const id = nextTimer++;
       timers.set(id, { callback, expires: clock + delay });
@@ -88,6 +90,9 @@ function mountPasswordInput(props = {}) {
     setVisibility(visibilityState) {
       document.visibilityState = visibilityState;
       for (const listener of visibilityListeners) listener();
+    },
+    blurWindow() {
+      window.dispatchEvent(new Event("blur"));
     },
     unmount() {
       for (const { cleanup } of effects) cleanup?.();
@@ -234,6 +239,30 @@ test("switching away remasks a revealed setup token and keeps its value", () => 
   assert.equal(input().type, "password");
   assert.equal(input().value, "synthetic-setup-token");
   assert.equal(reveal()["aria-label"], "Show setup token");
+
+  clickReveal(reveal());
+  assert.equal(input().type, "text");
+});
+
+test("window blur re-masks a revealed password even when the visible field has not blurred", () => {
+  let fieldBlurs = 0;
+  const fixture = mountPasswordInput({ value: "synthetic-password", onBlur: () => fieldBlurs++ });
+  const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
+  const reveal = () => findElement(fixture.render(), (element) => element.type === "button").props;
+
+  clickReveal(reveal());
+  assert.equal(input().type, "text");
+  assert.equal(fixture.timers.size, 1);
+  fixture.blurWindow();
+  assert.equal(input().type, "password");
+  assert.equal(input().value, "synthetic-password");
+  assert.equal(fieldBlurs, 0);
+  assert.equal(fixture.timers.size, 0);
+
+  reveal().onPointerDown({ button: 0, isPrimary: true });
+  fixture.blurWindow();
+  clickReveal(reveal(), 1);
+  assert.equal(input().type, "password");
 
   clickReveal(reveal());
   assert.equal(input().type, "text");

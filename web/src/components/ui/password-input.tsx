@@ -27,12 +27,21 @@ export function PasswordInput({
   const pointerVisibility = useRef<boolean | null>(null);
 
   useEffect(() => {
+    function remask() {
+      if (pointerVisibility.current !== null) pointerVisibility.current = false;
+      setVisible(false);
+    }
+
     function hideOnBackground() {
-      if (document.visibilityState === "hidden") setVisible(false);
+      if (document.visibilityState === "hidden") remask();
     }
 
     document.addEventListener("visibilitychange", hideOnBackground);
-    return () => document.removeEventListener("visibilitychange", hideOnBackground);
+    window.addEventListener("blur", remask);
+    return () => {
+      document.removeEventListener("visibilitychange", hideOnBackground);
+      window.removeEventListener("blur", remask);
+    };
   }, []);
 
   useEffect(() => {

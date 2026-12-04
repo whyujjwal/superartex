@@ -149,6 +149,7 @@ function fixture({
     exports: passwordInput,
     require: (name) => imports[name],
     document: { addEventListener: noop, removeEventListener: noop },
+    window: { addEventListener: noop, removeEventListener: noop },
     setTimeout: noop,
     clearTimeout: noop,
   });
