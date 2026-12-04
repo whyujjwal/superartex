@@ -10,6 +10,7 @@ import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
 import { Toggle } from "@/components/ui/toggle";
 import { api } from "@/lib/api";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
@@ -23,6 +24,7 @@ type ReportState =
   | { status: "ready"; snapshot: ReportSnapshot };
 type ReportFormat = "markdown" | "plain text";
 type ReportSection = { id: string; heading: HTMLHeadingElement; label: string };
+const HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY = "superartex_hide_report_previews_by_default";
 const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
 const REPORT_TEXT_SIZE_KEY = "superartex_report_text_size";
@@ -45,18 +47,20 @@ export function ReportTab({ taskId }: { taskId: string }) {
 function TaskReport({ taskId }: { taskId: string }) {
   const [state, setState] = React.useState<ReportState>({ status: "loading" });
   const [copiedReport, setCopiedReport] = React.useState<string>();
-  const [previewHidden, setPreviewHidden] = React.useState(false);
+  const [hidePreviewsByDefault, setHidePreviewsByDefault] = React.useState(false);
+  const [previewHidden, setPreviewHidden] = React.useState<boolean | null>(null);
   const mounted = React.useRef(false);
   const preview = React.useRef<HTMLElement>(null);
   const copyGeneration = React.useRef(0);
   const copyTimeout = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const titleId = React.useId();
   const previewDisclosureId = React.useId();
+  const previewPrivacyId = React.useId();
   const { snapshot } = state;
   const loading = state.status === "loading";
   const hasLoaded = snapshot !== undefined;
   const report = snapshot?.text ?? "";
-  const reportVisible = Boolean(report) && !previewHidden;
+  const reportVisible = Boolean(report) && previewHidden === false;
   const safeTaskId = taskId.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 80) || "unknown";
   const reportFileStem = `task-${safeTaskId}-report`;
   const print = useReportPrint(reportVisible ? reportFileStem : null);
@@ -76,6 +80,9 @@ function TaskReport({ taskId }: { taskId: string }) {
   }, [taskId, loading]);
 
   React.useLayoutEffect(() => {
+    const hideByDefault = getLocalStorageValue(HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY) === "true";
+    setHidePreviewsByDefault(hideByDefault);
+    setPreviewHidden(hideByDefault);
     mounted.current = true;
     return () => {
       mounted.current = false;
@@ -158,13 +165,22 @@ function TaskReport({ taskId }: { taskId: string }) {
     setState((current) => (current.status === "loading" ? current : { status: "loading", snapshot: current.snapshot }));
   }
 
+  function hidePreview() {
+    copyGeneration.current++;
+    clearTimeout(copyTimeout.current);
+    setCopiedReport(undefined);
+    setPreviewHidden(true);
+  }
+
   function togglePreview() {
-    if (!previewHidden) {
-      copyGeneration.current++;
-      clearTimeout(copyTimeout.current);
-      setCopiedReport(undefined);
-    }
-    setPreviewHidden(!previewHidden);
+    if (reportVisible) hidePreview();
+    else setPreviewHidden(false);
+  }
+
+  function changeHidePreviewsByDefault(next: boolean) {
+    setHidePreviewsByDefault(next);
+    setLocalStorageValue(HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY, String(next));
+    if (next) hidePreview();
   }
 
   return (
@@ -211,10 +227,10 @@ function TaskReport({ taskId }: { taskId: string }) {
               size="sm"
               variant="outline"
               aria-controls={previewDisclosureId}
-              aria-expanded={!previewHidden}
+              aria-expanded={reportVisible}
               onClick={togglePreview}
             >
-              {previewHidden ? "Show report preview" : "Hide report preview"}
+              {reportVisible ? "Hide report preview" : "Show report preview"}
             </Button>
           )}
           <Button type="button" size="sm" variant="outline" onClick={copyReportLink} disabled={!taskId}>
@@ -235,6 +251,12 @@ function TaskReport({ taskId }: { taskId: string }) {
         </div>
       </CardHeader>
       <CardContent>
+        <div className="mb-3 flex items-center gap-2">
+          <Switch id={previewPrivacyId} checked={hidePreviewsByDefault} onCheckedChange={changeHidePreviewsByDefault} />
+          <label htmlFor={previewPrivacyId} className="font-medium text-sm">
+            Hide report previews by default
+          </label>
+        </div>
         {snapshot && (
           <p className="mb-2 text-muted-foreground text-xs">
             Last loaded{" "}
@@ -255,12 +277,12 @@ function TaskReport({ taskId }: { taskId: string }) {
         )}
         {report ? (
           <div id={previewDisclosureId}>
-            {previewHidden ? (
+            {reportVisible ? (
+              <ReportPreview report={report} titleId={titleId} preview={preview} />
+            ) : (
               <p role="status" className="rounded-md border border-dashed p-4 text-muted-foreground text-sm">
                 Report preview is hidden.
               </p>
-            ) : (
-              <ReportPreview report={report} titleId={titleId} preview={preview} />
             )}
           </div>
         ) : (
