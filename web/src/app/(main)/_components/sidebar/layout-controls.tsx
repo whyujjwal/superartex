@@ -44,6 +44,7 @@ import { PREFERENCE_DEFAULTS, type PreferenceKey, type PreferenceValueMap } from
 import { persistPreference } from "@/lib/preferences/preferences-storage";
 import { THEME_PRESET_OPTIONS, type ThemeMode, type ThemePreset } from "@/lib/preferences/theme";
 import { applyThemePreset } from "@/lib/preferences/theme-utils";
+import { copyText } from "@/lib/utils";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 import { PasteAppearanceJson } from "./paste-appearance-json";
@@ -198,6 +199,14 @@ export function LayoutControls() {
     } finally {
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  };
+
+  const copySettings = async () => {
+    if (await copyText(serializeAppearanceFile(appearance))) {
+      toast.success("Appearance JSON copied.");
+    } else {
+      toast.error("Could not copy appearance JSON.");
     }
   };
 
@@ -503,12 +512,21 @@ export function LayoutControls() {
               </ToggleGroup>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={exportSettings}>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" className="grow" onClick={exportSettings}>
                 Export JSON
               </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => importInput.current?.click()}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="grow"
+                onClick={() => importInput.current?.click()}
+              >
                 Import JSON
+              </Button>
+              <Button type="button" size="sm" variant="outline" className="grow" onClick={() => void copySettings()}>
+                Copy JSON
               </Button>
             </div>
             <PasteAppearanceJson onApply={importPastedSettings} />
