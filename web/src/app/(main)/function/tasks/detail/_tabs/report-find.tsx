@@ -5,7 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Toggle } from "@/components/ui/toggle";
 
 const highlightName = "superartex-report-match";
-const blockSelector = "p, li, pre, blockquote, th, td, h1, h2, h3, h4, h5, h6";
+const headingSelector = "h1, h2, h3, h4, h5, h6";
+const blockSelector = `p, li, pre, blockquote, th, td, ${headingSelector}`;
 const hiddenSelector = '[hidden], [aria-hidden="true"], .sr-only';
 const wordCharacterClass = String.raw`[\p{L}\p{N}\p{M}_]`;
 
@@ -33,7 +34,7 @@ function indexPreview(preview: HTMLElement) {
 function findMatches(
   blocks: TextBlock[],
   query: string,
-  { matchCase, wholeWords }: { matchCase: boolean; wholeWords: boolean },
+  { matchCase, wholeWords, headingsOnly }: { matchCase: boolean; wholeWords: boolean; headingsOnly: boolean },
 ) {
   const words = query.split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const phrase = words.join("\\s+");
@@ -41,6 +42,7 @@ function findMatches(
   const pattern = new RegExp(source, matchCase ? "gu" : "giu");
   const matches: Match[] = [];
   for (const block of blocks) {
+    if (headingsOnly && !block.element.matches(headingSelector)) continue;
     for (const match of block.text.matchAll(pattern)) {
       matches.push({ block, start: match.index, end: match.index + match[0].length });
     }
@@ -100,6 +102,7 @@ export function ReportFind({
   const [query, setQuery] = React.useState("");
   const [matchCase, setMatchCase] = React.useState(false);
   const [wholeWords, setWholeWords] = React.useState(false);
+  const [headingsOnly, setHeadingsOnly] = React.useState(false);
   const [matches, setMatches] = React.useState<Match[]>([]);
   const [index, setIndex] = React.useState(0);
   const indexed = React.useRef<{ report: string; blocks: TextBlock[] } | null>(null);
@@ -112,10 +115,10 @@ export function ReportFind({
       setMatches((current) => (current.length ? [] : current));
     } else {
       indexed.current ??= { report, blocks: indexPreview(container) };
-      setMatches(findMatches(indexed.current.blocks, term, { matchCase, wholeWords }));
+      setMatches(findMatches(indexed.current.blocks, term, { matchCase, wholeWords, headingsOnly }));
     }
     setIndex(0);
-  }, [preview, report, term, matchCase, wholeWords]);
+  }, [preview, report, term, matchCase, wholeWords, headingsOnly]);
 
   const match = matches[index];
   React.useLayoutEffect(() => {
@@ -183,6 +186,15 @@ export function ReportFind({
         onPressedChange={setWholeWords}
       >
         Whole words
+      </Toggle>
+      <Toggle
+        size="sm"
+        variant="outline"
+        aria-controls={previewId}
+        pressed={headingsOnly}
+        onPressedChange={setHeadingsOnly}
+      >
+        Headings only
       </Toggle>
       <Button type="button" size="sm" variant="outline" disabled={matches.length < 2} onClick={() => moveMatch(-1)}>
         Previous match
