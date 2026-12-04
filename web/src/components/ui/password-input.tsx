@@ -1,5 +1,5 @@
 import { Eye, EyeOff } from "lucide-react";
-import { type ComponentProps, useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,6 +24,7 @@ export function PasswordInput({
 }: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
+  const pointerVisibility = useRef<boolean | null>(null);
 
   useEffect(() => {
     function hideOnBackground() {
@@ -43,7 +44,12 @@ export function PasswordInput({
 
   return (
     <div>
-      <div className="relative">
+      <div
+        className="relative"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setVisible(false);
+        }}
+      >
         <Input
           {...props}
           id={id}
@@ -74,7 +80,26 @@ export function PasswordInput({
           aria-controls={id}
           aria-label={visible ? `Hide ${passwordLabel}` : `Show ${passwordLabel}`}
           disabled={disabled}
-          onClick={() => setVisible((value) => !value)}
+          onPointerDown={(event) => {
+            pointerVisibility.current = event.button === 0 && event.isPrimary ? !visible : null;
+          }}
+          onPointerCancel={() => {
+            pointerVisibility.current = null;
+          }}
+          onMouseDown={(event) => {
+            // Keep typing focus when a pointer activates the reveal button.
+            if (event.button === 0) event.preventDefault();
+          }}
+          onClick={(event) => {
+            // A blur between pointer press and click must not reverse a Hide action.
+            const next = event.detail > 0 ? pointerVisibility.current : null;
+            pointerVisibility.current = null;
+            const button = event.currentTarget;
+            if (!button.parentElement?.contains(button.ownerDocument.activeElement)) {
+              button.focus({ preventScroll: true });
+            }
+            setVisible((value) => next ?? !value);
+          }}
         >
           {visible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
         </Button>

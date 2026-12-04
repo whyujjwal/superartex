@@ -388,6 +388,8 @@ test("initial setup masks the focused token and lets the user reveal it", async 
   const tokenField = () => form.passwordField(tokenId);
   const input = () => findElement(tokenField(), (element) => element.type === "input").props;
   const reveal = () => findElement(tokenField(), (element) => element.props["aria-controls"] === tokenId).props;
+  const clickReveal = () =>
+    reveal().onClick({ detail: 0, currentTarget: { ownerDocument: {}, parentElement: { contains: () => true } } });
   assert.equal(input().autoFocus, true);
   assert.equal(input().autoComplete, "off");
   assert.equal(input().type, "password");
@@ -395,11 +397,11 @@ test("initial setup masks the focused token and lets the user reveal it", async 
   assert.equal(reveal()["aria-label"], "Show setup token");
 
   form.input(tokenId, "  test-setup-token  ");
-  reveal().onClick();
+  clickReveal();
   assert.equal(input().type, "text");
   assert.equal(input().value, "  test-setup-token  ");
   assert.equal(reveal()["aria-label"], "Hide setup token");
-  reveal().onClick();
+  clickReveal();
   assert.equal(input().type, "password");
   assert.deepEqual(form.calls, []);
   assert.deepEqual(form.sessionTokens, []);

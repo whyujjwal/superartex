@@ -46,6 +46,11 @@ function mountPasswordInput(props = {}) {
         state[index] ??= initial;
         return [state[index], (next) => (state[index] = typeof next === "function" ? next(state[index]) : next)];
       },
+      useRef(initial) {
+        const index = nextState++;
+        state[index] ??= { current: initial };
+        return state[index];
+      },
     },
     "react/jsx-runtime": jsxRuntime,
     "lucide-react": { Eye: () => null, EyeOff: () => null },
@@ -103,6 +108,10 @@ function capsLockEvent(on) {
   return { getModifierState: (key) => key === "CapsLock" && on };
 }
 
+function clickReveal(button, detail = 0) {
+  button.onClick({ detail, currentTarget: { ownerDocument: {}, parentElement: { contains: () => true } } });
+}
+
 test("Caps Lock feedback updates on keydown and keyup and clears on blur", () => {
   const { render } = mountPasswordInput();
   const input = () => findElement(render(), (element) => element.type === "input").props;
@@ -137,8 +146,77 @@ test("keyboard and focus callbacks still fire and the password can be revealed",
   assert.deepEqual(events, ["focus", "keydown", "keyup", "blur"]);
   assert.equal(input.type, "password");
 
-  reveal.onClick();
+  clickReveal(reveal);
   assert.equal(findElement(render(), (element) => element.type === "input").props.type, "text");
+});
+
+test("moving focus within a revealed field keeps it visible and leaving the field remasks it", () => {
+  const fixture = mountPasswordInput({ passwordLabel: "setup token", value: "synthetic-setup-token" });
+  const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
+  const reveal = () => findElement(fixture.render(), (element) => element.type === "button").props;
+  const inputNode = {};
+  const buttonNode = {};
+  const currentTarget = { contains: (target) => target === inputNode || target === buttonNode };
+  const blur = (relatedTarget) => {
+    const group = findElement(fixture.render(), (element) => element.type === "div" && element.props.onBlur);
+    assert.ok(group, "the field wrapper should handle focus leaving its controls");
+    group.props.onBlur({ currentTarget, relatedTarget });
+  };
+
+  clickReveal(reveal());
+  blur(buttonNode);
+  assert.equal(input().type, "text");
+  blur(inputNode);
+  assert.equal(input().type, "text");
+  blur({});
+  assert.equal(input().type, "password");
+  assert.equal(input().value, "synthetic-setup-token");
+  assert.equal(fixture.timers.size, 0);
+
+  clickReveal(reveal());
+  blur(null);
+  assert.equal(input().type, "password");
+});
+
+test("focus loss between a pointer press and Hide click cannot reveal a password again", () => {
+  const fixture = mountPasswordInput();
+  const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
+  const reveal = () => findElement(fixture.render(), (element) => element.type === "button").props;
+
+  clickReveal(reveal());
+  const pointer = { button: 0, isPrimary: true };
+  reveal().onPointerDown?.(pointer);
+  const group = findElement(fixture.render(), (element) => element.type === "div" && element.props.onBlur);
+  assert.ok(group, "the field wrapper should handle focus leaving its controls");
+  group.props.onBlur({ currentTarget: { contains: () => false }, relatedTarget: null });
+  assert.equal(input().type, "password");
+  clickReveal(reveal(), 1);
+  assert.equal(input().type, "password");
+  clickReveal(reveal());
+  assert.equal(input().type, "text");
+});
+
+test("the reveal button preserves typing focus and takes focus when activated from outside the field", () => {
+  const { render } = mountPasswordInput();
+  const reveal = findElement(render(), (element) => element.type === "button").props;
+  let prevented = 0;
+  const preventDefault = () => prevented++;
+  reveal.onMouseDown({ button: 0, preventDefault });
+  reveal.onMouseDown({ button: 2, preventDefault });
+  assert.equal(prevented, 1);
+
+  let focusOptions;
+  reveal.onClick({
+    detail: 1,
+    currentTarget: {
+      ownerDocument: { activeElement: {} },
+      parentElement: { contains: () => false },
+      focus(options) {
+        focusOptions = options;
+      },
+    },
+  });
+  assert.equal(focusOptions?.preventScroll, true);
 });
 
 test("switching away remasks a revealed setup token and keeps its value", () => {
@@ -146,7 +224,7 @@ test("switching away remasks a revealed setup token and keeps its value", () => 
   const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
   const reveal = () => findElement(fixture.render(), (element) => element.type === "button").props;
 
-  reveal().onClick();
+  clickReveal(reveal());
   assert.equal(input().type, "text");
   fixture.setVisibility("visible");
   assert.equal(input().type, "text");
@@ -157,7 +235,7 @@ test("switching away remasks a revealed setup token and keeps its value", () => 
   assert.equal(input().value, "synthetic-setup-token");
   assert.equal(reveal()["aria-label"], "Show setup token");
 
-  reveal().onClick();
+  clickReveal(reveal());
   assert.equal(input().type, "text");
 });
 
@@ -166,7 +244,7 @@ test("a revealed password re-masks after 30 seconds without changing its value",
   const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
   const reveal = () => findElement(fixture.render(), (element) => element.type === "button").props;
 
-  reveal().onClick();
+  clickReveal(reveal());
   assert.equal(input().type, "text");
   fixture.advance(29_999);
   assert.equal(input().type, "text");
@@ -181,15 +259,15 @@ test("re-revealing after manual or background re-masking gets a fresh 30 seconds
   const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
   const reveal = () => findElement(fixture.render(), (element) => element.type === "button").props;
 
-  for (const hide of [() => reveal().onClick(), () => fixture.setVisibility("hidden")]) {
-    reveal().onClick();
+  for (const hide of [() => clickReveal(reveal()), () => fixture.setVisibility("hidden")]) {
+    clickReveal(reveal());
     assert.equal(input().type, "text");
     fixture.advance(10_000);
     hide();
     assert.equal(input().type, "password");
     assert.equal(fixture.timers.size, 0);
     fixture.setVisibility("visible");
-    reveal().onClick();
+    clickReveal(reveal());
     assert.equal(input().type, "text");
     fixture.advance(29_999);
     assert.equal(input().type, "text");
@@ -202,7 +280,7 @@ test("unmounting removes the password visibility listener and an active expiry t
   const fixture = mountPasswordInput();
   const reveal = findElement(fixture.render(), (element) => element.type === "button").props;
   assert.equal(fixture.timers.size, 0);
-  reveal.onClick();
+  clickReveal(reveal);
   fixture.render();
   assert.equal(fixture.timers.size, 1);
   assert.equal(fixture.visibilityListeners.size, 1);
