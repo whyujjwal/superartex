@@ -409,6 +409,13 @@ function ReportPreview({
     heading.focus({ preventScroll: true });
   }
 
+  function jumpToTop() {
+    const container = preview.current;
+    if (!container) return;
+    container.scrollTop = 0;
+    container.focus({ preventScroll: true });
+  }
+
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -458,6 +465,9 @@ function ReportPreview({
             onClick={() => setExpanded(!expanded)}
           >
             {expanded ? "Compact preview" : "Expand preview"}
+          </Button>
+          <Button type="button" size="sm" variant="outline" aria-controls={previewId} onClick={jumpToTop}>
+            Back to top
           </Button>
         </div>
       </div>
