@@ -48,7 +48,7 @@ export function radixOverlayWasOpenAtPointerDown(): boolean {
 // copyText writes text to the clipboard and returns whether it succeeded.
 // Background: navigator.clipboard is only available in secure contexts (HTTPS /
 // localhost); it is undefined when accessed via IP + HTTP, so we fall back to execCommand("copy").
-export async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string, fallbackTrigger?: HTMLElement): Promise<boolean> {
   if (navigator.clipboard && window.isSecureContext) {
     try {
       await navigator.clipboard.writeText(text);
@@ -57,20 +57,32 @@ export async function copyText(text: string): Promise<boolean> {
       // continue with the fallback
     }
   }
+  // Keep fallback focus within an initiating control's overlay, if supplied.
+  const container = fallbackTrigger ? fallbackTrigger.parentElement : document.body;
+  if (!container?.isConnected) return false;
+
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.style.position = "fixed";
+  textarea.style.left = "-9999px";
+  textarea.style.top = "0";
+  if (fallbackTrigger) {
+    textarea.readOnly = true;
+    textarea.tabIndex = -1;
+  }
+
   try {
-    const textarea = document.createElement("textarea");
-    textarea.value = text;
-    textarea.style.position = "fixed";
-    textarea.style.left = "-9999px";
-    textarea.style.top = "0";
-    document.body.appendChild(textarea);
-    textarea.focus();
+    container.appendChild(textarea);
+    textarea.focus(fallbackTrigger ? { preventScroll: true } : undefined);
     textarea.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(textarea);
-    return ok;
+    return document.execCommand("copy");
   } catch {
     return false;
+  } finally {
+    if (fallbackTrigger?.isConnected && document.activeElement === textarea) {
+      fallbackTrigger.focus({ preventScroll: true });
+    }
+    textarea.remove();
   }
 }
 

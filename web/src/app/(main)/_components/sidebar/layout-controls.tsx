@@ -202,8 +202,8 @@ export function LayoutControls() {
     }
   };
 
-  const copySettings = async () => {
-    if (await copyText(serializeAppearanceFile(appearance))) {
+  const copySettings = async (trigger: HTMLButtonElement) => {
+    if (await copyText(serializeAppearanceFile(appearance), trigger)) {
       toast.success("Appearance JSON copied.");
     } else {
       toast.error("Could not copy appearance JSON.");
@@ -525,7 +525,13 @@ export function LayoutControls() {
               >
                 Import JSON
               </Button>
-              <Button type="button" size="sm" variant="outline" className="grow" onClick={() => void copySettings()}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="grow"
+                onClick={(event) => void copySettings(event.currentTarget)}
+              >
                 Copy JSON
               </Button>
             </div>
