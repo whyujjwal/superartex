@@ -221,15 +221,29 @@ const patch = <T>(p: string, body?: unknown) =>
 const del = <T>(p: string, body?: unknown) =>
   http<T>(p, { method: "DELETE", body: body ? JSON.stringify(body) : undefined });
 
-export class LoginError extends Error {}
+const MAX_LOGIN_COUNTDOWN_SECONDS = 3600;
+
+export class LoginError extends Error {
+  constructor(
+    message: string,
+    readonly retryAfterSeconds?: number,
+  ) {
+    super(message);
+  }
+}
 
 function loginResponseError(response: Response): LoginError {
   if (response.status === 401) return new LoginError("Incorrect username or password");
   if (response.status === 429) {
     const retryAfter = response.headers.get("Retry-After");
     const seconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : 0;
-    const retry = Number.isSafeInteger(seconds) && seconds > 0 ? `in ${seconds} seconds` : "later";
-    return new LoginError(`Too many login attempts, try again ${retry}`);
+    if (!Number.isSafeInteger(seconds) || seconds <= 0) {
+      return new LoginError("Too many login attempts, try again later");
+    }
+    return new LoginError(
+      `Too many login attempts, try again in ${seconds} seconds`,
+      seconds <= MAX_LOGIN_COUNTDOWN_SECONDS ? seconds : undefined,
+    );
   }
   if (response.status === 503) return new LoginError("Data source temporarily unavailable, please retry later");
   return new LoginError("Unable to sign in, please retry later");

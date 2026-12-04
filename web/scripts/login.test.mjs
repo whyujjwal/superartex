@@ -65,6 +65,7 @@ test("rate-limited login reports the retry delay from the response header", asyn
 
   await assert.rejects(api.login("SUPERARTEX", "password"), {
     message: "Too many login attempts, try again in 15 seconds",
+    retryAfterSeconds: 15,
   });
 });
 
@@ -72,6 +73,26 @@ test("rate-limited login without a delay gives a retry-later message", async () 
   const { api } = createClient(new Response("rate limited", { status: 429 }));
 
   await assert.rejects(api.login("SUPERARTEX", "password"), { message: "Too many login attempts, try again later" });
+});
+
+test("only bounded positive integer retry delays are offered to the sign-in timer", async () => {
+  for (const [header, timerSeconds] of [
+    ["1", 1],
+    ["3600", 3600],
+    ["3601", undefined],
+    ["0", undefined],
+    ["-1", undefined],
+    ["1.5", undefined],
+    ["9007199254740992", undefined],
+    ["Thu, 01 Oct 2026 00:00:00 GMT", undefined],
+  ]) {
+    const response = new Response("rate limited", { status: 429, headers: { "Retry-After": header } });
+    const { api } = createClient(response);
+    await assert.rejects(api.login("SUPERARTEX", "password"), (error) => {
+      assert.equal(error.retryAfterSeconds, timerSeconds, header);
+      return true;
+    });
+  }
 });
 
 test("a login service failure reports a safe service message", async () => {

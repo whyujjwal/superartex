@@ -19,12 +19,14 @@ import { getLoginDestination } from "@/lib/auth-redirects";
 import styles from "../auth.module.css";
 
 type StatusCheck = "checking" | "retrying" | "unavailable" | "ready";
+type LoginCooldown = { deadline: number; seconds: number };
 
 export default function LoginPage() {
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [cooldown, setCooldown] = useState<LoginCooldown | null>(null);
   const [status, setStatus] = useState<StatusCheck>("checking");
   const [agreed, setAgreed] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
@@ -33,6 +35,8 @@ export default function LoginPage() {
   const passwordRef = useRef<HTMLInputElement>(null);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
   const retrying = status === "retrying";
+  const cooldownDeadline = cooldown?.deadline;
+  const secondsLeft = cooldown?.seconds ?? 0;
 
   // Scroll to the bottom of the terms (including when everything fits without scrolling) to unlock "Agree".
   function handleTermsScroll() {
@@ -81,9 +85,23 @@ export default function LoginPage() {
     };
   }, [router, status]);
 
+  useEffect(() => {
+    if (cooldownDeadline === undefined) return;
+
+    const timer = setInterval(() => {
+      const seconds = Math.max(0, Math.ceil((cooldownDeadline - Date.now()) / 1000));
+      setCooldown((current) =>
+        current?.deadline === cooldownDeadline && current.seconds !== seconds ? { ...current, seconds } : current,
+      );
+      if (seconds === 0) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownDeadline]);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (loading || retrying) return;
+    if (loading || retrying || (cooldownDeadline !== undefined && cooldownDeadline > Date.now())) return;
+    setCooldown(null);
     if (!agreed) {
       setError("Please read and agree to the Terms of Use first");
       return;
@@ -95,7 +113,13 @@ export default function LoginPage() {
       auth.setToken(token);
       window.location.replace(getLoginDestination(window.location.search));
     } catch (error) {
-      setError(error instanceof LoginError ? error.message : "Unable to connect to the backend service");
+      if (error instanceof LoginError && error.retryAfterSeconds !== undefined) {
+        const seconds = error.retryAfterSeconds;
+        setCooldown({ deadline: Date.now() + seconds * 1000, seconds });
+        setError("Too many login attempts.");
+      } else {
+        setError(error instanceof LoginError ? error.message : "Unable to connect to the backend service");
+      }
     } finally {
       setLoading(false);
     }
@@ -179,15 +203,25 @@ export default function LoginPage() {
             </button>
           </div>
         </div>
-        {error && (
+        {error && (!cooldown || secondsLeft > 0) && (
           <p role="alert" className="text-destructive text-sm">
             {error}
+          </p>
+        )}
+        {secondsLeft > 0 && (
+          <p className="text-muted-foreground text-sm">
+            Try again in {secondsLeft} {secondsLeft === 1 ? "second" : "seconds"}.
+          </p>
+        )}
+        {cooldown && (
+          <p role="status" className={secondsLeft > 0 ? "sr-only" : "text-muted-foreground text-sm"}>
+            {secondsLeft === 0 ? "You can try signing in again." : ""}
           </p>
         )}
         <Button
           type="submit"
           className="h-11 w-full justify-between px-4"
-          disabled={loading || retrying || !password || !agreed}
+          disabled={loading || retrying || secondsLeft > 0 || !password || !agreed}
         >
           {loading ? "Signing in..." : "Sign in"}
           <ArrowRight aria-hidden="true" />

@@ -11,6 +11,7 @@ import { runInNewContext } from "node:vm";
 
 function compile(path) {
   return ts.transpileModule(readFileSync(new URL(path, import.meta.url), "utf8"), {
+    fileName: path,
     compilerOptions: {
       jsx: ts.JsxEmit.ReactJSX,
       module: ts.ModuleKind.CommonJS,
@@ -25,6 +26,8 @@ const setupForm = compile("../src/app/(auth)/setup/page.tsx");
 const passwordInputCode = compile("../src/components/ui/password-input.tsx");
 const newPassword = {};
 runInNewContext(compile("../src/lib/new-password.ts"), { exports: newPassword, TextEncoder });
+const loginErrors = {};
+runInNewContext(compile("../src/lib/api.ts"), { exports: loginErrors, require: () => ({}) });
 
 function findElement(element, matches) {
   if (!isValidElement(element)) return undefined;
@@ -40,6 +43,7 @@ function fixture({
   login = false,
   authStatus = async () => ({ initialized: false }),
   changePassword = async () => undefined,
+  signIn = async () => ({ token: "issued-session" }),
 } = {}) {
   const exports = {};
   const passwordInput = {};
@@ -54,6 +58,8 @@ function fixture({
   let nextEffect = 0;
   let open = true;
   const passiveEffects = [];
+  const intervals = new Set();
+  let now = 0;
   let layoutOpen;
   let layoutCleanup;
   const router = { replace: (path) => redirects.push(path) };
@@ -102,8 +108,13 @@ function fixture({
     "@/components/ui/label": { Label: "label" },
     "@/components/ui/password-input": passwordInput,
     "@/lib/api": {
+      LoginError: loginErrors.LoginError,
       api: {
         authStatus,
+        async login(...args) {
+          calls.push(args);
+          return signIn();
+        },
         async changePassword(...args) {
           calls.push(args);
           await changePassword();
@@ -130,6 +141,12 @@ function fixture({
     exports,
     TextEncoder,
     Error,
+    Date: { now: () => now },
+    setInterval(callback) {
+      intervals.add(callback);
+      return callback;
+    },
+    clearInterval: (callback) => intervals.delete(callback),
     require: (name) => imports[name],
   });
 
@@ -161,6 +178,14 @@ function fixture({
     input: (id, value) => byId(id).onChange({ target: { value } }),
     submitDisabled: () => getProps((element) => element.props.type === "submit").disabled,
     submit: () => getProps((element) => element.type === "form").onSubmit({ preventDefault: noop }),
+    advance(milliseconds) {
+      now += milliseconds;
+      for (const callback of [...intervals]) callback();
+    },
+    unmount() {
+      for (const { cleanup } of passiveEffects) cleanup?.();
+    },
+    intervals,
     calls,
     openChanges,
     sessionTokens,
@@ -476,4 +501,43 @@ test("login can retry the status check without clearing the password or terms ch
   assert.equal(form.byId("password").value, "local fixture password");
   assert.equal(form.byId("agree-terms").checked, true);
   assert.deepEqual(form.redirects, []);
+});
+
+test("rate-limited sign-in waits for a manual retry while keeping the submitted form", async () => {
+  const form = fixture({
+    login: true,
+    authStatus: async () => ({ initialized: true }),
+    async signIn() {
+      throw new loginErrors.LoginError("Too many login attempts, try again in 15 seconds", 15);
+    },
+  });
+  form.render();
+  await setImmediate();
+  form.input("password", "local fixture password");
+  form.byId("agree-terms").onCheckedChange(true);
+  await form.submit();
+
+  const contents = (match) =>
+    findElement(form.render(), (element) => Children.toArray(element.props.children).join("") === match);
+  assert.equal(form.alert()?.children, "Too many login attempts.");
+  assert.ok(contents("Try again in 15 seconds."));
+  assert.equal(form.submitDisabled(), true);
+  await form.submit();
+  assert.equal(form.calls.length, 1);
+
+  form.advance(14_000);
+  assert.ok(contents("Try again in 1 second."));
+  form.advance(1_000);
+  assert.equal(contents("You can try signing in again.").props.role, "status");
+  assert.equal(form.submitDisabled(), false);
+  assert.equal(form.byId("password").value, "local fixture password");
+  assert.equal(form.byId("agree-terms").checked, true);
+  assert.equal(form.calls.length, 1, "a countdown must not sign in automatically");
+  assert.equal(form.intervals.size, 0);
+
+  await form.submit();
+  assert.equal(form.submitDisabled(), true);
+  form.unmount();
+  assert.equal(form.intervals.size, 0);
+  assert.equal(form.calls.length, 2);
 });
