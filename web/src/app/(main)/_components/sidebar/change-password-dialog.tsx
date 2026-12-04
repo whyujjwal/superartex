@@ -48,10 +48,8 @@ export function ChangePasswordDialog({
   const dialogVersion = React.useRef(0);
   const currentPasswordInput = React.useRef<HTMLInputElement>(null);
   const submitButton = React.useRef<HTMLButtonElement>(null);
-  const { isValid, lengthInvalid, confirmationMismatch, lengthMessage, confirmationMessage } = getNewPasswordFeedback(
-    newPassword,
-    confirmPassword,
-  );
+  const { isValid, lengthInvalid, confirmationMismatch, lengthMessage, lengthAnnouncement, confirmationMessage } =
+    getNewPasswordFeedback(newPassword, confirmPassword);
   const canSubmit = Boolean(oldPassword) && isValid;
   const wrongPassword = submissionError === WRONG_CURRENT_PASSWORD;
   const submitLabel = submissionError ? "Retry change" : "Confirm change";
@@ -158,10 +156,12 @@ export function ChangePasswordDialog({
               </p>
               <p
                 id="cp-new-feedback"
-                role="status"
                 className={cn("text-xs", lengthInvalid ? "text-destructive" : "text-muted-foreground")}
               >
                 {lengthMessage}
+              </p>
+              <p role="status" className="sr-only">
+                {lengthAnnouncement}
               </p>
             </div>
             <div className="flex flex-col gap-1.5">

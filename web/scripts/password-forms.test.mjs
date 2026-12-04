@@ -194,6 +194,26 @@ function fixture({
   };
 }
 
+const passwordLengthCases = [
+  ["😀".repeat(10), true, "Add 2 more characters.", "New password is too short."],
+  ["😀".repeat(11), true, "Add 1 more character.", "New password is too short."],
+  ["😀".repeat(12), false, "Length requirements met.", "Length requirements met."],
+  ["😀".repeat(18), false, "Length requirements met.", "Length requirements met."],
+  [`${"😀".repeat(18)}a`, true, "New password is 1 UTF-8 byte over the limit.", "New password is too long."],
+  ["😀".repeat(19), true, "New password is 4 UTF-8 bytes over the limit.", "New password is too long."],
+];
+
+function assertLengthFeedback(form, id, detail, announcement) {
+  const feedback = form.byId(id);
+  assert.equal(feedback.children, detail);
+  assert.equal(feedback.role, undefined);
+  const status = findElement(
+    form.render(),
+    (element) => element.props.role === "status" && element.props.className === "sr-only",
+  );
+  assert.equal(status?.props.children, announcement);
+}
+
 test("new password guidance applies the server's character and UTF-8 byte limits", () => {
   const dialog = fixture();
   const field = () => dialog.byId("cp-new");
@@ -203,17 +223,12 @@ test("new password guidance applies the server's character and UTF-8 byte limits
   assert.notEqual(field()["aria-invalid"], true);
 
   dialog.input("cp-old", "legacy");
-  for (const [characters, invalid] of [
-    [11, true],
-    [12, false],
-    [18, false],
-    [19, true],
-  ]) {
-    const password = "😀".repeat(characters);
+  for (const [password, invalid, detail, announcement] of passwordLengthCases) {
     dialog.input("cp-new", password);
     dialog.input("cp-confirm", password);
     assert.equal(Boolean(field()["aria-invalid"]), invalid);
     assert.equal(dialog.submitDisabled(), invalid);
+    assertLengthFeedback(dialog, descriptions[1], detail, announcement);
   }
   dialog.submit();
   assert.equal(dialog.calls.length, 0);
@@ -355,21 +370,15 @@ test("initial setup enforces the same Unicode password boundaries before calling
   const descriptions = field()["aria-describedby"].split(" ");
   const hint = Children.toArray(form.byId(descriptions[0]).children).join("");
   assert.match(hint, /12 characters.*72 UTF-8 bytes/);
-  assert.equal(form.byId(descriptions[1]).role, "status");
   assert.notEqual(field()["aria-invalid"], true);
 
   form.input("setup-token", "test-setup-token");
-  for (const [characters, invalid] of [
-    [11, true],
-    [12, false],
-    [18, false],
-    [19, true],
-  ]) {
-    const password = "😀".repeat(characters);
+  for (const [password, invalid, detail, announcement] of passwordLengthCases) {
     form.input("password", password);
     form.input("confirm", password);
     assert.equal(Boolean(field()["aria-invalid"]), invalid);
     assert.equal(form.submitDisabled(), invalid);
+    assertLengthFeedback(form, descriptions[1], detail, announcement);
   }
   await form.submit();
   assert.equal(form.calls.length, 0);

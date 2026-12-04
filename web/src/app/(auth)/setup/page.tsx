@@ -27,10 +27,8 @@ export default function SetupPage() {
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<StatusCheck>("checking");
   const retrying = status === "retrying";
-  const { isValid, lengthInvalid, confirmationMismatch, lengthMessage, confirmationMessage } = getNewPasswordFeedback(
-    password,
-    confirm,
-  );
+  const { isValid, lengthInvalid, confirmationMismatch, lengthMessage, lengthAnnouncement, confirmationMessage } =
+    getNewPasswordFeedback(password, confirm);
   const trimmedSetupToken = setupToken.trim();
   const canSubmit = Boolean(trimmedSetupToken) && isValid;
 
@@ -144,10 +142,12 @@ export default function SetupPage() {
             </p>
             <p
               id="setup-password-feedback"
-              role="status"
               className={cn("text-xs", lengthInvalid ? "text-destructive" : "text-muted-foreground")}
             >
               {lengthMessage}
+            </p>
+            <p role="status" className="sr-only">
+              {lengthAnnouncement}
             </p>
           </div>
           <div className="space-y-2">
