@@ -25,6 +25,18 @@ type ReportFormat = "markdown" | "plain text";
 type ReportSection = { id: string; heading: HTMLHeadingElement; label: string };
 const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
+const REPORT_TEXT_SIZE_KEY = "superartex_report_text_size";
+const reportToggleChoices = [false, true] as const;
+const reportTextSizes = [
+  { value: "standard", label: "Standard", className: "" },
+  { value: "large", label: "Large", className: "[&_.text-xs]:text-sm [&_.text-sm]:text-base [&_.text-base]:text-lg" },
+  {
+    value: "extra-large",
+    label: "Extra large",
+    className: "[&_.text-xs]:text-base [&_.text-sm]:text-lg [&_.text-base]:text-xl",
+  },
+] as const;
+const reportTextSizeValues = reportTextSizes.map(({ value }) => value);
 
 export function ReportTab({ taskId }: { taskId: string }) {
   return <TaskReport key={taskId} taskId={taskId} />;
@@ -334,19 +346,24 @@ function useReportPrint(title: string | null) {
   return () => openPrint.current?.();
 }
 
-function useReportReaderChoice(key: string) {
-  const [enabled, setEnabled] = React.useState(false);
+function useReportReaderChoice<Value extends string | boolean>(
+  key: string,
+  defaultValue: Value,
+  choices: readonly Value[],
+) {
+  const [choice, setChoice] = React.useState(defaultValue);
 
   React.useLayoutEffect(() => {
-    setEnabled(getLocalStorageValue(key) === "true");
-  }, [key]);
+    const saved = getLocalStorageValue(key);
+    setChoice(choices.find((value) => String(value) === saved) ?? defaultValue);
+  }, [key, defaultValue, choices]);
 
-  function update(next: boolean) {
-    setEnabled(next);
+  function update(next: Value) {
+    setChoice(next);
     setLocalStorageValue(key, String(next));
   }
 
-  return [enabled, update] as const;
+  return [choice, update] as const;
 }
 
 function ReportPreview({
@@ -360,8 +377,10 @@ function ReportPreview({
 }) {
   const selectId = React.useId();
   const previewId = React.useId();
-  const [expanded, setExpanded] = useReportReaderChoice(REPORT_PREVIEW_EXPANDED_KEY);
-  const [wrapCode, setWrapCode] = useReportReaderChoice(REPORT_WRAP_CODE_LINES_KEY);
+  const textSizeId = React.useId();
+  const [expanded, setExpanded] = useReportReaderChoice(REPORT_PREVIEW_EXPANDED_KEY, false, reportToggleChoices);
+  const [wrapCode, setWrapCode] = useReportReaderChoice(REPORT_WRAP_CODE_LINES_KEY, false, reportToggleChoices);
+  const [textSize, setTextSize] = useReportReaderChoice(REPORT_TEXT_SIZE_KEY, "standard", reportTextSizeValues);
   const [hasCodeBlocks, setHasCodeBlocks] = React.useState(false);
   const [sections, setSections] = React.useState<ReportSection[]>([]);
   const [selectedSection, setSelectedSection] = React.useState("");
@@ -446,6 +465,28 @@ function ReportPreview({
           </div>
         )}
         <div className="ms-auto flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor={textSizeId} className="font-medium text-sm">
+              Report text size
+            </label>
+            <NativeSelect
+              id={textSizeId}
+              size="sm"
+              className="w-28 min-w-0 max-w-full"
+              aria-controls={previewId}
+              value={textSize}
+              onChange={(event) => {
+                const next = reportTextSizeValues.find((value) => value === event.currentTarget.value);
+                if (next) setTextSize(next);
+              }}
+            >
+              {reportTextSizes.map(({ label, value }) => (
+                <NativeSelectOption key={value} value={value}>
+                  {label}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </div>
           {hasCodeBlocks && (
             <Toggle
               size="sm"
@@ -482,6 +523,7 @@ function ReportPreview({
           expanded ? "max-h-[85dvh]" : "max-h-[60vh]",
           "overflow-auto rounded-md border bg-muted/20 p-4 focus-visible:outline-2 focus-visible:outline-ring [&::highlight(superartex-report-match)]:bg-amber-200 [&::highlight(superartex-report-match)]:text-black [&_[data-report-match]]:outline-2 [&_[data-report-match]]:outline-ring",
           wrapCode && "[&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere",
+          reportTextSizes.find(({ value }) => value === textSize)?.className,
         )}
       >
         <Markdown text={report} allowImages={false} firstHeadingLevel={3} reportTableRegions />
