@@ -116,6 +116,9 @@ export function PasswordInput({
       <p role="status" className={cn("text-muted-foreground text-xs", capsLock && "mt-1")}>
         {capsLock ? "Caps Lock is on" : ""}
       </p>
+      <p role="status" className={cn("text-muted-foreground text-xs", visible && "mt-1")}>
+        {visible ? `The ${passwordLabel} is visible for up to ${PASSWORD_REVEAL_DURATION_MS / 1000} seconds.` : ""}
+      </p>
     </div>
   );
 }

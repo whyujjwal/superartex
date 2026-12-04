@@ -133,6 +133,29 @@ test("Caps Lock feedback updates on keydown and keyup and clears on blur", () =>
   assert.equal(hint(), "");
 });
 
+test("reveal duration has its own live status and clears when the field is masked", () => {
+  const fixture = mountPasswordInput({ passwordLabel: "setup token" });
+  const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
+  const reveal = () => findElement(fixture.render(), (element) => element.type === "button").props;
+  const statuses = () =>
+    Children.toArray(fixture.render().props.children)
+      .filter((element) => element.props.role === "status")
+      .map((element) => element.props.children);
+
+  assert.deepEqual(statuses(), ["", ""]);
+  input().onKeyDown(capsLockEvent(true));
+  clickReveal(reveal());
+  assert.deepEqual(statuses(), ["Caps Lock is on", "The setup token is visible for up to 30 seconds."]);
+
+  clickReveal(reveal());
+  assert.deepEqual(statuses(), ["Caps Lock is on", ""]);
+
+  clickReveal(reveal());
+  fixture.render();
+  fixture.advance(30_000);
+  assert.deepEqual(statuses(), ["Caps Lock is on", ""]);
+});
+
 test("keyboard and focus callbacks still fire and the password can be revealed", () => {
   const events = [];
   const { render } = mountPasswordInput({
