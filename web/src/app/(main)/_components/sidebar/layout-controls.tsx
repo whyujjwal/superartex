@@ -55,6 +55,15 @@ import { PasteAppearanceJson } from "./paste-appearance-json";
 
 const appearanceKeys = Object.keys(PREFERENCE_DEFAULTS) as PreferenceKey[];
 
+type UndoSnapshot = { appearance: PreferenceValueMap; sequence: number } & (
+  | { kind: "reset" }
+  | { kind: "import"; applied: ImportedAppearanceSettings; keys: PreferenceKey[] }
+);
+
+function getUndoableImportKeys(snapshot: UndoSnapshot | null, appearance: PreferenceValueMap) {
+  return snapshot?.kind === "import" ? snapshot.keys.filter((key) => appearance[key] === snapshot.applied[key]) : [];
+}
+
 export function LayoutControls() {
   const appearance = usePreferencesStore(
     useShallow((state) => ({
@@ -99,16 +108,17 @@ export function LayoutControls() {
   const importButton = useRef<HTMLButtonElement>(null);
   const importReviewHeading = useRef<HTMLHeadingElement>(null);
   const fileReadSequence = useRef(0);
-  const resetSequence = useRef(0);
+  const undoSequence = useRef(0);
   const restoreDefaultsButton = useRef<HTMLButtonElement>(null);
   const changedOnlyFilter = useRef<HTMLButtonElement>(null);
   const focusAfterSelect = useRef<PreferenceKey | null>(null);
   const [settingsFilter, setSettingsFilter] = useState("");
   const [showChangedOnly, setShowChangedOnly] = useState(false);
   const [importReview, setImportReview] = useState<{ name: string; settings: ImportedAppearanceSettings } | null>(null);
-  const [resetSnapshot, setResetSnapshot] = useState<{ appearance: PreferenceValueMap; sequence: number } | null>(null);
+  const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
   const isDefaultAppearance = appearanceKeys.every((key) => appearance[key] === PREFERENCE_DEFAULTS[key]);
-  const canUndoReset = resetSnapshot !== null && isDefaultAppearance;
+  const canUndoReset = undoSnapshot?.kind === "reset" && isDefaultAppearance;
+  const undoableImportKeys = getUndoableImportKeys(undoSnapshot, appearance);
   const filter = settingsFilter.trim().toLowerCase();
   const matchesFilter = (key: PreferenceKey) =>
     appearanceLabels[key].toLowerCase().includes(filter) &&
@@ -120,8 +130,16 @@ export function LayoutControls() {
   }
 
   useEffect(() => {
-    if (!isDefaultAppearance) setResetSnapshot(null);
-  }, [isDefaultAppearance]);
+    setUndoSnapshot((snapshot) => {
+      if (!snapshot) return null;
+      if (snapshot.kind === "reset") return isDefaultAppearance ? snapshot : null;
+
+      // Once edited, a preference stays out of undo even if it later matches the imported value.
+      const keys = getUndoableImportKeys(snapshot, appearance);
+      if (keys.length === snapshot.keys.length) return snapshot;
+      return keys.length ? { ...snapshot, keys } : null;
+    });
+  }, [appearance, isDefaultAppearance]);
 
   useEffect(() => {
     if (importReview) importReviewHeading.current?.focus();
@@ -214,24 +232,34 @@ export function LayoutControls() {
     saveAppearancePreference("focus_outline", value);
   };
 
-  const applyPreferences = (settings: ImportedAppearanceSettings) => {
-    onThemePresetChange(settings.theme_preset);
-    onThemeModeChange(settings.theme_mode);
-    onContentLayoutChange(settings.content_layout);
-    onNavbarStyleChange(settings.navbar_style);
-    onSidebarStyleChange(settings.sidebar_variant);
-    onSidebarCollapseModeChange(settings.sidebar_collapsible);
-    onFontChange(settings.font);
-    onUiScaleChange(settings.ui_scale);
-    if (settings.motion) onMotionChange(settings.motion);
-    if (settings.focus_outline) onFocusOutlineChange(settings.focus_outline);
+  const applyPreferences = (settings: Partial<PreferenceValueMap>, keys = appearanceKeys) => {
+    const apply = <K extends PreferenceKey>(key: K, onChange: (value: PreferenceValueMap[K]) => void) => {
+      const value = settings[key];
+      if (value !== undefined && value !== appearance[key] && keys.includes(key)) onChange(value);
+    };
+    apply("theme_preset", onThemePresetChange);
+    apply("theme_mode", onThemeModeChange);
+    apply("content_layout", onContentLayoutChange);
+    apply("navbar_style", onNavbarStyleChange);
+    apply("sidebar_variant", onSidebarStyleChange);
+    apply("sidebar_collapsible", onSidebarCollapseModeChange);
+    apply("font", onFontChange);
+    apply("ui_scale", onUiScaleChange);
+    apply("motion", onMotionChange);
+    apply("focus_outline", onFocusOutlineChange);
   };
 
   const applyImportedSettings = (settings: ImportedAppearanceSettings) => {
     fileReadSequence.current++;
-    resetSequence.current++;
-    setResetSnapshot(null);
-    applyPreferences(settings);
+    const keys = appearanceKeys.filter((key) => settings[key] !== undefined && settings[key] !== appearance[key]);
+    if (!keys.length) {
+      toast.success("No appearance changes.");
+      return;
+    }
+
+    const sequence = ++undoSequence.current;
+    applyPreferences(settings, keys);
+    setUndoSnapshot({ kind: "import", appearance, sequence, applied: settings, keys });
     toast.success("Appearance imported.");
   };
 
@@ -289,23 +317,23 @@ export function LayoutControls() {
 
   const restoreDefaults = () => {
     fileReadSequence.current++;
-    const previousSequence = resetSequence.current;
-    const sequence = ++resetSequence.current;
+    if (isDefaultAppearance) return;
+    const sequence = ++undoSequence.current;
     applyPreferences(PREFERENCE_DEFAULTS);
-    setResetSnapshot((snapshot) => {
-      if (!isDefaultAppearance) return { appearance, sequence };
-      if (snapshot?.sequence === previousSequence) return { ...snapshot, sequence };
-      return null;
-    });
+    setUndoSnapshot({ kind: "reset", appearance, sequence });
   };
 
-  const undoReset = () => {
-    if (!canUndoReset || resetSnapshot.sequence !== resetSequence.current) return;
+  const undoAppearance = () => {
+    if (!undoSnapshot || undoSnapshot.sequence !== undoSequence.current) return;
+    if (!canUndoReset && !undoableImportKeys.length) return;
+
     fileReadSequence.current++;
-    resetSequence.current++;
-    applyPreferences(resetSnapshot.appearance);
-    setResetSnapshot(null);
-    restoreDefaultsButton.current?.focus();
+    undoSequence.current++;
+    const isImport = undoSnapshot.kind === "import";
+    applyPreferences(undoSnapshot.appearance, isImport ? undoableImportKeys : appearanceKeys);
+    setUndoSnapshot(null);
+    const focusTarget = isImport ? importButton : restoreDefaultsButton;
+    focusTarget.current?.focus();
     toast.success("Previous appearance restored.");
   };
 
@@ -672,6 +700,11 @@ export function LayoutControls() {
             ) : (
               <PasteAppearanceJson appearance={appearance} onApply={applyImportedSettings} />
             )}
+            {undoableImportKeys.length > 0 && (
+              <Button type="button" size="sm" variant="outline" className="w-full" onClick={undoAppearance}>
+                Undo import
+              </Button>
+            )}
             <div>
               <Button
                 ref={restoreDefaultsButton}
@@ -688,7 +721,7 @@ export function LayoutControls() {
                   {canUndoReset && "Appearance reset to defaults."}
                 </p>
                 {canUndoReset && (
-                  <Button type="button" size="sm" variant="outline" onClick={undoReset}>
+                  <Button type="button" size="sm" variant="outline" onClick={undoAppearance}>
                     Undo reset
                   </Button>
                 )}
