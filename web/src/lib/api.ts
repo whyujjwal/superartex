@@ -223,9 +223,12 @@ const del = <T>(p: string, body?: unknown) =>
 
 const MAX_LOGIN_COUNTDOWN_SECONDS = 3600;
 
+type LoginErrorReason = "invalid-credentials" | "rate-limited" | "service-error";
+
 export class LoginError extends Error {
   constructor(
     message: string,
+    readonly reason: LoginErrorReason = "service-error",
     readonly retryAfterSeconds?: number,
   ) {
     super(message);
@@ -233,15 +236,16 @@ export class LoginError extends Error {
 }
 
 function loginResponseError(response: Response): LoginError {
-  if (response.status === 401) return new LoginError("Incorrect username or password");
+  if (response.status === 401) return new LoginError("Incorrect username or password", "invalid-credentials");
   if (response.status === 429) {
     const retryAfter = response.headers.get("Retry-After");
     const seconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : 0;
     if (!Number.isSafeInteger(seconds) || seconds <= 0) {
-      return new LoginError("Too many login attempts, try again later");
+      return new LoginError("Too many login attempts, try again later", "rate-limited");
     }
     return new LoginError(
       `Too many login attempts, try again in ${seconds} seconds`,
+      "rate-limited",
       seconds <= MAX_LOGIN_COUNTDOWN_SECONDS ? seconds : undefined,
     );
   }

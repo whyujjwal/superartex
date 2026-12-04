@@ -55,6 +55,7 @@ test("incorrect login credentials leave the sign-in page and storage in place", 
     assert.equal(document.cookie, "superartex_token=previous-session");
     assert.equal(stored.get("superartex_token"), "previous-session");
     assert.equal(error.message, "Incorrect username or password");
+    assert.equal(error.reason, "invalid-credentials");
     return true;
   });
 });
@@ -65,6 +66,7 @@ test("rate-limited login reports the retry delay from the response header", asyn
 
   await assert.rejects(api.login("SUPERARTEX", "password"), {
     message: "Too many login attempts, try again in 15 seconds",
+    reason: "rate-limited",
     retryAfterSeconds: 15,
   });
 });
@@ -101,6 +103,7 @@ test("a login service failure reports a safe service message", async () => {
 
   await assert.rejects(api.login("SUPERARTEX", "password"), {
     message: "Data source temporarily unavailable, please retry later",
+    reason: "service-error",
   });
 });
 

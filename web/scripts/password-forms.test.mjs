@@ -64,6 +64,19 @@ function fixture({
   let now = 0;
   let layoutOpen;
   let layoutCleanup;
+  const focusListeners = new Set();
+  const body = {};
+  const document = {
+    body,
+    activeElement: body,
+    hasFocus: () => true,
+    addEventListener(event, listener) {
+      if (event === "focusin") focusListeners.add(listener);
+    },
+    removeEventListener(event, listener) {
+      if (event === "focusin") focusListeners.delete(listener);
+    },
+  };
   const router = { replace: (path) => redirects.push(path) };
   const imports = {
     react: {
@@ -141,6 +154,7 @@ function fixture({
   });
   runInNewContext(setup ? setupForm : login ? loginForm : changePasswordForm, {
     exports,
+    document,
     TextEncoder,
     Error,
     Date: { now: () => now },
@@ -180,6 +194,10 @@ function fixture({
     input: (id, value) => byId(id).onChange({ target: { value } }),
     submitDisabled: () => getProps((element) => element.props.type === "submit").disabled,
     submit: () => getProps((element) => element.type === "form").onSubmit({ preventDefault: noop }),
+    focus(element = body) {
+      document.activeElement = element;
+      for (const listener of focusListeners) listener({ target: element });
+    },
     advance(milliseconds) {
       now += milliseconds;
       for (const callback of [...intervals]) callback();
@@ -605,6 +623,86 @@ test("sign-in identifies credential fields for password managers and keeps submi
   assert.deepEqual(form.calls, [["SUPERARTEX", "synthetic sign-in password"]]);
 });
 
+test("credential rejection describes and focuses the password field until it is edited", async () => {
+  const request = Promise.withResolvers();
+  const form = fixture({ login: true, authStatus: async () => ({ initialized: true }), signIn: () => request.promise });
+  form.render();
+  await setImmediate();
+  form.input("password", "synthetic sign-in password");
+  form.byId("agree-terms").onCheckedChange(true);
+  let focuses = 0;
+  form.byId("password").ref.current = { focus: () => focuses++ };
+  const pending = form.submit();
+  request.reject(new loginErrors.LoginError("Incorrect username or password", "invalid-credentials"));
+  await pending;
+
+  const password = form.byId("password");
+  assert.equal(password.value, "synthetic sign-in password");
+  assert.equal(password["aria-invalid"], true);
+  assert.equal(password["aria-describedby"], form.alert().id);
+  assert.equal(form.alert().children, "Incorrect username or password");
+  assert.equal(focuses, 1);
+
+  form.input("password", "changed synthetic password");
+  assert.equal(form.byId("password")["aria-invalid"], undefined);
+  assert.equal(form.byId("password")["aria-describedby"], undefined);
+  assert.equal(form.alert(), undefined);
+});
+
+test("late credential rejection does not steal focus or mark a password edited during submission", async () => {
+  for (const editPassword of [true, false]) {
+    const request = Promise.withResolvers();
+    const form = fixture({
+      login: true,
+      authStatus: async () => ({ initialized: true }),
+      signIn: () => request.promise,
+    });
+    form.render();
+    await setImmediate();
+    form.input("password", "synthetic sign-in password");
+    form.byId("agree-terms").onCheckedChange(true);
+    let focuses = 0;
+    const input = { focus: () => focuses++ };
+    form.byId("password").ref.current = input;
+    form.focus(input);
+    const pending = form.submit();
+    if (editPassword) {
+      form.input("password", "changed synthetic password");
+    } else {
+      form.focus({ id: "agree-terms-link" });
+      form.focus();
+    }
+    request.reject(new loginErrors.LoginError("Incorrect username or password", "invalid-credentials"));
+    await pending;
+
+    assert.equal(form.byId("password")["aria-invalid"], editPassword ? undefined : true);
+    assert.equal(form.alert()?.children, editPassword ? undefined : "Incorrect username or password");
+    assert.equal(focuses, 0);
+  }
+});
+
+test("service errors are form errors even if their message resembles a credential rejection", async () => {
+  const form = fixture({
+    login: true,
+    authStatus: async () => ({ initialized: true }),
+    async signIn() {
+      throw new loginErrors.LoginError("Incorrect username or password", "service-error");
+    },
+  });
+  form.render();
+  await setImmediate();
+  form.input("password", "synthetic sign-in password");
+  await form.submit();
+  assert.match(form.alert()?.children, /agree to the Terms of Use/);
+  assert.equal(form.byId("password")["aria-invalid"], undefined);
+  assert.deepEqual(form.calls, []);
+  form.byId("agree-terms").onCheckedChange(true);
+  await form.submit();
+  assert.equal(form.alert()?.children, "Incorrect username or password");
+  assert.equal(form.byId("password")["aria-invalid"], undefined);
+  assert.equal(form.byId("password")["aria-describedby"], undefined);
+});
+
 test("login can retry the status check without clearing the password or terms choice", async () => {
   let checks = 0;
   const retry = Promise.withResolvers();
@@ -620,6 +718,7 @@ test("login can retry the status check without clearing the password or terms ch
 
   form.input("password", "local fixture password");
   form.byId("agree-terms").onCheckedChange(true);
+  assert.equal(form.byId("password")["aria-invalid"], undefined);
   assert.equal(form.submitDisabled(), false);
   const startRetry = form.statusRetry();
   assert.ok(startRetry);
@@ -644,7 +743,7 @@ test("rate-limited sign-in waits for a manual retry while keeping the submitted 
     login: true,
     authStatus: async () => ({ initialized: true }),
     async signIn() {
-      throw new loginErrors.LoginError("Too many login attempts, try again in 15 seconds", 15);
+      throw new loginErrors.LoginError("Too many login attempts, try again in 15 seconds", "rate-limited", 15);
     },
   });
   form.render();
@@ -656,6 +755,7 @@ test("rate-limited sign-in waits for a manual retry while keeping the submitted 
   const contents = (match) =>
     findElement(form.render(), (element) => Children.toArray(element.props.children).join("") === match);
   assert.equal(form.alert()?.children, "Too many login attempts.");
+  assert.equal(form.byId("password")["aria-invalid"], undefined);
   assert.ok(contents("Try again in 15 seconds."));
   assert.equal(form.submitDisabled(), true);
   await form.submit();

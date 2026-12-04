@@ -20,11 +20,14 @@ import styles from "../auth.module.css";
 
 type StatusCheck = "checking" | "retrying" | "unavailable" | "ready";
 type LoginCooldown = { deadline: number; seconds: number };
+type CredentialError = { message: string; focusRevision: number | null };
+const PASSWORD_ERROR_ID = "login-password-error";
 
 export default function LoginPage() {
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [credentialError, setCredentialError] = useState<CredentialError | null>(null);
   const [loading, setLoading] = useState(false);
   const [cooldown, setCooldown] = useState<LoginCooldown | null>(null);
   const [status, setStatus] = useState<StatusCheck>("checking");
@@ -33,7 +36,10 @@ export default function LoginPage() {
   const [readToEnd, setReadToEnd] = useState(false);
   const termsBodyRef = useRef<HTMLDivElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
+  const submitButtonRef = useRef<HTMLButtonElement>(null);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
+  const passwordRevision = useRef(0);
+  const focusRevision = useRef(0);
   const retrying = status === "retrying";
   const cooldownDeadline = cooldown?.deadline;
   const secondsLeft = cooldown?.seconds ?? 0;
@@ -98,22 +104,48 @@ export default function LoginPage() {
     return () => clearInterval(timer);
   }, [cooldownDeadline]);
 
+  useEffect(() => {
+    function trackFocus(event: FocusEvent) {
+      // A disabled submit button can leave focus on the body while sign-in is pending.
+      if (event.target !== document.body) focusRevision.current++;
+    }
+
+    document.addEventListener("focusin", trackFocus);
+    return () => document.removeEventListener("focusin", trackFocus);
+  }, []);
+
+  useEffect(() => {
+    if (credentialError?.focusRevision === focusRevision.current && document.hasFocus()) {
+      passwordRef.current?.focus();
+    }
+  }, [credentialError]);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (loading || retrying || (cooldownDeadline !== undefined && cooldownDeadline > Date.now())) return;
     setCooldown(null);
+    setCredentialError(null);
     if (!agreed) {
       setError("Please read and agree to the Terms of Use first");
       return;
     }
     setLoading(true);
     setError("");
+    const submittedPasswordRevision = passwordRevision.current;
+    const active = document.activeElement;
+    const canRestoreFocus =
+      active === document.body || active === passwordRef.current || active === submitButtonRef.current;
+    const submittedFocusRevision = canRestoreFocus ? focusRevision.current : null;
     try {
       const { token } = await api.login("SUPERARTEX", password);
       auth.setToken(token);
       window.location.replace(getLoginDestination(window.location.search));
     } catch (error) {
-      if (error instanceof LoginError && error.retryAfterSeconds !== undefined) {
+      if (error instanceof LoginError && error.reason === "invalid-credentials") {
+        if (passwordRevision.current === submittedPasswordRevision) {
+          setCredentialError({ message: error.message, focusRevision: submittedFocusRevision });
+        }
+      } else if (error instanceof LoginError && error.retryAfterSeconds !== undefined) {
         const seconds = error.retryAfterSeconds;
         setCooldown({ deadline: Date.now() + seconds * 1000, seconds });
         setError("Too many login attempts.");
@@ -182,12 +214,23 @@ export default function LoginPage() {
             name="password"
             ref={passwordRef}
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => {
+              passwordRevision.current++;
+              setPassword(e.target.value);
+              setCredentialError(null);
+            }}
             placeholder="Enter your password"
             autoFocus
             autoComplete="current-password"
+            aria-invalid={credentialError ? true : undefined}
+            aria-describedby={credentialError ? PASSWORD_ERROR_ID : undefined}
             className="h-11 bg-card"
           />
+          {credentialError && (
+            <p id={PASSWORD_ERROR_ID} role="alert" className="text-destructive text-sm">
+              {credentialError.message}
+            </p>
+          )}
         </div>
         <div className="flex items-start gap-2.5 border-t border-b py-3">
           <Checkbox
@@ -227,6 +270,7 @@ export default function LoginPage() {
           </p>
         )}
         <Button
+          ref={submitButtonRef}
           type="submit"
           className="h-11 w-full justify-between px-4"
           disabled={loading || retrying || secondsLeft > 0 || !password || !agreed}
