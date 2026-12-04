@@ -46,6 +46,8 @@ import { THEME_PRESET_OPTIONS, type ThemeMode, type ThemePreset } from "@/lib/pr
 import { applyThemePreset } from "@/lib/preferences/theme-utils";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
+import { PasteAppearanceJson } from "./paste-appearance-json";
+
 const appearanceKeys = Object.keys(PREFERENCE_DEFAULTS) as PreferenceKey[];
 
 export function LayoutControls() {
@@ -179,6 +181,11 @@ export function LayoutControls() {
     if (settings.focus_outline) onFocusOutlineChange(settings.focus_outline);
   };
 
+  const applyImportedSettings = (settings: ImportedAppearanceSettings) => {
+    applyPreferences(settings);
+    toast.success("Appearance imported.");
+  };
+
   const exportSettings = () => {
     const text = serializeAppearanceFile(appearance);
     const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
@@ -209,8 +216,13 @@ export function LayoutControls() {
       toast.error("Choose a valid SUPERARTEX appearance JSON file.");
       return;
     }
-    applyPreferences(settings);
-    toast.success("Appearance imported.");
+    applyImportedSettings(settings);
+  };
+
+  const importPastedSettings = (settings: ImportedAppearanceSettings) => {
+    importSequence.current++;
+    setResetSnapshot(null);
+    applyImportedSettings(settings);
   };
 
   const restoreDefaults = () => {
@@ -499,6 +511,7 @@ export function LayoutControls() {
                 Import JSON
               </Button>
             </div>
+            <PasteAppearanceJson onApply={importPastedSettings} />
             <div>
               <Button
                 ref={restoreDefaultsButton}
