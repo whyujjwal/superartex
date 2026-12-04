@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -100,14 +101,23 @@ export function LayoutControls() {
   const fileReadSequence = useRef(0);
   const resetSequence = useRef(0);
   const restoreDefaultsButton = useRef<HTMLButtonElement>(null);
+  const changedOnlyFilter = useRef<HTMLButtonElement>(null);
+  const focusAfterSelect = useRef<PreferenceKey | null>(null);
   const [settingsFilter, setSettingsFilter] = useState("");
+  const [showChangedOnly, setShowChangedOnly] = useState(false);
   const [importReview, setImportReview] = useState<{ name: string; settings: ImportedAppearanceSettings } | null>(null);
   const [resetSnapshot, setResetSnapshot] = useState<{ appearance: PreferenceValueMap; sequence: number } | null>(null);
   const isDefaultAppearance = appearanceKeys.every((key) => appearance[key] === PREFERENCE_DEFAULTS[key]);
   const canUndoReset = resetSnapshot !== null && isDefaultAppearance;
   const filter = settingsFilter.trim().toLowerCase();
-  const matchesFilter = (label: string) => label.toLowerCase().includes(filter);
-  const hasMatchingSettings = Object.values(appearanceLabels).some(matchesFilter);
+  const matchesFilter = (key: PreferenceKey) =>
+    appearanceLabels[key].toLowerCase().includes(filter) &&
+    (!showChangedOnly || appearance[key] !== PREFERENCE_DEFAULTS[key]);
+  const hasMatchingSettings = appearanceKeys.some(matchesFilter);
+  let emptyMessage = "No appearance settings match.";
+  if (showChangedOnly) {
+    emptyMessage = filter ? "No changed appearance settings match." : "All appearance settings are at their defaults.";
+  }
 
   useEffect(() => {
     if (!isDefaultAppearance) setResetSnapshot(null);
@@ -117,72 +127,91 @@ export function LayoutControls() {
     if (importReview) importReviewHeading.current?.focus();
   }, [importReview]);
 
+  const saveAppearancePreference = (key: PreferenceKey, value: string) => {
+    if (showChangedOnly && value === PREFERENCE_DEFAULTS[key]) {
+      const focusedSetting = document.activeElement?.closest(`[data-appearance-setting="${key}"]`);
+      if (focusedSetting?.getAttribute("role") === "listbox") {
+        focusAfterSelect.current = key;
+      } else if (focusedSetting) {
+        changedOnlyFilter.current?.focus();
+      }
+    }
+    void persistPreference(key, value);
+  };
+
+  const restoreFocusAfterSelect = (key: PreferenceKey, event: Event) => {
+    if (focusAfterSelect.current !== key) return;
+    focusAfterSelect.current = null;
+    event.preventDefault();
+    if (document.activeElement === document.body) changedOnlyFilter.current?.focus();
+  };
+
   const onThemePresetChange = (preset: ThemePreset) => {
     applyThemePreset(preset);
     setThemePreset(preset);
-    void persistPreference("theme_preset", preset);
+    saveAppearancePreference("theme_preset", preset);
   };
 
   const onThemeModeChange = (mode: ThemeMode | "") => {
     if (!mode) return;
     setThemeMode(mode);
-    void persistPreference("theme_mode", mode);
+    saveAppearancePreference("theme_mode", mode);
   };
 
   const onContentLayoutChange = (layout: ContentLayout | "") => {
     if (!layout) return;
     applyContentLayout(layout);
     setContentLayout(layout);
-    void persistPreference("content_layout", layout);
+    saveAppearancePreference("content_layout", layout);
   };
 
   const onNavbarStyleChange = (style: NavbarStyle | "") => {
     if (!style) return;
     applyNavbarStyle(style);
     setNavbarStyle(style);
-    void persistPreference("navbar_style", style);
+    saveAppearancePreference("navbar_style", style);
   };
 
   const onSidebarStyleChange = (value: SidebarVariant | "") => {
     if (!value) return;
     setSidebarVariant(value);
     applySidebarVariant(value);
-    void persistPreference("sidebar_variant", value);
+    saveAppearancePreference("sidebar_variant", value);
   };
 
   const onSidebarCollapseModeChange = (value: SidebarCollapsible | "") => {
     if (!value) return;
     setSidebarCollapsible(value);
     applySidebarCollapsible(value);
-    void persistPreference("sidebar_collapsible", value);
+    saveAppearancePreference("sidebar_collapsible", value);
   };
 
   const onFontChange = (value: FontKey | "") => {
     if (!value) return;
     applyFont(value);
     setFont(value);
-    void persistPreference("font", value);
+    saveAppearancePreference("font", value);
   };
 
   const onUiScaleChange = (scale: UiScale | "") => {
     if (!scale) return;
     applyUiScale(scale);
     setUiScale(scale);
-    void persistPreference("ui_scale", scale);
+    saveAppearancePreference("ui_scale", scale);
   };
 
   const onMotionChange = (value: MotionPreference | "") => {
     if (!value) return;
     applyMotion(value);
     setMotion(value);
-    void persistPreference("motion", value);
+    saveAppearancePreference("motion", value);
   };
 
   const onFocusOutlineChange = (value: FocusOutline | "") => {
     if (!value) return;
     applyFocusOutline(value);
     setFocusOutline(value);
-    void persistPreference("focus_outline", value);
+    saveAppearancePreference("focus_outline", value);
   };
 
   const applyPreferences = (settings: ImportedAppearanceSettings) => {
@@ -288,6 +317,8 @@ export function LayoutControls() {
           fileReadSequence.current++;
           setImportReview(null);
           setSettingsFilter("");
+          setShowChangedOnly(false);
+          focusAfterSelect.current = null;
         }
       }}
     >
@@ -327,12 +358,23 @@ export function LayoutControls() {
               value={settingsFilter}
               onChange={(event) => setSettingsFilter(event.currentTarget.value)}
             />
+            <div className="flex items-center gap-2 pt-2">
+              <Checkbox
+                id={`${appearanceId}-changed-only`}
+                ref={changedOnlyFilter}
+                checked={showChangedOnly}
+                onCheckedChange={(checked) => setShowChangedOnly(checked === true)}
+              />
+              <Label htmlFor={`${appearanceId}-changed-only`} className="font-medium text-xs">
+                Show changed settings only
+              </Label>
+            </div>
           </div>
           <div className="space-y-3 **:data-[slot=toggle-group]:w-full **:data-[slot=toggle-group-item]:flex-1 **:data-[slot=toggle-group-item]:text-xs">
             <p role="status" className={hasMatchingSettings ? "sr-only" : "text-muted-foreground text-sm"}>
-              {!hasMatchingSettings && "No appearance settings match."}
+              {!hasMatchingSettings && emptyMessage}
             </p>
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.theme_preset)}>
+            <div className="space-y-1" data-appearance-setting="theme_preset" hidden={!matchesFilter("theme_preset")}>
               <Label
                 id={`${appearanceId}-theme-preset-label`}
                 htmlFor={`${appearanceId}-theme-preset`}
@@ -344,7 +386,11 @@ export function LayoutControls() {
                 <SelectTrigger id={`${appearanceId}-theme-preset`} size="sm" className="w-full text-xs">
                   <SelectValue placeholder="Preset" />
                 </SelectTrigger>
-                <SelectContent aria-labelledby={`${appearanceId}-theme-preset-label`}>
+                <SelectContent
+                  aria-labelledby={`${appearanceId}-theme-preset-label`}
+                  data-appearance-setting="theme_preset"
+                  onCloseAutoFocus={(event) => restoreFocusAfterSelect("theme_preset", event)}
+                >
                   <SelectGroup>
                     {THEME_PRESET_OPTIONS.map((preset) => (
                       <SelectItem key={preset.value} className="text-xs" value={preset.value}>
@@ -363,7 +409,7 @@ export function LayoutControls() {
               </Select>
             </div>
 
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.font)}>
+            <div className="space-y-1" data-appearance-setting="font" hidden={!matchesFilter("font")}>
               <Label id={`${appearanceId}-font-label`} htmlFor={`${appearanceId}-font`} className="font-medium text-xs">
                 {appearanceLabels.font}
               </Label>
@@ -371,7 +417,11 @@ export function LayoutControls() {
                 <SelectTrigger id={`${appearanceId}-font`} size="sm" className="w-full text-xs">
                   <SelectValue placeholder="Select font" />
                 </SelectTrigger>
-                <SelectContent aria-labelledby={`${appearanceId}-font-label`}>
+                <SelectContent
+                  aria-labelledby={`${appearanceId}-font-label`}
+                  data-appearance-setting="font"
+                  onCloseAutoFocus={(event) => restoreFocusAfterSelect("font", event)}
+                >
                   <SelectGroup>
                     {fontOptions.map((font) => (
                       <SelectItem key={font.key} className="text-xs" value={font.key}>
@@ -383,7 +433,7 @@ export function LayoutControls() {
               </Select>
             </div>
 
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.ui_scale)}>
+            <div className="space-y-1" data-appearance-setting="ui_scale" hidden={!matchesFilter("ui_scale")}>
               <Label id={`${appearanceId}-ui-scale-label`} className="font-medium text-xs">
                 {appearanceLabels.ui_scale}
               </Label>
@@ -404,7 +454,7 @@ export function LayoutControls() {
               </ToggleGroup>
             </div>
 
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.motion)}>
+            <div className="space-y-1" data-appearance-setting="motion" hidden={!matchesFilter("motion")}>
               <Label id={`${appearanceId}-motion-label`} className="font-medium text-xs">
                 {appearanceLabels.motion}
               </Label>
@@ -425,7 +475,7 @@ export function LayoutControls() {
               </ToggleGroup>
             </div>
 
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.focus_outline)}>
+            <div className="space-y-1" data-appearance-setting="focus_outline" hidden={!matchesFilter("focus_outline")}>
               <Label id={`${appearanceId}-focus-outline-label`} className="font-medium text-xs">
                 {appearanceLabels.focus_outline}
               </Label>
@@ -446,7 +496,7 @@ export function LayoutControls() {
               </ToggleGroup>
             </div>
 
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.theme_mode)}>
+            <div className="space-y-1" data-appearance-setting="theme_mode" hidden={!matchesFilter("theme_mode")}>
               <Label id={`${appearanceId}-theme-mode-label`} className="font-medium text-xs">
                 {appearanceLabels.theme_mode}
               </Label>
@@ -471,7 +521,11 @@ export function LayoutControls() {
               </ToggleGroup>
             </div>
 
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.content_layout)}>
+            <div
+              className="space-y-1"
+              data-appearance-setting="content_layout"
+              hidden={!matchesFilter("content_layout")}
+            >
               <Label id={`${appearanceId}-page-layout-label`} className="font-medium text-xs">
                 {appearanceLabels.content_layout}
               </Label>
@@ -493,7 +547,7 @@ export function LayoutControls() {
               </ToggleGroup>
             </div>
 
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.navbar_style)}>
+            <div className="space-y-1" data-appearance-setting="navbar_style" hidden={!matchesFilter("navbar_style")}>
               <Label id={`${appearanceId}-navbar-behavior-label`} className="font-medium text-xs">
                 {appearanceLabels.navbar_style}
               </Label>
@@ -515,7 +569,11 @@ export function LayoutControls() {
               </ToggleGroup>
             </div>
 
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.sidebar_variant)}>
+            <div
+              className="space-y-1"
+              data-appearance-setting="sidebar_variant"
+              hidden={!matchesFilter("sidebar_variant")}
+            >
               <Label id={`${appearanceId}-sidebar-style-label`} className="font-medium text-xs">
                 {appearanceLabels.sidebar_variant}
               </Label>
@@ -540,7 +598,11 @@ export function LayoutControls() {
               </ToggleGroup>
             </div>
 
-            <div className="space-y-1" hidden={!matchesFilter(appearanceLabels.sidebar_collapsible)}>
+            <div
+              className="space-y-1"
+              data-appearance-setting="sidebar_collapsible"
+              hidden={!matchesFilter("sidebar_collapsible")}
+            >
               <Label id={`${appearanceId}-sidebar-collapse-mode-label`} className="font-medium text-xs">
                 {appearanceLabels.sidebar_collapsible}
               </Label>
