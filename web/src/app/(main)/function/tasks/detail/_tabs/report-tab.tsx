@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Toggle } from "@/components/ui/toggle";
 import { api } from "@/lib/api";
+import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { cn, copyText } from "@/lib/utils";
 
 import { ReportFind } from "./report-find";
@@ -22,6 +23,8 @@ type ReportState =
   | { status: "ready"; snapshot: ReportSnapshot };
 type ReportFormat = "markdown" | "plain text";
 type ReportSection = { id: string; heading: HTMLHeadingElement; label: string };
+const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
+const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
 
 export function ReportTab({ taskId }: { taskId: string }) {
   return <TaskReport key={taskId} taskId={taskId} />;
@@ -287,6 +290,21 @@ function useReportPrint(title: string | null) {
   return () => openPrint.current?.();
 }
 
+function useReportReaderChoice(key: string) {
+  const [enabled, setEnabled] = React.useState(false);
+
+  React.useLayoutEffect(() => {
+    setEnabled(getLocalStorageValue(key) === "true");
+  }, [key]);
+
+  function update(next: boolean) {
+    setEnabled(next);
+    setLocalStorageValue(key, String(next));
+  }
+
+  return [enabled, update] as const;
+}
+
 function ReportPreview({
   report,
   titleId,
@@ -298,8 +316,8 @@ function ReportPreview({
 }) {
   const selectId = React.useId();
   const previewId = React.useId();
-  const [expanded, setExpanded] = React.useState(false);
-  const [wrapCode, setWrapCode] = React.useState(false);
+  const [expanded, setExpanded] = useReportReaderChoice(REPORT_PREVIEW_EXPANDED_KEY);
+  const [wrapCode, setWrapCode] = useReportReaderChoice(REPORT_WRAP_CODE_LINES_KEY);
   const [hasCodeBlocks, setHasCodeBlocks] = React.useState(false);
   const [sections, setSections] = React.useState<ReportSection[]>([]);
   const [selectedSection, setSelectedSection] = React.useState("");
@@ -393,7 +411,7 @@ function ReportPreview({
             size="sm"
             variant="outline"
             aria-controls={previewId}
-            onClick={() => setExpanded((value) => !value)}
+            onClick={() => setExpanded(!expanded)}
           >
             {expanded ? "Compact preview" : "Expand preview"}
           </Button>
