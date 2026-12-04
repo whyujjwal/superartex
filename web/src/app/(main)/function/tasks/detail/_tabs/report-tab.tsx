@@ -33,17 +33,21 @@ export function ReportTab({ taskId }: { taskId: string }) {
 function TaskReport({ taskId }: { taskId: string }) {
   const [state, setState] = React.useState<ReportState>({ status: "loading" });
   const [copiedReport, setCopiedReport] = React.useState<string>();
+  const [previewHidden, setPreviewHidden] = React.useState(false);
   const mounted = React.useRef(false);
   const preview = React.useRef<HTMLElement>(null);
+  const copyGeneration = React.useRef(0);
   const copyTimeout = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const titleId = React.useId();
+  const previewDisclosureId = React.useId();
   const { snapshot } = state;
   const loading = state.status === "loading";
   const hasLoaded = snapshot !== undefined;
   const report = snapshot?.text ?? "";
+  const reportVisible = Boolean(report) && !previewHidden;
   const safeTaskId = taskId.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 80) || "unknown";
   const reportFileStem = `task-${safeTaskId}-report`;
-  const print = useReportPrint(report ? reportFileStem : null);
+  const print = useReportPrint(reportVisible ? reportFileStem : null);
 
   React.useEffect(() => {
     if (!loading) return;
@@ -73,15 +77,16 @@ function TaskReport({ taskId }: { taskId: string }) {
     return text?.trim() ? text : undefined;
   }
 
-  async function copyReport(format: ReportFormat) {
-    if (!report || !mounted.current) return;
+  async function copyReport(format: ReportFormat, trigger: HTMLButtonElement) {
+    if (!reportVisible || !mounted.current) return;
     const text = getReportText(format);
     if (!text) {
       toast.error("No report text to copy");
       return;
     }
-    const ok = await copyText(text);
-    if (!mounted.current) return;
+    const generation = copyGeneration.current;
+    const ok = await copyText(text, trigger);
+    if (!mounted.current || generation !== copyGeneration.current) return;
     if (!ok) {
       toast.error("Copy failed; please select the text and copy it manually");
       return;
@@ -114,7 +119,7 @@ function TaskReport({ taskId }: { taskId: string }) {
   }
 
   function downloadReport(format: ReportFormat) {
-    if (!report || !mounted.current) return;
+    if (!reportVisible || !mounted.current) return;
 
     const text = getReportText(format);
     if (!text) {
@@ -141,6 +146,15 @@ function TaskReport({ taskId }: { taskId: string }) {
     setState((current) => (current.status === "loading" ? current : { status: "loading", snapshot: current.snapshot }));
   }
 
+  function togglePreview() {
+    if (!previewHidden) {
+      copyGeneration.current++;
+      clearTimeout(copyTimeout.current);
+      setCopiedReport(undefined);
+    }
+    setPreviewHidden(!previewHidden);
+  }
+
   return (
     <Card>
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
@@ -150,12 +164,22 @@ function TaskReport({ taskId }: { taskId: string }) {
           </h2>
         </CardTitle>
         <div className="flex flex-wrap gap-2">
-          {report && (
+          {reportVisible && (
             <>
-              <Button type="button" size="sm" variant="outline" onClick={() => void copyReport("markdown")}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={(event) => void copyReport("markdown", event.currentTarget)}
+              >
                 {copiedReport === report ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />} Copy
               </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => void copyReport("plain text")}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={(event) => void copyReport("plain text", event.currentTarget)}
+              >
                 Copy plain text
               </Button>
               <Button type="button" size="sm" variant="outline" onClick={() => downloadReport("markdown")}>
@@ -168,6 +192,18 @@ function TaskReport({ taskId }: { taskId: string }) {
                 <PrinterIcon aria-hidden="true" /> Print
               </Button>
             </>
+          )}
+          {report && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-controls={previewDisclosureId}
+              aria-expanded={!previewHidden}
+              onClick={togglePreview}
+            >
+              {previewHidden ? "Show report preview" : "Hide report preview"}
+            </Button>
           )}
           <Button type="button" size="sm" variant="outline" onClick={copyReportLink} disabled={!taskId}>
             <LinkIcon aria-hidden="true" /> Copy report link
@@ -202,11 +238,19 @@ function TaskReport({ taskId }: { taskId: string }) {
         )}
         {hasLoaded && state.status === "error" && (
           <p role="alert" className="mb-2 text-destructive text-sm">
-            Unable to refresh the report.{report && " Showing the previous report."}
+            Unable to refresh the report.{reportVisible && " Showing the previous report."}
           </p>
         )}
         {report ? (
-          <ReportPreview report={report} titleId={titleId} preview={preview} />
+          <div id={previewDisclosureId}>
+            {previewHidden ? (
+              <p role="status" className="rounded-md border border-dashed p-4 text-muted-foreground text-sm">
+                Report preview is hidden.
+              </p>
+            ) : (
+              <ReportPreview report={report} titleId={titleId} preview={preview} />
+            )}
+          </div>
         ) : (
           <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-muted-foreground text-sm">
             <FileTextIcon aria-hidden="true" className="size-8 opacity-40" />
@@ -225,7 +269,7 @@ function TaskReport({ taskId }: { taskId: string }) {
           </div>
         )}
       </CardContent>
-      {report &&
+      {reportVisible &&
         createPortal(
           <article data-print-root="task-report">
             <Markdown text={report} allowImages={false} firstHeadingLevel={1} />
