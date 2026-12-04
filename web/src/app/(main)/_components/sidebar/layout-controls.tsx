@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { Settings } from "lucide-react";
 import { toast } from "sonner";
@@ -112,17 +112,18 @@ export function LayoutControls() {
   const restoreDefaultsButton = useRef<HTMLButtonElement>(null);
   const changedOnlyFilter = useRef<HTMLButtonElement>(null);
   const focusAfterSelect = useRef<PreferenceKey | null>(null);
+  const focusAfterSettingReset = useRef<{ key: PreferenceKey; row: Element }>(null);
   const [settingsFilter, setSettingsFilter] = useState("");
   const [showChangedOnly, setShowChangedOnly] = useState(false);
   const [importReview, setImportReview] = useState<{ name: string; settings: ImportedAppearanceSettings } | null>(null);
   const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
-  const isDefaultAppearance = appearanceKeys.every((key) => appearance[key] === PREFERENCE_DEFAULTS[key]);
+  const isChanged = (key: PreferenceKey) => appearance[key] !== PREFERENCE_DEFAULTS[key];
+  const isDefaultAppearance = !appearanceKeys.some(isChanged);
   const canUndoReset = undoSnapshot?.kind === "reset" && isDefaultAppearance;
   const undoableImportKeys = getUndoableImportKeys(undoSnapshot, appearance);
   const filter = settingsFilter.trim().toLowerCase();
   const matchesFilter = (key: PreferenceKey) =>
-    appearanceLabels[key].toLowerCase().includes(filter) &&
-    (!showChangedOnly || appearance[key] !== PREFERENCE_DEFAULTS[key]);
+    appearanceLabels[key].toLowerCase().includes(filter) && (!showChangedOnly || isChanged(key));
   const hasMatchingSettings = appearanceKeys.some(matchesFilter);
   let emptyMessage = "No appearance settings match.";
   if (showChangedOnly) {
@@ -144,6 +145,13 @@ export function LayoutControls() {
   useEffect(() => {
     if (importReview) importReviewHeading.current?.focus();
   }, [importReview]);
+
+  useLayoutEffect(() => {
+    const pending = focusAfterSettingReset.current;
+    if (!pending || appearance[pending.key] !== PREFERENCE_DEFAULTS[pending.key]) return;
+    focusAfterSettingReset.current = null;
+    pending.row.querySelector<HTMLElement>('[role="combobox"], [role="radio"][aria-checked="true"]')?.focus();
+  }, [appearance]);
 
   const saveAppearancePreference = (key: PreferenceKey, value: string) => {
     if (showChangedOnly && value === PREFERENCE_DEFAULTS[key]) {
@@ -249,6 +257,37 @@ export function LayoutControls() {
     apply("focus_outline", onFocusOutlineChange);
   };
 
+  const restoreSettingDefault = (key: PreferenceKey, trigger: HTMLButtonElement) => {
+    if (!isChanged(key)) return;
+    if (showChangedOnly) {
+      changedOnlyFilter.current?.focus();
+    } else {
+      const row = trigger.closest("[data-appearance-setting]");
+      if (row) focusAfterSettingReset.current = { key, row };
+    }
+    applyPreferences(PREFERENCE_DEFAULTS, [key]);
+  };
+
+  const renderSettingHeading = (key: PreferenceKey, labelId: string, controlId?: string) => (
+    <div className="flex items-center justify-between gap-2">
+      <Label id={labelId} htmlFor={controlId} className="font-medium text-xs">
+        {appearanceLabels[key]}
+      </Label>
+      {isChanged(key) && (
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          className="text-muted-foreground"
+          aria-label={`Restore default for ${appearanceLabels[key]}`}
+          onClick={(event) => restoreSettingDefault(key, event.currentTarget)}
+        >
+          Restore default
+        </Button>
+      )}
+    </div>
+  );
+
   const applyImportedSettings = (settings: ImportedAppearanceSettings) => {
     fileReadSequence.current++;
     const keys = appearanceKeys.filter((key) => settings[key] !== undefined && settings[key] !== appearance[key]);
@@ -347,6 +386,7 @@ export function LayoutControls() {
           setSettingsFilter("");
           setShowChangedOnly(false);
           focusAfterSelect.current = null;
+          focusAfterSettingReset.current = null;
         }
       }}
     >
@@ -403,13 +443,11 @@ export function LayoutControls() {
               {!hasMatchingSettings && emptyMessage}
             </p>
             <div className="space-y-1" data-appearance-setting="theme_preset" hidden={!matchesFilter("theme_preset")}>
-              <Label
-                id={`${appearanceId}-theme-preset-label`}
-                htmlFor={`${appearanceId}-theme-preset`}
-                className="font-medium text-xs"
-              >
-                {appearanceLabels.theme_preset}
-              </Label>
+              {renderSettingHeading(
+                "theme_preset",
+                `${appearanceId}-theme-preset-label`,
+                `${appearanceId}-theme-preset`,
+              )}
               <Select value={themePreset} onValueChange={onThemePresetChange}>
                 <SelectTrigger id={`${appearanceId}-theme-preset`} size="sm" className="w-full text-xs">
                   <SelectValue placeholder="Preset" />
@@ -438,9 +476,7 @@ export function LayoutControls() {
             </div>
 
             <div className="space-y-1" data-appearance-setting="font" hidden={!matchesFilter("font")}>
-              <Label id={`${appearanceId}-font-label`} htmlFor={`${appearanceId}-font`} className="font-medium text-xs">
-                {appearanceLabels.font}
-              </Label>
+              {renderSettingHeading("font", `${appearanceId}-font-label`, `${appearanceId}-font`)}
               <Select value={font} onValueChange={onFontChange}>
                 <SelectTrigger id={`${appearanceId}-font`} size="sm" className="w-full text-xs">
                   <SelectValue placeholder="Select font" />
@@ -462,9 +498,7 @@ export function LayoutControls() {
             </div>
 
             <div className="space-y-1" data-appearance-setting="ui_scale" hidden={!matchesFilter("ui_scale")}>
-              <Label id={`${appearanceId}-ui-scale-label`} className="font-medium text-xs">
-                {appearanceLabels.ui_scale}
-              </Label>
+              {renderSettingHeading("ui_scale", `${appearanceId}-ui-scale-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-ui-scale-label`}
                 size="sm"
@@ -483,9 +517,7 @@ export function LayoutControls() {
             </div>
 
             <div className="space-y-1" data-appearance-setting="motion" hidden={!matchesFilter("motion")}>
-              <Label id={`${appearanceId}-motion-label`} className="font-medium text-xs">
-                {appearanceLabels.motion}
-              </Label>
+              {renderSettingHeading("motion", `${appearanceId}-motion-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-motion-label`}
                 size="sm"
@@ -504,9 +536,7 @@ export function LayoutControls() {
             </div>
 
             <div className="space-y-1" data-appearance-setting="focus_outline" hidden={!matchesFilter("focus_outline")}>
-              <Label id={`${appearanceId}-focus-outline-label`} className="font-medium text-xs">
-                {appearanceLabels.focus_outline}
-              </Label>
+              {renderSettingHeading("focus_outline", `${appearanceId}-focus-outline-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-focus-outline-label`}
                 size="sm"
@@ -525,9 +555,7 @@ export function LayoutControls() {
             </div>
 
             <div className="space-y-1" data-appearance-setting="theme_mode" hidden={!matchesFilter("theme_mode")}>
-              <Label id={`${appearanceId}-theme-mode-label`} className="font-medium text-xs">
-                {appearanceLabels.theme_mode}
-              </Label>
+              {renderSettingHeading("theme_mode", `${appearanceId}-theme-mode-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-theme-mode-label`}
                 size="sm"
@@ -554,9 +582,7 @@ export function LayoutControls() {
               data-appearance-setting="content_layout"
               hidden={!matchesFilter("content_layout")}
             >
-              <Label id={`${appearanceId}-page-layout-label`} className="font-medium text-xs">
-                {appearanceLabels.content_layout}
-              </Label>
+              {renderSettingHeading("content_layout", `${appearanceId}-page-layout-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-page-layout-label`}
                 size="sm"
@@ -576,9 +602,7 @@ export function LayoutControls() {
             </div>
 
             <div className="space-y-1" data-appearance-setting="navbar_style" hidden={!matchesFilter("navbar_style")}>
-              <Label id={`${appearanceId}-navbar-behavior-label`} className="font-medium text-xs">
-                {appearanceLabels.navbar_style}
-              </Label>
+              {renderSettingHeading("navbar_style", `${appearanceId}-navbar-behavior-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-navbar-behavior-label`}
                 size="sm"
@@ -602,9 +626,7 @@ export function LayoutControls() {
               data-appearance-setting="sidebar_variant"
               hidden={!matchesFilter("sidebar_variant")}
             >
-              <Label id={`${appearanceId}-sidebar-style-label`} className="font-medium text-xs">
-                {appearanceLabels.sidebar_variant}
-              </Label>
+              {renderSettingHeading("sidebar_variant", `${appearanceId}-sidebar-style-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-sidebar-style-label`}
                 size="sm"
@@ -631,9 +653,7 @@ export function LayoutControls() {
               data-appearance-setting="sidebar_collapsible"
               hidden={!matchesFilter("sidebar_collapsible")}
             >
-              <Label id={`${appearanceId}-sidebar-collapse-mode-label`} className="font-medium text-xs">
-                {appearanceLabels.sidebar_collapsible}
-              </Label>
+              {renderSettingHeading("sidebar_collapsible", `${appearanceId}-sidebar-collapse-mode-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-sidebar-collapse-mode-label`}
                 size="sm"
