@@ -8,7 +8,15 @@ import { AlertTriangle, ArrowRight, ShieldCheck } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
@@ -34,7 +42,8 @@ export default function LoginPage() {
   const [agreed, setAgreed] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
   const [readToEnd, setReadToEnd] = useState(false);
-  const termsBodyRef = useRef<HTMLDivElement>(null);
+  const termsBodyRef = useRef<HTMLElement>(null);
+  const termsTriggerRef = useRef<HTMLButtonElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const submitButtonRef = useRef<HTMLButtonElement>(null);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
@@ -50,14 +59,6 @@ export default function LoginPage() {
     if (!el) return;
     if (el.scrollTop + el.clientHeight >= el.scrollHeight - 8) setReadToEnd(true);
   }
-
-  useEffect(() => {
-    if (!termsOpen) return;
-    // Reset on open, and cover the case where the content is shorter than one screen and never fires a scroll.
-    setReadToEnd(false);
-    const el = termsBodyRef.current;
-    if (el && el.scrollHeight <= el.clientHeight + 8) setReadToEnd(true);
-  }, [termsOpen]);
 
   useEffect(() => {
     if (status !== "checking" && status !== "retrying") return;
@@ -246,8 +247,12 @@ export default function LoginPage() {
             </Label>{" "}
             <button
               id="agree-terms-link"
+              ref={termsTriggerRef}
               type="button"
-              onClick={() => setTermsOpen(true)}
+              onClick={() => {
+                setReadToEnd(false);
+                setTermsOpen(true);
+              }}
               className="cursor-pointer font-medium text-primary underline decoration-primary/45 underline-offset-4 hover:decoration-primary"
             >
               Terms of Use
@@ -281,23 +286,41 @@ export default function LoginPage() {
       </form>
 
       <Dialog open={termsOpen} onOpenChange={setTermsOpen}>
-        <DialogContent className="gap-0 p-0 sm:max-w-2xl">
+        <DialogContent
+          className="gap-0 p-0 sm:max-w-2xl"
+          onOpenAutoFocus={(event) => {
+            const terms = termsBodyRef.current;
+            if (!terms) return;
+            event.preventDefault();
+            terms.scrollTop = 0;
+            terms.focus({ preventScroll: true });
+            handleTermsScroll();
+          }}
+          onCloseAutoFocus={(event) => {
+            if (!termsTriggerRef.current) return;
+            event.preventDefault();
+            termsTriggerRef.current.focus({ preventScroll: true });
+          }}
+        >
           <DialogHeader className="flex-row items-center gap-3 border-b px-6 py-4">
             <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <ShieldCheck className="size-5" />
             </div>
             <div className="space-y-0.5">
               <DialogTitle className="text-base">SUPERARTEX Terms of Use and Disclaimer</DialogTitle>
-              <p className="text-xs text-muted-foreground">
+              <DialogDescription className="text-xs">
                 Version v1.1 · Effective 2026-10-11 · Please read all the following terms in full before signing in
-              </p>
+              </DialogDescription>
             </div>
           </DialogHeader>
 
-          <div
+          <section
             ref={termsBodyRef}
+            aria-label="Terms text"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need focus inside the scrollable Terms.
+            tabIndex={0}
             onScroll={handleTermsScroll}
-            className="max-h-[60vh] space-y-5 overflow-y-auto px-6 py-5 text-sm leading-relaxed text-muted-foreground"
+            className="max-h-[60vh] space-y-5 overflow-y-auto px-6 py-5 text-muted-foreground text-sm leading-relaxed focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
           >
             <p className="rounded-lg border bg-muted/40 p-3 text-foreground/80">
               This Terms of Use and Disclaimer (the "Statement") is the agreement between you and the SUPERARTEX
@@ -417,10 +440,10 @@ export default function LoginPage() {
                 The authors may update this Statement from time to time as laws, regulations, or project development require; the updated version ships with the project and takes effect on its publication date, and your continued use of this software means you accept the revised terms. To the extent permitted by law, the authors hold the final right of interpretation of this Statement. If any provision of this Statement is held invalid, the remaining provisions stay in effect.
               </p>
             </section>
-          </div>
+          </section>
 
           <DialogFooter className="mx-0 mb-0 flex-col items-stretch gap-2 rounded-b-xl px-6 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs text-muted-foreground">
+            <p role="status" className="text-xs text-muted-foreground">
               {readToEnd ? "You have read all the terms" : "Scroll the terms to the bottom to confirm"}
             </p>
             <DialogClose asChild>
