@@ -627,7 +627,9 @@ function ReportPreview({
   const findShortcutDescriptionId = React.useId();
   const queryInput = React.useRef<HTMLInputElement>(null);
   const readingControls = React.useRef<HTMLDivElement>(null);
-  const shortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
+  const shortcutsEnabled = usePreferencesStore(
+    (state) => state.workspaceShortcutsEnabled && state.singleKeyShortcutsEnabled,
+  );
   const shortcutHintId = shortcutsEnabled ? findShortcutDescriptionId : undefined;
   const [expanded, setExpanded] = useReportReaderChoice(REPORT_PREVIEW_EXPANDED_KEY, false, reportToggleChoices);
   const [wrapCode, setWrapCode] = useReportReaderChoice(REPORT_WRAP_CODE_LINES_KEY, false, reportToggleChoices);

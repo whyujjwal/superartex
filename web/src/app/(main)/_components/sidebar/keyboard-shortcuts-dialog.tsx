@@ -21,6 +21,7 @@ import {
   matchesShortcutHelpKey,
   OPEN_SHORTCUTS_HELP_KEY,
   SEARCH_PAGES_KEY,
+  SINGLE_KEY_SHORTCUTS_STORAGE_KEY,
   TOGGLE_SIDEBAR_KEY,
   WORKSPACE_SHORTCUTS_STORAGE_KEY,
 } from "@/lib/workspace-shortcuts";
@@ -40,13 +41,21 @@ const shortcuts = [
 
 export function KeyboardShortcutsDialog({ showPageSearch = true }: { showPageSearch?: boolean }) {
   const switchId = useId();
+  const singleKeySwitchId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const shortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
   const setShortcutsEnabled = usePreferencesStore((state) => state.setWorkspaceShortcutsEnabled);
-  const availableShortcuts = showPageSearch ? shortcuts : shortcuts.filter(({ key }) => key !== SEARCH_PAGES_KEY);
+  const singleKeyShortcutsEnabled = usePreferencesStore((state) => state.singleKeyShortcutsEnabled);
+  const setSingleKeyShortcutsEnabled = usePreferencesStore((state) => state.setSingleKeyShortcutsEnabled);
+  const singleKeyShortcutsActive = shortcutsEnabled && singleKeyShortcutsEnabled;
+  const availableShortcuts = shortcuts.filter(({ key }) => {
+    if (key === SEARCH_PAGES_KEY) return showPageSearch;
+    if (key === OPEN_SHORTCUTS_HELP_KEY) return singleKeyShortcutsActive;
+    return true;
+  });
 
   useEffect(() => {
-    if (!shortcutsEnabled) return;
+    if (!singleKeyShortcutsActive) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       const button = trigger.current;
@@ -57,11 +66,17 @@ export function KeyboardShortcutsDialog({ showPageSearch = true }: { showPageSea
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [shortcutsEnabled]);
+  }, [singleKeyShortcutsActive]);
 
   function changeShortcutsEnabled(enabled: boolean) {
     setShortcutsEnabled(enabled);
     setLocalStorageValue(WORKSPACE_SHORTCUTS_STORAGE_KEY, enabled ? "on" : "off");
+  }
+
+  function changeSingleKeyShortcutsEnabled(enabled: boolean) {
+    if (!shortcutsEnabled) return;
+    setSingleKeyShortcutsEnabled(enabled);
+    setLocalStorageValue(SINGLE_KEY_SHORTCUTS_STORAGE_KEY, enabled ? "on" : "off");
   }
 
   return (
@@ -73,7 +88,7 @@ export function KeyboardShortcutsDialog({ showPageSearch = true }: { showPageSea
           size="icon"
           variant="ghost"
           aria-label="Keyboard shortcuts"
-          aria-keyshortcuts={shortcutsEnabled ? OPEN_SHORTCUTS_HELP_KEY : undefined}
+          aria-keyshortcuts={singleKeyShortcutsActive ? OPEN_SHORTCUTS_HELP_KEY : undefined}
           title="Keyboard shortcuts"
           className="shrink-0 text-muted-foreground"
         >
@@ -92,6 +107,15 @@ export function KeyboardShortcutsDialog({ showPageSearch = true }: { showPageSea
         <div className="flex items-center justify-between gap-4 rounded-md border p-3">
           <Label htmlFor={switchId}>Enable workspace shortcuts</Label>
           <Switch id={switchId} checked={shortcutsEnabled} onCheckedChange={changeShortcutsEnabled} />
+        </div>
+        <div className="flex items-center justify-between gap-4 rounded-md border p-3">
+          <Label htmlFor={singleKeySwitchId}>Enable single-key shortcuts</Label>
+          <Switch
+            id={singleKeySwitchId}
+            checked={singleKeyShortcutsEnabled}
+            disabled={!shortcutsEnabled}
+            onCheckedChange={changeSingleKeyShortcutsEnabled}
+          />
         </div>
         {shortcutsEnabled && (
           <dl className="divide-y divide-border">

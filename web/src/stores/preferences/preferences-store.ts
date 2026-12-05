@@ -26,6 +26,7 @@ export type PreferencesState = {
   sidebarVariant: SidebarVariant;
   sidebarCollapsible: SidebarCollapsible;
   workspaceShortcutsEnabled: boolean;
+  singleKeyShortcutsEnabled: boolean;
   setThemeMode: (mode: ThemeMode) => void;
   setResolvedThemeMode: (mode: ResolvedThemeMode) => void;
   setThemePreset: (preset: ThemePreset) => void;
@@ -38,6 +39,7 @@ export type PreferencesState = {
   setSidebarVariant: (variant: SidebarVariant) => void;
   setSidebarCollapsible: (mode: SidebarCollapsible) => void;
   setWorkspaceShortcutsEnabled: (enabled: boolean) => void;
+  setSingleKeyShortcutsEnabled: (enabled: boolean) => void;
   isSynced: boolean;
   setIsSynced: (val: boolean) => void;
 };
@@ -56,6 +58,7 @@ export const createPreferencesStore = (init?: Partial<PreferencesState>) =>
     sidebarVariant: init?.sidebarVariant ?? PREFERENCE_DEFAULTS.sidebar_variant,
     sidebarCollapsible: init?.sidebarCollapsible ?? PREFERENCE_DEFAULTS.sidebar_collapsible,
     workspaceShortcutsEnabled: init?.workspaceShortcutsEnabled ?? true,
+    singleKeyShortcutsEnabled: init?.singleKeyShortcutsEnabled ?? true,
     setThemeMode: (mode) => set({ themeMode: mode }),
     setResolvedThemeMode: (mode) => set({ resolvedThemeMode: mode }),
     setThemePreset: (preset) => set({ themePreset: preset }),
@@ -68,6 +71,7 @@ export const createPreferencesStore = (init?: Partial<PreferencesState>) =>
     setSidebarVariant: (variant) => set({ sidebarVariant: variant }),
     setSidebarCollapsible: (mode) => set({ sidebarCollapsible: mode }),
     setWorkspaceShortcutsEnabled: (enabled) => set({ workspaceShortcutsEnabled: enabled }),
+    setSingleKeyShortcutsEnabled: (enabled) => set({ singleKeyShortcutsEnabled: enabled }),
     isSynced: init?.isSynced ?? false,
     setIsSynced: (val) => set({ isSynced: val }),
   }));

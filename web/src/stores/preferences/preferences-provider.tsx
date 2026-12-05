@@ -5,7 +5,6 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { type StoreApi, useStore } from "zustand";
 
 import { type FontKey, fontRegistry } from "@/lib/fonts/registry";
-import { getLocalStorageValue } from "@/lib/local-storage.client";
 import {
   CONTENT_LAYOUT_VALUES,
   FOCUS_OUTLINE_VALUES,
@@ -18,7 +17,7 @@ import {
 import { PREFERENCE_DEFAULTS } from "@/lib/preferences/preferences-config";
 import { THEME_MODE_VALUES, THEME_PRESET_VALUES } from "@/lib/preferences/theme";
 import { applyThemeMode, subscribeToSystemTheme } from "@/lib/preferences/theme-utils";
-import { WORKSPACE_SHORTCUTS_STORAGE_KEY } from "@/lib/workspace-shortcuts";
+import { SINGLE_KEY_SHORTCUTS_STORAGE_KEY, WORKSPACE_SHORTCUTS_STORAGE_KEY } from "@/lib/workspace-shortcuts";
 
 import { createPreferencesStore, type PreferencesState } from "./preferences-store";
 
@@ -31,8 +30,18 @@ function getSafeValue<T extends string>(raw: string | null, allowed: readonly T[
   return allowed.includes(raw as T) ? (raw as T) : undefined;
 }
 
-function readWorkspaceShortcuts() {
-  return getLocalStorageValue(WORKSPACE_SHORTCUTS_STORAGE_KEY) !== "off";
+function readShortcutPreferences(expectedStorageArea?: Storage) {
+  try {
+    const storage = window.localStorage;
+    if (expectedStorageArea !== undefined && expectedStorageArea !== storage) return undefined;
+    return {
+      workspaceShortcutsEnabled: storage.getItem(WORKSPACE_SHORTCUTS_STORAGE_KEY) !== "off",
+      singleKeyShortcutsEnabled: storage.getItem(SINGLE_KEY_SHORTCUTS_STORAGE_KEY) !== "off",
+    };
+  } catch {
+    // An unavailable store leaves the current shortcut choices in place.
+    return undefined;
+  }
 }
 
 function readDomState(): Partial<PreferencesState> {
@@ -91,19 +100,26 @@ export const PreferencesStoreProvider = ({
     store.setState((prev) => ({
       ...prev,
       ...domState,
-      workspaceShortcutsEnabled: readWorkspaceShortcuts(),
+      ...readShortcutPreferences(),
       isSynced: true,
     }));
 
-    function syncShortcuts() {
+    function syncShortcuts(expectedStorageArea?: Storage) {
+      const preferences = readShortcutPreferences(expectedStorageArea);
+      if (!preferences) return;
       const current = store.getState();
-      const enabled = readWorkspaceShortcuts();
-      if (current.workspaceShortcutsEnabled !== enabled) current.setWorkspaceShortcutsEnabled(enabled);
+      if (
+        current.workspaceShortcutsEnabled !== preferences.workspaceShortcutsEnabled ||
+        current.singleKeyShortcutsEnabled !== preferences.singleKeyShortcutsEnabled
+      ) {
+        store.setState(preferences);
+      }
     }
 
     function handleStorage(event: StorageEvent) {
-      if (event.key !== null && event.key !== WORKSPACE_SHORTCUTS_STORAGE_KEY) return;
-      if (event.storageArea === window.localStorage) syncShortcuts();
+      const { key, storageArea } = event;
+      if (key !== null && key !== WORKSPACE_SHORTCUTS_STORAGE_KEY && key !== SINGLE_KEY_SHORTCUTS_STORAGE_KEY) return;
+      if (storageArea) syncShortcuts(storageArea);
     }
 
     function handlePageShow(event: PageTransitionEvent) {

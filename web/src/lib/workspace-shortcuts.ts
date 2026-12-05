@@ -2,6 +2,7 @@ export const SEARCH_PAGES_KEY = "j";
 export const TOGGLE_SIDEBAR_KEY = "b";
 export const OPEN_SHORTCUTS_HELP_KEY = "?";
 export const WORKSPACE_SHORTCUTS_STORAGE_KEY = "superartex-workspace-shortcuts";
+export const SINGLE_KEY_SHORTCUTS_STORAGE_KEY = "superartex-single-key-shortcuts";
 
 const EDITABLE_SHORTCUT_FIELDS =
   'input, textarea, select, :is([role="textbox"], [role="searchbox"], [role="spinbutton"]):not([aria-readonly="true"])';
