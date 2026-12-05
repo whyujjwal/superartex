@@ -870,6 +870,7 @@ function ReportPreview({
         queryInput={queryInput}
         shortcutHintId={shortcutHintId}
       />
+      <ReportReadingProgress preview={preview} />
       <section
         id={previewId}
         ref={preview}
@@ -893,6 +894,47 @@ function ReportPreview({
         <Markdown text={report} allowImages={false} firstHeadingLevel={3} reportTableRegions />
       </section>
     </>
+  );
+}
+
+function ReportReadingProgress({ preview }: { preview: React.RefObject<HTMLElement | null> }) {
+  const [percent, setPercent] = React.useState<number | null>(null);
+
+  React.useEffect(() => {
+    const container = preview.current;
+    if (!container) return;
+
+    const updateProgress = () => {
+      const scrollRange = container.scrollHeight - container.clientHeight;
+      if (scrollRange <= 0) {
+        setPercent(null);
+        return;
+      }
+      const fraction = Math.min(1, Math.max(0, container.scrollTop / scrollRange));
+      setPercent(Math.round(fraction * 100));
+    };
+
+    const observer = new ResizeObserver(updateProgress);
+    observer.observe(container);
+    if (container.firstElementChild) observer.observe(container.firstElementChild);
+    container.addEventListener("scroll", updateProgress, { passive: true });
+    updateProgress();
+    return () => {
+      observer.disconnect();
+      container.removeEventListener("scroll", updateProgress);
+    };
+  }, [preview]);
+
+  if (percent === null) return null;
+
+  return (
+    <label className="mb-2 flex items-center justify-end gap-2 text-muted-foreground text-xs">
+      Reading progress
+      <progress className="h-2 w-20 accent-primary" value={percent} max={100} />
+      <span aria-hidden="true" className="min-w-8 text-right tabular-nums">
+        {percent}%
+      </span>
+    </label>
   );
 }
 
