@@ -118,6 +118,7 @@ export function LayoutControls() {
   const [settingsFilter, setSettingsFilter] = useState("");
   const [showChangedOnly, setShowChangedOnly] = useState(false);
   const [isImportDragOver, setIsImportDragOver] = useState(false);
+  const [isReadingImport, setIsReadingImport] = useState(false);
   const [importReview, setImportReview] = useState<{ name: string; settings: ImportedAppearanceSettings } | null>(null);
   const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
   const isChanged = (key: PreferenceKey) => appearance[key] !== PREFERENCE_DEFAULTS[key];
@@ -309,8 +310,13 @@ export function LayoutControls() {
     </div>
   );
 
-  const applyImportedSettings = (settings: ImportedAppearanceSettings) => {
+  const invalidateFileRead = () => {
     fileReadSequence.current++;
+    setIsReadingImport(false);
+  };
+
+  const applyImportedSettings = (settings: ImportedAppearanceSettings) => {
+    invalidateFileRead();
     const keys = appearanceKeys.filter((key) => settings[key] !== undefined && settings[key] !== appearance[key]);
     if (!keys.length) {
       toast.success("No appearance changes.");
@@ -357,8 +363,18 @@ export function LayoutControls() {
 
     const sequence = ++fileReadSequence.current;
     clearReplacedImportReview();
-    const text = file.size <= MAX_APPEARANCE_FILE_BYTES ? await file.text().catch(() => null) : null;
+
+    let text: string | null = null;
+    if (file.size <= MAX_APPEARANCE_FILE_BYTES) {
+      setIsReadingImport(true);
+      try {
+        text = await file.text();
+      } catch {
+        text = null;
+      }
+    }
     if (sequence !== fileReadSequence.current || importInput.current !== input) return;
+    setIsReadingImport(false);
 
     const settings = text === null ? null : parseAppearanceFile(text);
     if (!settings) {
@@ -392,7 +408,7 @@ export function LayoutControls() {
       return;
     }
 
-    fileReadSequence.current++;
+    invalidateFileRead();
     clearReplacedImportReview();
     toast.error(
       files.length > 1 ? "Drop one appearance JSON file at a time." : "Choose a valid SUPERARTEX appearance JSON file.",
@@ -411,7 +427,7 @@ export function LayoutControls() {
   };
 
   const restoreDefaults = () => {
-    fileReadSequence.current++;
+    invalidateFileRead();
     if (isDefaultAppearance) return;
     const sequence = ++undoSequence.current;
     applyPreferences(PREFERENCE_DEFAULTS);
@@ -422,7 +438,7 @@ export function LayoutControls() {
     if (!undoSnapshot || undoSnapshot.sequence !== undoSequence.current) return;
     if (!canUndoReset && !undoableImportKeys.length) return;
 
-    fileReadSequence.current++;
+    invalidateFileRead();
     undoSequence.current++;
     const isImport = undoSnapshot.kind === "import";
     applyPreferences(undoSnapshot.appearance, isImport ? undoableImportKeys : appearanceKeys);
@@ -437,7 +453,7 @@ export function LayoutControls() {
       onOpenChange={(open) => {
         appearanceOpen.current = open;
         if (!open) {
-          fileReadSequence.current++;
+          invalidateFileRead();
           setImportReview(null);
           setIsImportDragOver(false);
           setSettingsFilter("");
@@ -781,6 +797,9 @@ export function LayoutControls() {
                 or drop one JSON file here
               </span>
             </Button>
+            <p role="status" className={isReadingImport ? "text-muted-foreground text-xs" : "sr-only"}>
+              {isReadingImport ? "Reading Appearance JSON…" : ""}
+            </p>
             {importReview ? (
               <section
                 ref={importReviewSection}
@@ -809,9 +828,7 @@ export function LayoutControls() {
             ) : (
               <PasteAppearanceJson
                 appearance={appearance}
-                onOpen={() => {
-                  fileReadSequence.current++;
-                }}
+                onOpen={invalidateFileRead}
                 onApply={applyImportedSettings}
               />
             )}
