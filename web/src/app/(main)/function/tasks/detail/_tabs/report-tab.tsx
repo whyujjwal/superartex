@@ -408,8 +408,23 @@ function useReportReaderChoice<Value extends string | boolean>(
   const [choice, setChoice] = React.useState(defaultValue);
 
   React.useLayoutEffect(() => {
-    const saved = getLocalStorageValue(key);
-    setChoice(choices.find((value) => String(value) === saved) ?? defaultValue);
+    function syncChoice() {
+      const saved = getLocalStorageValue(key);
+      setChoice(choices.find((value) => String(value) === saved) ?? defaultValue);
+    }
+
+    function handleStorage(event: StorageEvent) {
+      if (event.key !== null && event.key !== key) return;
+      try {
+        if (event.storageArea === window.localStorage) syncChoice();
+      } catch {
+        // Access to localStorage can be blocked for this document.
+      }
+    }
+
+    syncChoice();
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
   }, [key, defaultValue, choices]);
 
   function update(next: Value) {
