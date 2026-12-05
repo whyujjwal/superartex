@@ -7,15 +7,28 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 
-test("the offline status follows browser events and stops listening on unmount", () => {
-  const source = new URL("../src/components/browser-offline-status.tsx", import.meta.url);
-  const compiled = ts.transpileModule(readFileSync(source, "utf8"), {
-    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS },
-  }).outputText;
-  let offline;
+const source = new URL("../src/components/browser-offline-status.tsx", import.meta.url);
+const compiled = ts.transpileModule(readFileSync(source, "utf8"), {
+  compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS },
+}).outputText;
+const offlineNotice = jsxRuntime.jsx("p", { children: "Synthetic offline notice" });
+const recoveryNotice = jsxRuntime.jsx("p", { children: "Synthetic recovery notice" });
+
+function mount({ online = true, recovery } = {}) {
+  let state;
   let effect;
-  const navigator = { onLine: false };
-  const window = new EventTarget();
+  let nextTimer = 0;
+  let time = 0;
+  const navigator = { onLine: online };
+  const timers = new Map();
+  const window = Object.assign(new EventTarget(), {
+    setTimeout(callback, delay) {
+      const id = ++nextTimer;
+      timers.set(id, { callback, due: time + delay });
+      return id;
+    },
+    clearTimeout: (id) => timers.delete(id),
+  });
   const exports = {};
   const imports = {
     react: {
@@ -23,11 +36,11 @@ test("the offline status follows browser events and stops listening on unmount",
         effect = callback;
       },
       useState(initial) {
-        offline ??= initial;
+        if (state === undefined) state = initial;
         return [
-          offline,
+          state,
           (next) => {
-            offline = next;
+            state = next;
           },
         ];
       },
@@ -35,30 +48,82 @@ test("the offline status follows browser events and stops listening on unmount",
     "react/jsx-runtime": jsxRuntime,
   };
   runInNewContext(compiled, { exports, require: (name) => imports[name], navigator, window });
+  const renderStatus = () => exports.BrowserOfflineStatus({ children: offlineNotice, recovery }).props;
+  const initial = renderStatus();
+  const unmount = effect();
+  return {
+    initial,
+    notice: () => renderStatus().children || null,
+    timers,
+    event(type, nextOnline) {
+      navigator.onLine = nextOnline;
+      window.dispatchEvent(new Event(type));
+    },
+    advance(duration) {
+      time += duration;
+      for (const [id, { callback, due }] of timers) {
+        if (due > time) continue;
+        timers.delete(id);
+        callback();
+      }
+    },
+    unmount,
+  };
+}
 
-  const message = jsxRuntime.jsx("p", { children: "Synthetic offline notice" });
-  const renderStatus = () => exports.BrowserOfflineStatus({ children: message }).props;
-  assert.equal(renderStatus().role, "status");
-  assert.equal(renderStatus().children, false);
-  const cleanup = effect();
-  assert.equal(renderStatus().children, message);
+test("the offline status follows browser events and stops listening on unmount", () => {
+  const fixture = mount({ online: false });
+  assert.equal(fixture.initial.role, "status");
+  assert.equal(Boolean(fixture.initial.children), false);
+  assert.equal(fixture.notice(), offlineNotice);
 
-  navigator.onLine = true;
-  window.dispatchEvent(new Event("online"));
-  assert.equal(renderStatus().children, false);
+  fixture.event("online", true);
+  assert.equal(fixture.notice(), null);
+  assert.equal(fixture.timers.size, 0);
 
-  navigator.onLine = false;
-  window.dispatchEvent(new Event("offline"));
-  assert.equal(renderStatus().children, message);
+  fixture.event("offline", false);
+  assert.equal(fixture.notice(), offlineNotice);
+  fixture.event("pageshow", true);
+  assert.equal(fixture.notice(), null);
 
-  navigator.onLine = true;
-  window.dispatchEvent(new Event("pageshow"));
-  assert.equal(renderStatus().children, false);
-
-  cleanup();
-  navigator.onLine = false;
+  fixture.unmount();
   for (const event of ["online", "offline", "pageshow"]) {
-    window.dispatchEvent(new Event(event));
-    assert.equal(renderStatus().children, false);
+    fixture.event(event, false);
+    assert.equal(fixture.notice(), null);
   }
+});
+
+test("recovery is quiet until offline and clears five seconds after going online", () => {
+  const fixture = mount({ recovery: recoveryNotice });
+  assert.equal(fixture.notice(), null);
+  fixture.event("online", true);
+  assert.equal(fixture.notice(), null);
+  assert.equal(fixture.timers.size, 0);
+
+  fixture.event("offline", false);
+  assert.equal(fixture.notice(), offlineNotice);
+  fixture.event("online", true);
+  assert.equal(fixture.notice(), recoveryNotice);
+  fixture.advance(4_999);
+  fixture.event("pageshow", true);
+  assert.equal(fixture.notice(), recoveryNotice);
+  fixture.advance(1);
+  assert.equal(fixture.notice(), null);
+});
+
+test("going offline again replaces recovery and unmount cancels its timer", () => {
+  const fixture = mount({ online: false, recovery: recoveryNotice });
+  fixture.event("pageshow", true);
+  assert.equal(fixture.notice(), recoveryNotice);
+  fixture.advance(4_000);
+  fixture.event("offline", false);
+  assert.equal(fixture.notice(), offlineNotice);
+  assert.equal(fixture.timers.size, 0);
+
+  fixture.event("online", true);
+  fixture.advance(1_000);
+  assert.equal(fixture.notice(), recoveryNotice);
+  assert.equal(fixture.timers.size, 1);
+  fixture.unmount();
+  assert.equal(fixture.timers.size, 0);
 });

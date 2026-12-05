@@ -24,6 +24,8 @@ import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { MainContent } from "./_components/main-content";
 import { SessionExpiryNotice } from "./_components/session-expiry-notice";
 
+const connectionNoticeClassName = "border-b bg-muted/50 px-4 py-2 text-muted-foreground text-xs md:px-6 lg:px-8";
+
 // Reads a layout-critical preference from the browser cookie (falls back to the
 // default during static-export prerender where document is unavailable). Kept
 // fully client-side so the app can be statically exported — no Server Actions /
@@ -122,10 +124,11 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
           "min-w-0 overflow-x-clip",
         )}
       >
-        <BrowserOfflineStatus className="shrink-0 print:hidden">
-          <p className="border-b bg-muted/50 px-4 py-2 text-muted-foreground text-xs md:px-6 lg:px-8">
-            Your browser reports it is offline. Live data may be unavailable.
-          </p>
+        <BrowserOfflineStatus
+          className="shrink-0 print:hidden"
+          recovery={<p className={connectionNoticeClassName}>Your browser reports it is back online.</p>}
+        >
+          <p className={connectionNoticeClassName}>Your browser reports it is offline. Live data may be unavailable.</p>
         </BrowserOfflineStatus>
         <MainContent>{children}</MainContent>
       </SidebarInset>
