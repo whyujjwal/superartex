@@ -28,6 +28,7 @@ const HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY = "superartex_hide_report_previews_by_
 const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
 const REPORT_TEXT_SIZE_KEY = "superartex_report_text_size";
+const REPORT_LIMIT_LINE_WIDTH_KEY = "superartex_report_limit_line_width";
 const reportToggleChoices = [false, true] as const;
 const reportTextSizes = [
   { value: "standard", label: "Standard", className: "" },
@@ -413,6 +414,11 @@ function ReportPreview({
   const [expanded, setExpanded] = useReportReaderChoice(REPORT_PREVIEW_EXPANDED_KEY, false, reportToggleChoices);
   const [wrapCode, setWrapCode] = useReportReaderChoice(REPORT_WRAP_CODE_LINES_KEY, false, reportToggleChoices);
   const [textSize, setTextSize] = useReportReaderChoice(REPORT_TEXT_SIZE_KEY, "standard", reportTextSizeValues);
+  const [limitLineWidth, setLimitLineWidth] = useReportReaderChoice(
+    REPORT_LIMIT_LINE_WIDTH_KEY,
+    false,
+    reportToggleChoices,
+  );
   const [hasCodeBlocks, setHasCodeBlocks] = React.useState(false);
   const [sections, setSections] = React.useState<ReportSection[]>([]);
   const [selectedSection, setSelectedSection] = React.useState("");
@@ -539,6 +545,15 @@ function ReportPreview({
               ))}
             </NativeSelect>
           </div>
+          <Toggle
+            size="sm"
+            variant="outline"
+            aria-controls={previewId}
+            pressed={limitLineWidth}
+            onPressedChange={setLimitLineWidth}
+          >
+            Limit line width
+          </Toggle>
           {hasCodeBlocks && (
             <Toggle
               size="sm"
@@ -574,6 +589,7 @@ function ReportPreview({
         className={cn(
           expanded ? "max-h-[85dvh]" : "max-h-[60vh]",
           "overflow-auto rounded-md border bg-muted/20 p-4 focus-visible:outline-2 focus-visible:outline-ring [&::highlight(superartex-report-match)]:bg-amber-200 [&::highlight(superartex-report-match)]:text-black [&_[data-report-match]]:outline-2 [&_[data-report-match]]:outline-ring",
+          limitLineWidth && "[&>div]:wrap-break-word [&>div]:mx-auto [&>div]:max-w-[74ch]",
           wrapCode && "[&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere",
           reportTextSizes.find(({ value }) => value === textSize)?.className,
         )}
