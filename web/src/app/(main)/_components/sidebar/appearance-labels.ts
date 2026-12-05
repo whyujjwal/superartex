@@ -8,7 +8,7 @@ import {
   SIDEBAR_VARIANT_OPTIONS,
   UI_SCALE_OPTIONS,
 } from "@/lib/preferences/layout";
-import type { PreferenceKey } from "@/lib/preferences/preferences-config";
+import { PREFERENCE_DEFAULTS, type PreferenceKey, type PreferenceValueMap } from "@/lib/preferences/preferences-config";
 import { THEME_MODE_OPTIONS, THEME_PRESET_OPTIONS } from "@/lib/preferences/theme";
 
 export const appearanceLabels = {
@@ -37,8 +37,24 @@ const appearanceOptions: Record<PreferenceKey, readonly { value: string; label: 
   sidebar_collapsible: SIDEBAR_COLLAPSIBLE_OPTIONS,
 };
 
+function findAppearanceValueLabel(key: PreferenceKey, value: string) {
+  return appearanceOptions[key].find((option) => option.value === value)?.label;
+}
+
 export function appearanceValueLabel(key: PreferenceKey, value: string) {
-  return appearanceOptions[key].find((option) => option.value === value)?.label ?? value;
+  return findAppearanceValueLabel(key, value) ?? value;
+}
+
+export function formatChangedAppearanceSettings(appearance: PreferenceValueMap) {
+  const keys = Object.keys(appearanceLabels) as PreferenceKey[];
+  return keys
+    .flatMap((key) => {
+      const value = appearance[key];
+      if (value === PREFERENCE_DEFAULTS[key]) return [];
+      const label = findAppearanceValueLabel(key, value);
+      return label ? [`${appearanceLabels[key]}: ${label}`] : [];
+    })
+    .join("\n");
 }
 
 export function normalizeAppearanceFilter(text: string) {

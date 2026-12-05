@@ -50,7 +50,12 @@ import { copyText } from "@/lib/utils";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 import { AppearanceChangesPreview, useAppearanceReview } from "./appearance-changes-preview";
-import { appearanceLabels, matchesAppearanceFilter, normalizeAppearanceFilter } from "./appearance-labels";
+import {
+  appearanceLabels,
+  formatChangedAppearanceSettings,
+  matchesAppearanceFilter,
+  normalizeAppearanceFilter,
+} from "./appearance-labels";
 import { PasteAppearanceJson } from "./paste-appearance-json";
 
 const appearanceKeys = Object.keys(PREFERENCE_DEFAULTS) as PreferenceKey[];
@@ -125,6 +130,7 @@ export function LayoutControls() {
   const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
   const isChanged = (key: PreferenceKey) => appearance[key] !== PREFERENCE_DEFAULTS[key];
   const isDefaultAppearance = !appearanceKeys.some(isChanged);
+  const changedSettingsText = formatChangedAppearanceSettings(appearance);
   const canUndoReset = undoSnapshot?.kind === "reset" && isDefaultAppearance;
   const undoableImportKeys = getUndoableImportKeys(undoSnapshot, appearance);
   const filter = normalizeAppearanceFilter(settingsFilter);
@@ -351,6 +357,15 @@ export function LayoutControls() {
       toast.success("Appearance JSON copied.");
     } else {
       toast.error("Could not copy appearance JSON.");
+    }
+  };
+
+  const copyChangedSettings = async (trigger: HTMLButtonElement) => {
+    if (!changedSettingsText) return;
+    if (await copyText(changedSettingsText, trigger)) {
+      toast.success("Changed appearance settings copied.");
+    } else {
+      toast.error("Could not copy changed appearance settings.");
     }
   };
 
@@ -791,6 +806,16 @@ export function LayoutControls() {
                 onClick={(event) => void copySettings(event.currentTarget)}
               >
                 Copy JSON
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="grow"
+                disabled={!changedSettingsText}
+                onClick={(event) => void copyChangedSettings(event.currentTarget)}
+              >
+                Copy changed settings
               </Button>
             </div>
             <Button
