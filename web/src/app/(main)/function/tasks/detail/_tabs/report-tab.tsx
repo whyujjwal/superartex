@@ -1093,7 +1093,7 @@ function ReportPreview({
         selectedHeading={selectedHeading}
         nextHeading={nextHeading}
       />
-      <ReportReadingProgress preview={preview} />
+      <ReportReadingProgress preview={preview} sections={outline} />
       <section
         id={previewId}
         ref={preview}
@@ -1120,8 +1120,15 @@ function ReportPreview({
   );
 }
 
-function ReportReadingProgress({ preview }: { preview: React.RefObject<HTMLElement | null> }) {
+function ReportReadingProgress({
+  preview,
+  sections,
+}: {
+  preview: React.RefObject<HTMLElement | null>;
+  sections: ReportSection[] | null;
+}) {
   const [percent, setPercent] = React.useState<number | null>(null);
+  const [currentSection, setCurrentSection] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     const container = preview.current;
@@ -1131,10 +1138,19 @@ function ReportReadingProgress({ preview }: { preview: React.RefObject<HTMLEleme
       const scrollRange = container.scrollHeight - container.clientHeight;
       if (scrollRange <= 0) {
         setPercent(null);
+        setCurrentSection(null);
         return;
       }
       const fraction = Math.min(1, Math.max(0, container.scrollTop / scrollRange));
       setPercent(Math.round(fraction * 100));
+
+      let section: ReportSection | undefined;
+      if (sections?.length) {
+        const paddingTop = Number.parseFloat(window.getComputedStyle(container).paddingTop) || 0;
+        const readingLine = container.getBoundingClientRect().top + container.clientTop + paddingTop;
+        section = findSectionAtReadingLine(sections, readingLine);
+      }
+      setCurrentSection(section && container.contains(section.heading) ? section.label : null);
     };
 
     const observer = new ResizeObserver(updateProgress);
@@ -1146,19 +1162,40 @@ function ReportReadingProgress({ preview }: { preview: React.RefObject<HTMLEleme
       observer.disconnect();
       container.removeEventListener("scroll", updateProgress);
     };
-  }, [preview]);
+  }, [preview, sections]);
 
   if (percent === null) return null;
 
   return (
-    <label className="mb-2 flex items-center justify-end gap-2 text-muted-foreground text-xs">
-      Reading progress
-      <progress className="h-2 w-20 accent-primary" value={percent} max={100} />
-      <span aria-hidden="true" className="min-w-8 text-right tabular-nums">
-        {percent}%
-      </span>
-    </label>
+    <div className="mb-2 flex items-center gap-x-2 text-muted-foreground text-xs sm:gap-x-4">
+      {currentSection && (
+        <p className="flex min-w-0 items-center gap-1 whitespace-nowrap">
+          <span className="shrink-0">Current section</span>{" "}
+          <span className="min-w-0 truncate font-medium text-foreground" title={currentSection}>
+            {currentSection}
+          </span>
+        </p>
+      )}
+      <label className="ms-auto flex shrink-0 items-center gap-2 whitespace-nowrap">
+        Reading progress
+        <progress className="h-2 w-8 accent-primary sm:w-20" value={percent} max={100} />
+        <span aria-hidden="true" className="min-w-8 text-right tabular-nums">
+          {percent}%
+        </span>
+      </label>
+    </div>
   );
+}
+
+function findSectionAtReadingLine(sections: ReportSection[], readingLine: number) {
+  let low = 0;
+  let high = sections.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (sections[middle].heading.getBoundingClientRect().top <= readingLine) low = middle + 1;
+    else high = middle;
+  }
+  return sections[low - 1];
 }
 
 function normalizeSectionFilter(value: string) {
