@@ -119,11 +119,19 @@ function getToken(): string | null {
   return localStorage.getItem("superartex_token");
 }
 
-export async function http<T>(
-  path: string,
-  init?: RequestInit,
-  errorForResponse?: (response: Response) => Error,
-): Promise<T> {
+type ResponseErrorHandler = (response: Response) => Error | Promise<Error | undefined> | undefined;
+
+async function responseErrorText(response: Response) {
+  try {
+    const payload = (await response.json()) as { error?: unknown };
+    return typeof payload.error === "string" ? payload.error : undefined;
+  } catch {
+    // Callers use the status-based message for empty or non-JSON responses.
+    return undefined;
+  }
+}
+
+export async function http<T>(path: string, init?: RequestInit, errorForResponse?: ResponseErrorHandler): Promise<T> {
   if (MOCK) return mockHandle<T>(init?.method ?? "GET", path, init?.body ?? null);
   const token = getToken();
   const r = await fetch(`/api${path}`, {
@@ -134,7 +142,10 @@ export async function http<T>(
       ...(init?.headers as Record<string, string> | undefined),
     },
   });
-  if (!r.ok && errorForResponse) throw errorForResponse(r);
+  if (!r.ok && errorForResponse) {
+    const error = await errorForResponse(r);
+    if (error) throw error;
+  }
   if (r.status === 401) {
     // A request can finish after another response has already cleared or replaced its session.
     if (typeof window !== "undefined" && getToken() === token) {
@@ -146,16 +157,7 @@ export async function http<T>(
   }
   if (!r.ok) {
     const fallback = `${init?.method ?? "GET"} ${path}: ${r.status}`;
-    let message = fallback;
-    try {
-      const payload = (await r.json()) as { error?: unknown };
-      if (typeof payload.error === "string" && payload.error.trim()) {
-        message = payload.error.trim();
-      }
-    } catch {
-      // Keep the status-based fallback for empty or non-JSON error responses.
-    }
-    throw new Error(message);
+    throw new Error((await responseErrorText(r))?.trim() || fallback);
   }
   if (r.status === 204) return undefined as T;
   return r.json();
@@ -212,7 +214,7 @@ export function sseUrl(path: string): string {
 }
 
 const get = <T>(p: string) => http<T>(p);
-const post = <T>(p: string, body?: unknown, errorForResponse?: (response: Response) => Error) =>
+const post = <T>(p: string, body?: unknown, errorForResponse?: ResponseErrorHandler) =>
   http<T>(p, { method: "POST", body: body ? JSON.stringify(body) : undefined }, errorForResponse);
 const put = <T>(p: string, body?: unknown) =>
   http<T>(p, { method: "PUT", body: body ? JSON.stringify(body) : undefined });
@@ -251,6 +253,21 @@ function loginResponseError(response: Response): LoginError {
   }
   if (response.status === 503) return new LoginError("Data source temporarily unavailable, please retry later");
   return new LoginError("Unable to sign in, please retry later");
+}
+
+const INVALID_SETUP_TOKEN_MESSAGE = "Invalid setup token. The server log prints it at startup while no password is set";
+
+export class InvalidSetupTokenError extends Error {
+  constructor() {
+    super(INVALID_SETUP_TOKEN_MESSAGE);
+  }
+}
+
+async function setupResponseError(response: Response) {
+  if (response.status !== 403) return;
+  const message = await responseErrorText(response);
+  if (message === INVALID_SETUP_TOKEN_MESSAGE) return new InvalidSetupTokenError();
+  return new Error(message?.trim() || "POST /auth/init: 403");
 }
 
 // Go serializes nil slices as JSON null — coerce to [].
@@ -295,7 +312,7 @@ export const api = {
   login: (username: string, password: string) =>
     post<{ token: string }>("/auth/login", { username, password }, loginResponseError),
   initPassword: (password: string, setupToken: string) =>
-    post<{ token: string }>("/auth/init", { password, setup_token: setupToken }),
+    post<{ token: string }>("/auth/init", { password, setup_token: setupToken }, setupResponseError),
   changePassword: (oldPassword: string, newPassword: string) =>
     post<{ ok: boolean }>("/auth/change-password", { old_password: oldPassword, new_password: newPassword }),
 

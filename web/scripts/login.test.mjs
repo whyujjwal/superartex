@@ -43,7 +43,7 @@ function createClient(response, path = "/login?from=settings", protocol = "http:
     require: (name) => imports[name],
     fetch: async () => response,
   });
-  return { api: exports.api, location, document, stored };
+  return { api: exports.api, InvalidSetupTokenError: exports.InvalidSetupTokenError, location, document, stored };
 }
 
 test("incorrect login credentials leave the sign-in page and storage in place", async () => {
@@ -111,6 +111,29 @@ test("successful login still returns the issued token", async () => {
   const { api } = createClient(Response.json({ token: "new-session" }));
 
   assert.deepEqual(await api.login("SUPERARTEX", "password"), { token: "new-session" });
+});
+
+test("only the exact forbidden setup-token response is classified as a token rejection", async () => {
+  const message = "Invalid setup token. The server log prints it at startup while no password is set";
+  for (const [status, errorMessage, rejected] of [
+    [403, message, true],
+    [403, "Password is already set", false],
+    [403, `${message}.`, false],
+    [403, ` ${message}`, false],
+    [503, message, false],
+  ]) {
+    const response = Response.json({ error: errorMessage }, { status });
+    const { api, InvalidSetupTokenError, location, stored } = createClient(response, "/setup");
+    await assert.rejects(api.initPassword("synthetic password", "synthetic token"), (error) => {
+      assert.equal(error.message, errorMessage.trim());
+      assert.equal(typeof InvalidSetupTokenError === "function" && error instanceof InvalidSetupTokenError, rejected);
+      assert.equal(location.href, "/setup");
+      assert.equal(stored.get("superartex_token"), "previous-session");
+      return true;
+    });
+  }
+  const { api } = createClient(new Response("invalid fixture response", { status: 403 }), "/setup");
+  await assert.rejects(api.initPassword("synthetic password", "synthetic token"), { message: "POST /auth/init: 403" });
 });
 
 test("account status requires an explicit boolean initialization state", async () => {

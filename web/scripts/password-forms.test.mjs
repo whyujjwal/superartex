@@ -25,8 +25,8 @@ const loginForm = compile("../src/app/(auth)/login/page.tsx");
 const setupForm = compile("../src/app/(auth)/setup/page.tsx");
 const passwordInputCode = compile("../src/components/ui/password-input.tsx");
 const newPasswordCode = compile("../src/lib/new-password.ts");
-const loginErrors = {};
-runInNewContext(compile("../src/lib/api.ts"), { exports: loginErrors, require: () => ({}) });
+const authErrors = {};
+runInNewContext(compile("../src/lib/api.ts"), { exports: authErrors, require: () => ({}) });
 
 function findElement(element, matches) {
   if (!isValidElement(element)) return undefined;
@@ -44,6 +44,7 @@ function fixture({
   changePassword = async () => undefined,
   returnFocusRef = { current: null },
   signIn = async () => ({ token: "issued-session" }),
+  initializePassword = async () => ({ token: "issued-session" }),
   crypto,
 } = {}) {
   const exports = {};
@@ -124,7 +125,8 @@ function fixture({
     "@/components/ui/label": { Label: "label" },
     "@/components/ui/password-input": passwordInput,
     "@/lib/api": {
-      LoginError: loginErrors.LoginError,
+      LoginError: authErrors.LoginError,
+      InvalidSetupTokenError: authErrors.InvalidSetupTokenError,
       api: {
         authStatus,
         async login(...args) {
@@ -137,7 +139,7 @@ function fixture({
         },
         async initPassword(...args) {
           calls.push(args);
-          return { token: "issued-session" };
+          return initializePassword();
         },
       },
     },
@@ -594,6 +596,108 @@ test("initial setup explains confirmation errors and signs in with the issued se
   assert.deepEqual(form.redirects, ["/function/tasks"]);
 });
 
+test("a rejected setup token receives inline feedback and appropriate focus without losing values", async () => {
+  const request = Promise.withResolvers();
+  const form = fixture({ setup: true, initializePassword: () => request.promise });
+  form.render();
+  await setImmediate();
+  form.input("setup-token", "  synthetic setup token  ");
+  form.input("password", "a synthetic password");
+  form.input("confirm", "a synthetic password");
+  let focuses = 0;
+  form.byId("setup-token").ref.current = { focus: () => focuses++ };
+  const pending = form.submit();
+  request.reject(new authErrors.InvalidSetupTokenError());
+  await pending;
+
+  const token = form.byId("setup-token");
+  assert.equal(token["aria-invalid"], true);
+  assert.equal(token["aria-describedby"], form.alert().id);
+  assert.match(form.alert().children, /^Invalid setup token\./);
+  assert.equal(focuses, 1);
+  assert.equal(token.value, "  synthetic setup token  ");
+  assert.equal(form.byId("password").value, "a synthetic password");
+  assert.equal(form.byId("confirm").value, "a synthetic password");
+  assert.deepEqual(form.calls, [["a synthetic password", "synthetic setup token"]]);
+  assert.deepEqual(form.sessionTokens, []);
+  assert.deepEqual(form.redirects, []);
+
+  form.input("setup-token", "edited synthetic token");
+  assert.equal(form.byId("setup-token")["aria-invalid"], undefined);
+  assert.equal(form.byId("setup-token")["aria-describedby"], undefined);
+  assert.equal(form.alert(), undefined);
+});
+
+test("late setup-token rejections ignore later edits and respect focus moved elsewhere", async () => {
+  for (const edited of [true, false]) {
+    const request = Promise.withResolvers();
+    const form = fixture({ setup: true, initializePassword: () => request.promise });
+    form.render();
+    await setImmediate();
+    form.input("setup-token", "synthetic setup token");
+    form.input("password", "a synthetic password");
+    form.input("confirm", "a synthetic password");
+    let focuses = 0;
+    const tokenInput = { focus: () => focuses++ };
+    form.byId("setup-token").ref.current = tokenInput;
+    form.focus(tokenInput);
+    const pending = form.submit();
+    if (edited) {
+      form.input("setup-token", "edited synthetic token");
+    } else {
+      form.focus({ id: "password" });
+      form.focus();
+    }
+    request.reject(new authErrors.InvalidSetupTokenError());
+    await pending;
+    assert.equal(form.byId("setup-token")["aria-invalid"], edited ? undefined : true);
+    assert.equal(focuses, 0);
+  }
+});
+
+test("a setup-token error can refocus after Enter in either password field unless typing continues", async () => {
+  for (const field of ["password", "confirm"]) {
+    for (const edited of [true, false]) {
+      const request = Promise.withResolvers();
+      const form = fixture({ setup: true, initializePassword: () => request.promise });
+      form.render();
+      await setImmediate();
+      form.input("setup-token", "synthetic setup token");
+      form.input("password", "a synthetic password");
+      form.input("confirm", "a synthetic password");
+      let focuses = 0;
+      const origin = { id: field };
+      form.byId("setup-token").ref.current = { focus: () => focuses++ };
+      form.byId(field).ref.current = origin;
+      form.focus(origin);
+      const pending = form.submit();
+      if (edited) form.input(field, "an edited synthetic password");
+      request.reject(new authErrors.InvalidSetupTokenError());
+      await pending;
+      assert.equal(form.byId("setup-token")["aria-invalid"], true);
+      assert.equal(focuses, edited ? 0 : 1, field);
+    }
+  }
+});
+
+test("ordinary setup errors remain separate from the token field", async () => {
+  const form = fixture({
+    setup: true,
+    async initializePassword() {
+      throw new Error("Password is already set");
+    },
+  });
+  form.render();
+  await setImmediate();
+  form.input("setup-token", "synthetic setup token");
+  form.input("password", "a synthetic password");
+  form.input("confirm", "a synthetic password");
+  await form.submit();
+  assert.equal(form.alert()?.children, "Password is already set");
+  assert.equal(form.byId("setup-token")["aria-invalid"], undefined);
+  assert.equal(form.byId("setup-token")["aria-describedby"], undefined);
+});
+
 test("setup stays closed until an in-place status retry confirms it is uninitialized", async () => {
   let checks = 0;
   const retry = Promise.withResolvers();
@@ -636,7 +740,7 @@ test("sign-in identifies credential fields for password managers and keeps submi
     login: true,
     authStatus: async () => ({ initialized: true }),
     async signIn() {
-      throw new loginErrors.LoginError("Incorrect username or password");
+      throw new authErrors.LoginError("Incorrect username or password");
     },
   });
   form.render();
@@ -678,7 +782,7 @@ test("credential rejection describes and focuses the password field until it is 
   let focuses = 0;
   form.byId("password").ref.current = { focus: () => focuses++ };
   const pending = form.submit();
-  request.reject(new loginErrors.LoginError("Incorrect username or password", "invalid-credentials"));
+  request.reject(new authErrors.LoginError("Incorrect username or password", "invalid-credentials"));
   await pending;
 
   const password = form.byId("password");
@@ -717,7 +821,7 @@ test("late credential rejection does not steal focus or mark a password edited d
       form.focus({ id: "agree-terms-link" });
       form.focus();
     }
-    request.reject(new loginErrors.LoginError("Incorrect username or password", "invalid-credentials"));
+    request.reject(new authErrors.LoginError("Incorrect username or password", "invalid-credentials"));
     await pending;
 
     assert.equal(form.byId("password")["aria-invalid"], editPassword ? undefined : true);
@@ -731,7 +835,7 @@ test("service errors are form errors even if their message resembles a credentia
     login: true,
     authStatus: async () => ({ initialized: true }),
     async signIn() {
-      throw new loginErrors.LoginError("Incorrect username or password", "service-error");
+      throw new authErrors.LoginError("Incorrect username or password", "service-error");
     },
   });
   form.render();
@@ -788,7 +892,7 @@ test("rate-limited sign-in waits for a manual retry while keeping the submitted 
     login: true,
     authStatus: async () => ({ initialized: true }),
     async signIn() {
-      throw new loginErrors.LoginError("Too many login attempts, try again in 15 seconds", "rate-limited", 15);
+      throw new authErrors.LoginError("Too many login attempts, try again in 15 seconds", "rate-limited", 15);
     },
   });
   form.render();

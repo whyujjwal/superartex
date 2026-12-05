@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
@@ -9,7 +9,7 @@ import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
-import { api } from "@/lib/api";
+import { api, InvalidSetupTokenError } from "@/lib/api";
 import { auth } from "@/lib/auth";
 import {
   generateNewPassword,
@@ -23,6 +23,8 @@ import { cn } from "@/lib/utils";
 import styles from "../auth.module.css";
 
 type StatusCheck = "checking" | "retrying" | "unavailable" | "ready";
+type SetupTokenError = { message: string; focusRevision: number | null };
+const SETUP_TOKEN_ERROR_ID = "setup-token-error";
 
 export default function SetupPage() {
   const router = useRouter();
@@ -31,9 +33,16 @@ export default function SetupPage() {
   const [generation, setGeneration] = useState(0);
   const [generationMessage, setGenerationMessage] = useState("");
   const [setupToken, setSetupToken] = useState("");
+  const [setupTokenError, setSetupTokenError] = useState<SetupTokenError | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<StatusCheck>("checking");
+  const setupTokenRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLInputElement>(null);
+  const submitButtonRef = useRef<HTMLButtonElement>(null);
+  const setupTokenRevision = useRef(0);
+  const focusRevision = useRef(0);
   const retrying = status === "retrying";
   const { isValid, lengthInvalid, confirmationMismatch, lengthMessage, lengthAnnouncement, confirmationMessage } =
     getNewPasswordFeedback(password, confirm);
@@ -62,6 +71,22 @@ export default function SetupPage() {
     };
   }, [router, status]);
 
+  useEffect(() => {
+    function trackFocus(event: FocusEvent) {
+      // Disabling the submit button may move focus to the body while the request is pending.
+      if (event.target !== document.body) focusRevision.current++;
+    }
+
+    document.addEventListener("focusin", trackFocus);
+    return () => document.removeEventListener("focusin", trackFocus);
+  }, []);
+
+  useEffect(() => {
+    if (setupTokenError?.focusRevision === focusRevision.current && document.hasFocus()) {
+      setupTokenRef.current?.focus();
+    }
+  }, [setupTokenError]);
+
   function handleGenerate(event: React.MouseEvent<HTMLButtonElement>) {
     if (loading) return;
     const generated = generateNewPassword();
@@ -83,12 +108,28 @@ export default function SetupPage() {
     if (!canSubmit || loading) return;
     setLoading(true);
     setError("");
+    setSetupTokenError(null);
+    const submittedTokenRevision = setupTokenRevision.current;
+    const active = document.activeElement;
+    const canRestoreFocus =
+      active === document.body ||
+      active === setupTokenRef.current ||
+      active === passwordRef.current ||
+      active === confirmRef.current ||
+      active === submitButtonRef.current;
+    const submittedFocusRevision = canRestoreFocus ? focusRevision.current : null;
     try {
       const { token } = await api.initPassword(password, trimmedSetupToken);
       auth.setToken(token);
       router.replace("/function/tasks");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Initialization failed");
+      if (err instanceof InvalidSetupTokenError) {
+        if (setupTokenRevision.current === submittedTokenRevision) {
+          setSetupTokenError({ message: err.message, focusRevision: submittedFocusRevision });
+        }
+      } else {
+        setError(err instanceof Error ? err.message : "Initialization failed");
+      }
     } finally {
       setLoading(false);
     }
@@ -139,23 +180,37 @@ export default function SetupPage() {
             <Label htmlFor="setup-token">Setup token</Label>
             <PasswordInput
               id="setup-token"
+              ref={setupTokenRef}
               passwordLabel="setup token"
               value={setupToken}
-              onChange={(e) => setSetupToken(e.target.value)}
+              onChange={(e) => {
+                setupTokenRevision.current++;
+                setSetupToken(e.target.value);
+                setSetupTokenError(null);
+              }}
               autoFocus
               autoComplete="off"
               required
+              aria-invalid={setupTokenError ? true : undefined}
+              aria-describedby={setupTokenError ? SETUP_TOKEN_ERROR_ID : undefined}
               className="h-11 bg-card"
             />
+            {setupTokenError && (
+              <p id={SETUP_TOKEN_ERROR_ID} role="alert" className="text-destructive text-sm">
+                {setupTokenError.message}
+              </p>
+            )}
           </div>
           <div className="space-y-2">
             <Label htmlFor="password">New password</Label>
             <PasswordInput
               key={generation}
               id="password"
+              ref={passwordRef}
               passwordLabel="new password"
               value={password}
               onChange={(e) => {
+                focusRevision.current++;
                 setPassword(e.target.value);
                 setGenerationMessage("");
               }}
@@ -197,9 +252,11 @@ export default function SetupPage() {
             <PasswordInput
               key={generation}
               id="confirm"
+              ref={confirmRef}
               passwordLabel="password confirmation"
               value={confirm}
               onChange={(e) => {
+                focusRevision.current++;
                 setConfirm(e.target.value);
                 setGenerationMessage("");
               }}
@@ -222,7 +279,12 @@ export default function SetupPage() {
               {error}
             </p>
           )}
-          <Button type="submit" className="h-11 w-full justify-between px-4" disabled={loading || !canSubmit}>
+          <Button
+            ref={submitButtonRef}
+            type="submit"
+            className="h-11 w-full justify-between px-4"
+            disabled={loading || !canSubmit}
+          >
             {loading ? "Saving..." : "Set password and sign in"}
             <ArrowRight aria-hidden="true" />
           </Button>
