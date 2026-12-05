@@ -37,6 +37,7 @@ type ReportFormat = "markdown" | "plain text";
 type ReportSection = { id: string; heading: HTMLHeadingElement; label: string; index: number; normalizedLabel: string };
 type ReportScrollPosition = { top: number; left: number };
 const HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY = "superartex_hide_report_previews_by_default";
+const HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY = "superartex_hide_report_previews_in_background";
 const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
 const REPORT_TEXT_SIZE_KEY = "superartex_report_text_size";
@@ -62,8 +63,11 @@ function TaskReport({ taskId }: { taskId: string }) {
   const [state, setState] = React.useState<ReportState>({ status: "loading" });
   const [copiedReport, setCopiedReport] = React.useState<string>();
   const [hidePreviewsByDefault, setHidePreviewsByDefault] = React.useState(false);
+  const [hidePreviewInBackground, setHidePreviewInBackground] = React.useState(false);
   const [previewHidden, setPreviewHidden] = React.useState<boolean | null>(null);
   const mounted = React.useRef(false);
+  const reportCard = React.useRef<HTMLDivElement>(null);
+  const previewDisclosure = React.useRef<HTMLButtonElement>(null);
   const preview = React.useRef<HTMLElement>(null);
   const hiddenScrollPosition = React.useRef<ReportScrollPosition | null>(null);
   const copyGeneration = React.useRef(0);
@@ -72,6 +76,7 @@ function TaskReport({ taskId }: { taskId: string }) {
   const previewId = React.useId();
   const previewDisclosureId = React.useId();
   const previewPrivacyId = React.useId();
+  const backgroundPrivacyId = React.useId();
   const { snapshot } = state;
   const loading = state.status === "loading";
   const hasLoaded = snapshot !== undefined;
@@ -103,8 +108,10 @@ function TaskReport({ taskId }: { taskId: string }) {
 
   React.useLayoutEffect(() => {
     const hideByDefault = getLocalStorageValue(HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY) === "true";
+    const hideInBackground = getLocalStorageValue(HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY) === "true";
     setHidePreviewsByDefault(hideByDefault);
-    setPreviewHidden(hideByDefault);
+    setHidePreviewInBackground(hideInBackground);
+    setPreviewHidden(hideByDefault || (hideInBackground && document.visibilityState === "hidden"));
     mounted.current = true;
     return () => {
       mounted.current = false;
@@ -212,7 +219,7 @@ function TaskReport({ taskId }: { taskId: string }) {
     setState((current) => (current.status === "loading" ? current : { status: "loading", snapshot: current.snapshot }));
   }
 
-  function hidePreview() {
+  const hidePreview = React.useCallback(() => {
     const container = preview.current;
     if (container && !hiddenScrollPosition.current) {
       hiddenScrollPosition.current = { top: container.scrollTop, left: container.scrollLeft };
@@ -221,11 +228,41 @@ function TaskReport({ taskId }: { taskId: string }) {
     clearTimeout(copyTimeout.current);
     setCopiedReport(undefined);
     setPreviewHidden(true);
-  }
+  }, []);
+
+  React.useLayoutEffect(() => {
+    if (!hidePreviewInBackground) return;
+    let restoreDisclosureFocus = false;
+
+    function onVisibilityChange() {
+      if (document.visibilityState === "hidden") {
+        const card = reportCard.current;
+        const active = card?.ownerDocument.activeElement;
+        const focusedInCard = active && card?.contains(active);
+        flushSync(hidePreview);
+        if (focusedInCard && !active.isConnected) restoreDisclosureFocus = true;
+        return;
+      }
+      if (document.visibilityState !== "visible" || !restoreDisclosureFocus) return;
+
+      restoreDisclosureFocus = false;
+      const button = previewDisclosure.current;
+      if (button?.getAttribute("aria-expanded") !== "false") return;
+      const ownerDocument = button.ownerDocument;
+      if (ownerDocument.activeElement === ownerDocument.body) button.focus({ preventScroll: true });
+    }
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    if (document.visibilityState === "hidden") hidePreview();
+    return () => {
+      restoreDisclosureFocus = false;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [hidePreviewInBackground, hidePreview]);
 
   function togglePreview() {
     if (reportVisible) hidePreview();
-    else setPreviewHidden(false);
+    else if (!hidePreviewInBackground || document.visibilityState !== "hidden") setPreviewHidden(false);
   }
 
   function skipToReportText() {
@@ -241,8 +278,13 @@ function TaskReport({ taskId }: { taskId: string }) {
     if (next) hidePreview();
   }
 
+  function changeHidePreviewInBackground(next: boolean) {
+    setHidePreviewInBackground(next);
+    setLocalStorageValue(HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY, String(next));
+  }
+
   return (
-    <Card>
+    <Card ref={reportCard}>
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
         <CardTitle className="text-sm">
           <h2 id={titleId} className="flex items-center gap-2">
@@ -297,6 +339,7 @@ function TaskReport({ taskId }: { taskId: string }) {
               type="button"
               size="sm"
               variant="outline"
+              ref={previewDisclosure}
               aria-controls={previewDisclosureId}
               aria-expanded={reportVisible}
               onClick={togglePreview}
@@ -322,11 +365,27 @@ function TaskReport({ taskId }: { taskId: string }) {
         </div>
       </CardHeader>
       <CardContent>
-        <div className="mb-3 flex items-center gap-2">
-          <Switch id={previewPrivacyId} checked={hidePreviewsByDefault} onCheckedChange={changeHidePreviewsByDefault} />
-          <label htmlFor={previewPrivacyId} className="font-medium text-sm">
-            Hide report previews by default
-          </label>
+        <div className="mb-3 flex flex-wrap gap-x-5 gap-y-2">
+          <div className="flex items-center gap-2">
+            <Switch
+              id={previewPrivacyId}
+              checked={hidePreviewsByDefault}
+              onCheckedChange={changeHidePreviewsByDefault}
+            />
+            <label htmlFor={previewPrivacyId} className="font-medium text-sm">
+              Hide report previews by default
+            </label>
+          </div>
+          <div className="flex items-center gap-2">
+            <Switch
+              id={backgroundPrivacyId}
+              checked={hidePreviewInBackground}
+              onCheckedChange={changeHidePreviewInBackground}
+            />
+            <label htmlFor={backgroundPrivacyId} className="font-medium text-sm">
+              Hide report preview when this tab is hidden
+            </label>
+          </div>
         </div>
         {snapshot && (
           <p className="mb-2 text-muted-foreground text-xs">
