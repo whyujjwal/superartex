@@ -647,7 +647,10 @@ function ReportPreview({
         tabIndex={0}
         className={cn(
           expanded ? "max-h-[85dvh]" : "max-h-[60vh]",
-          "overflow-auto rounded-md border bg-muted/20 p-4 focus-visible:outline-2 focus-visible:outline-ring [&::highlight(superartex-report-match)]:bg-amber-200 [&::highlight(superartex-report-match)]:text-black [&_[data-report-match]]:outline-2 [&_[data-report-match]]:outline-ring",
+          "overflow-auto rounded-md border bg-muted/20 p-4 focus-visible:outline-2 focus-visible:outline-ring",
+          "[&::highlight(superartex-report-match)]:bg-amber-200 [&::highlight(superartex-report-match)]:text-black [&::highlight(superartex-report-match)]:underline",
+          "[&::highlight(superartex-report-matches)]:bg-sky-200 [&::highlight(superartex-report-matches)]:text-slate-950",
+          "[&_[data-report-match]]:outline-2 [&_[data-report-match]]:outline-ring [&_[data-report-matches]:not([data-report-match])]:bg-sky-500/20",
           limitLineWidth && "[&>div]:wrap-break-word [&>div]:mx-auto [&>div]:max-w-[74ch]",
           wrapCode && "[&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere",
           reportTextSizes.find(({ value }) => value === textSize)?.className,

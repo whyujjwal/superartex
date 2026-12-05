@@ -5,6 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Toggle } from "@/components/ui/toggle";
 
 const highlightName = "superartex-report-match";
+const allMatchesHighlightName = "superartex-report-matches";
+const allMatchesLimit = 2000;
 const headingSelector = "h1, h2, h3, h4, h5, h6";
 const blockSelector = `p, li, pre, blockquote, th, td, ${headingSelector}`;
 const hiddenSelector = '[hidden], [aria-hidden="true"], .sr-only';
@@ -50,27 +52,79 @@ function findMatches(
   return matches;
 }
 
-function revealMatch(preview: HTMLElement, { block, start, end }: Match) {
-  const first = block.segments.findLast((segment) => segment.start <= start);
-  const last = block.segments.findLast((segment) => segment.start < end);
+function findSegment(segments: TextBlock["segments"], offset: number) {
+  let low = 0;
+  let high = segments.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (segments[middle].start <= offset) low = middle + 1;
+    else high = middle;
+  }
+  return segments[low - 1];
+}
+
+function createMatchRange(preview: HTMLElement, { block, start, end }: Match) {
+  const first = findSegment(block.segments, start);
+  const last = findSegment(block.segments, end - 1);
   if (!first || !last || !preview.contains(block.element)) return;
+  if (!block.element.contains(first.node) || !block.element.contains(last.node)) return;
+
+  const startOffset = start - first.start;
+  const endOffset = end - last.start;
+  if (startOffset >= first.node.length || endOffset > last.node.length) return;
 
   const range = preview.ownerDocument.createRange();
-  range.setStart(first.node, start - first.start);
-  range.setEnd(last.node, end - last.start);
+  range.setStart(first.node, startOffset);
+  range.setEnd(last.node, endOffset);
+  return range;
+}
 
-  const innerScroll = first.node.parentElement?.closest<HTMLElement>("pre, [data-report-table-scroll]");
+function getHighlightRegistry() {
+  return typeof CSS !== "undefined" && typeof Highlight !== "undefined" ? CSS.highlights : undefined;
+}
+
+function revealMatch(preview: HTMLElement, match: Match) {
+  const range = createMatchRange(preview, match);
+  if (!range) return;
+
+  const innerScroll = range.startContainer.parentElement?.closest<HTMLElement>("pre, [data-report-table-scroll]");
   if (innerScroll) scrollToMatch(innerScroll, range);
   scrollToMatch(preview, range);
 
-  const registry = typeof CSS === "undefined" ? undefined : CSS.highlights;
-  if (registry && typeof Highlight !== "undefined") {
+  const registry = getHighlightRegistry();
+  if (registry) {
     registry.set(highlightName, new Highlight(range));
     return () => registry.delete(highlightName);
   }
 
-  block.element.setAttribute("data-report-match", "");
-  return () => block.element.removeAttribute("data-report-match");
+  match.block.element.setAttribute("data-report-match", "");
+  return () => match.block.element.removeAttribute("data-report-match");
+}
+
+function highlightMatches(preview: HTMLElement, matches: Match[]) {
+  const markedMatches = matches.slice(0, allMatchesLimit);
+  const registry = getHighlightRegistry();
+  if (registry) {
+    const highlight = new Highlight();
+    highlight.priority = -1;
+    for (const match of markedMatches) {
+      const range = createMatchRange(preview, match);
+      if (range) highlight.add(range);
+    }
+    registry.set(allMatchesHighlightName, highlight);
+    return () => registry.delete(allMatchesHighlightName);
+  }
+
+  const elements = new Set<Element>();
+  for (const { block } of markedMatches) {
+    const { element } = block;
+    if (elements.has(element) || !preview.contains(element)) continue;
+    elements.add(element);
+    element.setAttribute("data-report-matches", "");
+  }
+  return () => {
+    for (const element of elements) element.removeAttribute("data-report-matches");
+  };
 }
 
 function scrollToMatch(container: HTMLElement, range: Range) {
@@ -103,6 +157,7 @@ export function ReportFind({
   const [matchCase, setMatchCase] = React.useState(false);
   const [wholeWords, setWholeWords] = React.useState(false);
   const [headingsOnly, setHeadingsOnly] = React.useState(false);
+  const [highlightAll, setHighlightAll] = React.useState(false);
   const [matches, setMatches] = React.useState<Match[]>([]);
   const [index, setIndex] = React.useState(0);
   const indexed = React.useRef<{ report: string; blocks: TextBlock[] } | null>(null);
@@ -125,6 +180,11 @@ export function ReportFind({
     const container = preview.current;
     if (container && match) return revealMatch(container, match);
   }, [match, preview]);
+
+  React.useLayoutEffect(() => {
+    const container = preview.current;
+    if (container && highlightAll && matches.length) return highlightMatches(container, matches);
+  }, [highlightAll, matches, preview]);
 
   function moveMatch(step: number) {
     if (matches.length < 2) return;
@@ -196,6 +256,15 @@ export function ReportFind({
       >
         Headings only
       </Toggle>
+      <Toggle
+        size="sm"
+        variant="outline"
+        aria-controls={previewId}
+        pressed={highlightAll}
+        onPressedChange={setHighlightAll}
+      >
+        Highlight all matches
+      </Toggle>
       <Button type="button" size="sm" variant="outline" disabled={matches.length < 2} onClick={() => moveMatch(-1)}>
         Previous match
       </Button>
@@ -204,6 +273,9 @@ export function ReportFind({
       </Button>
       <output className="text-muted-foreground text-sm" aria-live="polite">
         {status}
+        {highlightAll &&
+          matches.length > allMatchesLimit &&
+          ` · First ${allMatchesLimit.toLocaleString("en-US")} highlighted`}
       </output>
     </search>
   );
