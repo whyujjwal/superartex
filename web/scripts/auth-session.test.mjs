@@ -1,3 +1,6 @@
+import { Children, isValidElement } from "react";
+import * as jsxRuntime from "react/jsx-runtime";
+
 import ts from "typescript";
 
 import assert from "node:assert/strict";
@@ -6,9 +9,14 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 
 const key = "superartex_token";
-const compiled = ts.transpileModule(readFileSync(new URL("../src/lib/auth.ts", import.meta.url), "utf8"), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText;
+function compile(path) {
+  return ts.transpileModule(readFileSync(new URL(path, import.meta.url), "utf8"), {
+    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+}
+const compiled = compile("../src/lib/auth.ts");
+const currentUserHook = compile("../src/hooks/use-current-user.ts");
+const accountSwitcher = compile("../src/app/(main)/_components/sidebar/account-switcher.tsx");
 
 function createSession(mock = false, protocol = "http:") {
   const exports = {};
@@ -16,8 +24,12 @@ function createSession(mock = false, protocol = "http:") {
   const listeners = new Set();
   const cookieWrites = [];
   let removals = 0;
+  let readsBlocked = false;
   const localStorage = {
-    getItem: (name) => values.get(name) ?? null,
+    getItem(name) {
+      if (readsBlocked) throw new Error("synthetic account storage unavailable");
+      return values.get(name) ?? null;
+    },
     setItem: (name, value) => values.set(name, value),
     removeItem(name) {
       removals++;
@@ -49,6 +61,9 @@ function createSession(mock = false, protocol = "http:") {
     auth: exports.auth,
     values,
     cookieWrites,
+    blockReads(blocked) {
+      readsBlocked = blocked;
+    },
     emit(event) {
       for (const listener of listeners) listener({ storageArea: localStorage, ...event });
     },
@@ -138,6 +153,130 @@ function tokenWithClaims(claims) {
   const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
   return `eyJhbGciOiJIUzI1NiJ9.${payload}.fixture`;
 }
+
+test("the displayed account reads the latest cross-tab session and releases its listener", () => {
+  const session = createSession();
+  const exports = {};
+  let state;
+  let started = false;
+  let cleanup;
+  const imports = {
+    react: {
+      useState(initial) {
+        state ??= initial;
+        return [state, (value) => (state = value)];
+      },
+      useEffect(effect) {
+        if (started) return;
+        started = true;
+        cleanup = effect();
+      },
+    },
+    "@/lib/auth": { auth: session.auth },
+  };
+  runInNewContext(currentUserHook, { exports, require: (name) => imports[name] });
+  session.values.set(key, tokenWithClaims({ sub: "First Account" }));
+  session.blockReads(true);
+  assert.equal(exports.useCurrentUser().name, "SUPERARTEX");
+  session.blockReads(false);
+  session.emit({ key });
+  assert.equal(exports.useCurrentUser().name, "First Account");
+
+  const replacement = tokenWithClaims({ sub: "Replacement Account" });
+  session.values.set(key, replacement);
+  session.emit({ key: "appearance" });
+  assert.equal(exports.useCurrentUser().name, "First Account");
+  session.emit({ key, newValue: "stale-event-payload" });
+  assert.equal(exports.useCurrentUser().name, "Replacement Account");
+
+  session.blockReads(true);
+  session.emit({ key });
+  assert.equal(exports.useCurrentUser().name, "SUPERARTEX");
+  session.blockReads(false);
+  session.values.set(key, tokenWithClaims({ sub: " \t " }));
+  session.emit({ key });
+  assert.equal(exports.useCurrentUser().name, "SUPERARTEX");
+  assert.equal(session.auth.getCurrentUser().name, " \t ");
+
+  session.values.set(key, "invalid-fixture-session");
+  session.emit({ key });
+  assert.equal(exports.useCurrentUser().name, "SUPERARTEX");
+  cleanup();
+  session.values.set(key, replacement);
+  session.emit({ key });
+  assert.equal(exports.useCurrentUser().name, "SUPERARTEX");
+  assert.equal(session.removals, 0);
+  assert.deepEqual(session.cookieWrites, []);
+});
+
+function findElement(element, matches) {
+  if (!isValidElement(element)) return undefined;
+  if (matches(element)) return element;
+  for (const child of Children.toArray(element.props.children)) {
+    const found = findElement(child, matches);
+    if (found) return found;
+  }
+}
+
+test("the account menu keeps its selection by ID and displays the latest details for that ID", () => {
+  const exports = {};
+  let selection;
+  const imports = {
+    react: {
+      useState(initial) {
+        selection ??= initial;
+        return [selection, (next) => (selection = next)];
+      },
+    },
+    "react/jsx-runtime": jsxRuntime,
+    "lucide-react": { Check: "svg", KeyRound: "svg", LogOut: "svg" },
+    "@/components/ui/avatar": { Avatar: "span", AvatarFallback: "strong", AvatarImage: "img" },
+    "@/components/ui/button": { Button: "button" },
+    "@/components/ui/dropdown-menu": {
+      DropdownMenu: "div",
+      DropdownMenuContent: "div",
+      DropdownMenuItem: "menuitem",
+      DropdownMenuSeparator: "hr",
+      DropdownMenuTrigger: "div",
+    },
+    "@/lib/auth": { auth: { clearToken: () => assert.fail("selecting a display account must not clear the session") } },
+    "@/lib/utils": {
+      cn: (...classes) => classes.filter(Boolean).join(" "),
+      getInitials: (name) =>
+        name
+          .split(" ")
+          .map((word) => word[0])
+          .join(""),
+    },
+    "./change-password-dialog": { ChangePasswordDialog: "dialog", useChangePasswordDialog: () => ({}) },
+    "./session-expiry-label": { SessionExpiryLabel: "span" },
+  };
+  runInNewContext(accountSwitcher, { exports, require: (name) => imports[name] });
+  const render = (users) => exports.AccountSwitcher({ users });
+  const trigger = (view) => findElement(view, (element) => element.props["aria-label"] === "Account menu");
+  const row = (view, name) =>
+    findElement(
+      view,
+      (element) => element.type === "menuitem" && findElement(element, (child) => child.props.children === name),
+    );
+  const account = (id, name) => ({ id, name, email: "", avatar: "", role: "operator" });
+  const first = account("1", "First Account");
+  const second = account("2", "Second Account");
+  const initial = render([first, second]);
+  const updatedFirst = account("1", "Updated First");
+  const updatedTrigger = trigger(render([updatedFirst, second]));
+  assert.equal(updatedTrigger.props.title, updatedFirst.name);
+  assert.equal(findElement(updatedTrigger, (element) => element.type === "strong").props.children, "UF");
+
+  row(initial, second.name).props.onClick();
+  const updatedSecond = account("2", "Updated Second");
+  const next = render([updatedFirst, updatedSecond]);
+  assert.equal(trigger(next).props.title, updatedSecond.name);
+  assert.equal(row(next, updatedSecond.name).props["aria-current"], "true");
+  assert.equal(row(next, updatedFirst.name).props["aria-current"], undefined);
+  assert.equal(trigger(render([updatedFirst])).props.title, updatedFirst.name);
+  assert.equal(render([]), null);
+});
 
 test("session expiry reads the current token's numeric timestamp without changing session state", () => {
   const session = createSession();

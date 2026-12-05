@@ -30,7 +30,8 @@ export function AccountSwitcher({
     readonly role: string;
   }>;
 }) {
-  const [activeUser, setActiveUser] = useState(users[0]);
+  const [activeUserId, setActiveUserId] = useState(users[0]?.id);
+  const activeUser = users.find((user) => user.id === activeUserId) ?? users[0];
   const passwordDialog = useChangePasswordDialog();
 
   function handleLogout() {
@@ -46,7 +47,14 @@ export function AccountSwitcher({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button ref={passwordDialog.triggerRef} type="button" variant="ghost" size="icon" aria-label="Account menu">
+          <Button
+            ref={passwordDialog.triggerRef}
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Account menu"
+            title={activeUser.name}
+          >
             <Avatar className="size-8 rounded-lg" aria-hidden="true">
               <AvatarImage src={activeUser.avatar || undefined} alt="" />
               <AvatarFallback>{getInitials(activeUser.name)}</AvatarFallback>
@@ -62,10 +70,10 @@ export function AccountSwitcher({
         >
           {users.map((user) => (
             <DropdownMenuItem
-              key={user.email}
+              key={user.id}
               className={cn("p-0", user.id === activeUser.id && "bg-accent/50")}
               aria-current={user.id === activeUser.id ? "true" : undefined}
-              onClick={() => setActiveUser(user)}
+              onClick={() => setActiveUserId(user.id)}
             >
               <div className="flex w-full items-center gap-2 px-1 py-1.5">
                 <Avatar className="size-9 rounded-lg">
