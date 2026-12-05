@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type DragEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { Settings, X } from "lucide-react";
 import { toast } from "sonner";
@@ -106,6 +106,7 @@ export function LayoutControls() {
   const appearanceOpen = useRef(false);
   const importInput = useRef<HTMLInputElement>(null);
   const importButton = useRef<HTMLButtonElement>(null);
+  const importReviewSection = useRef<HTMLElement>(null);
   const importReviewHeading = useRef<HTMLHeadingElement>(null);
   const fileReadSequence = useRef(0);
   const undoSequence = useRef(0);
@@ -116,6 +117,7 @@ export function LayoutControls() {
   const focusAfterSettingReset = useRef<{ key: PreferenceKey; row: Element }>(null);
   const [settingsFilter, setSettingsFilter] = useState("");
   const [showChangedOnly, setShowChangedOnly] = useState(false);
+  const [isImportDragOver, setIsImportDragOver] = useState(false);
   const [importReview, setImportReview] = useState<{ name: string; settings: ImportedAppearanceSettings } | null>(null);
   const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
   const isChanged = (key: PreferenceKey) => appearance[key] !== PREFERENCE_DEFAULTS[key];
@@ -344,13 +346,17 @@ export function LayoutControls() {
     }
   };
 
-  const importSettings = async (input: HTMLInputElement) => {
-    const file = input.files?.[0];
-    input.value = "";
-    if (!file || !appearanceOpen.current) return;
+  const clearReplacedImportReview = () => {
+    if (importReviewSection.current?.contains(document.activeElement)) importButton.current?.focus();
+    setImportReview(null);
+  };
+
+  const importSettings = async (file: File) => {
+    const input = importInput.current;
+    if (!input || !appearanceOpen.current) return;
 
     const sequence = ++fileReadSequence.current;
-    setImportReview(null);
+    clearReplacedImportReview();
     const text = file.size <= MAX_APPEARANCE_FILE_BYTES ? await file.text().catch(() => null) : null;
     if (sequence !== fileReadSequence.current || importInput.current !== input) return;
 
@@ -360,6 +366,37 @@ export function LayoutControls() {
       return;
     }
     setImportReview({ name: file.name, settings });
+  };
+
+  const chooseImportFile = (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    input.value = "";
+    if (file) void importSettings(file);
+  };
+
+  const allowImportDrop = (event: DragEvent<HTMLButtonElement>) => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setIsImportDragOver(true);
+  };
+
+  const dropImportFile = (event: DragEvent<HTMLButtonElement>) => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    setIsImportDragOver(false);
+
+    const { files } = event.dataTransfer;
+    if (files.length === 1) {
+      void importSettings(files[0]);
+      return;
+    }
+
+    fileReadSequence.current++;
+    clearReplacedImportReview();
+    toast.error(
+      files.length > 1 ? "Drop one appearance JSON file at a time." : "Choose a valid SUPERARTEX appearance JSON file.",
+    );
   };
 
   const closeImportReview = () => {
@@ -402,6 +439,7 @@ export function LayoutControls() {
         if (!open) {
           fileReadSequence.current++;
           setImportReview(null);
+          setIsImportDragOver(false);
           setSettingsFilter("");
           setShowChangedOnly(false);
           focusAfterSelect.current = null;
@@ -413,7 +451,7 @@ export function LayoutControls() {
         ref={importInput}
         type="file"
         accept=".json,application/json"
-        onChange={(event) => void importSettings(event.currentTarget)}
+        onChange={(event) => chooseImportFile(event.currentTarget)}
         hidden
       />
       <PopoverTrigger asChild>
@@ -714,16 +752,6 @@ export function LayoutControls() {
                 Export JSON
               </Button>
               <Button
-                ref={importButton}
-                type="button"
-                size="sm"
-                variant="outline"
-                className="grow"
-                onClick={() => importInput.current?.click()}
-              >
-                Import JSON
-              </Button>
-              <Button
                 type="button"
                 size="sm"
                 variant="outline"
@@ -733,8 +761,32 @@ export function LayoutControls() {
                 Copy JSON
               </Button>
             </div>
+            <Button
+              ref={importButton}
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-auto min-h-9 w-full flex-wrap gap-x-1.5 gap-y-0 whitespace-normal border-dashed py-1.5 data-[drag-over]:border-primary data-[drag-over]:bg-muted"
+              aria-label="Import JSON"
+              aria-describedby={`${appearanceId}-drop-help`}
+              data-appearance-import-drop=""
+              data-drag-over={isImportDragOver || undefined}
+              onClick={() => importInput.current?.click()}
+              onDragOver={allowImportDrop}
+              onDragLeave={() => setIsImportDragOver(false)}
+              onDrop={dropImportFile}
+            >
+              <span className="pointer-events-none">Import JSON</span>
+              <span id={`${appearanceId}-drop-help`} className="pointer-events-none text-muted-foreground text-xs">
+                or drop one JSON file here
+              </span>
+            </Button>
             {importReview ? (
-              <section aria-labelledby={`${appearanceId}-import-review`} className="space-y-2">
+              <section
+                ref={importReviewSection}
+                aria-labelledby={`${appearanceId}-import-review`}
+                className="space-y-2"
+              >
                 <h5
                   ref={importReviewHeading}
                   id={`${appearanceId}-import-review`}
@@ -755,7 +807,13 @@ export function LayoutControls() {
                 </div>
               </section>
             ) : (
-              <PasteAppearanceJson appearance={appearance} onApply={applyImportedSettings} />
+              <PasteAppearanceJson
+                appearance={appearance}
+                onOpen={() => {
+                  fileReadSequence.current++;
+                }}
+                onApply={applyImportedSettings}
+              />
             )}
             {undoableImportKeys.length > 0 && (
               <Button type="button" size="sm" variant="outline" className="w-full" onClick={undoAppearance}>

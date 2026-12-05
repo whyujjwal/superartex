@@ -14,9 +14,11 @@ import { AppearanceChangesPreview } from "./appearance-changes-preview";
 
 export function PasteAppearanceJson({
   appearance,
+  onOpen,
   onApply,
 }: {
   appearance: PreferenceValueMap;
+  onOpen: () => void;
   onApply: (settings: ImportedAppearanceSettings) => void;
 }) {
   const id = useId();
@@ -38,6 +40,15 @@ export function PasteAppearanceJson({
     setError(null);
     setOpen(false);
     trigger.current?.focus();
+  }
+
+  function toggle() {
+    if (open) {
+      close();
+      return;
+    }
+    onOpen();
+    setOpen(true);
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -63,7 +74,7 @@ export function PasteAppearanceJson({
         variant="outline"
         aria-expanded={open}
         aria-controls={`${id}-paste`}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={toggle}
       >
         Paste JSON
       </Button>
