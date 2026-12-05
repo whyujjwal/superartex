@@ -55,6 +55,7 @@ function TaskReport({ taskId }: { taskId: string }) {
   const copyGeneration = React.useRef(0);
   const copyTimeout = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const titleId = React.useId();
+  const previewId = React.useId();
   const previewDisclosureId = React.useId();
   const previewPrivacyId = React.useId();
   const { snapshot } = state;
@@ -179,6 +180,13 @@ function TaskReport({ taskId }: { taskId: string }) {
     else setPreviewHidden(false);
   }
 
+  function skipToReportText() {
+    const container = preview.current;
+    if (!container) return;
+    container.focus({ preventScroll: true });
+    container.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
   function changeHidePreviewsByDefault(next: boolean) {
     setHidePreviewsByDefault(next);
     setLocalStorageValue(HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY, String(next));
@@ -196,6 +204,14 @@ function TaskReport({ taskId }: { taskId: string }) {
         <div className="flex flex-wrap gap-2">
           {reportVisible && (
             <>
+              <button
+                type="button"
+                className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:font-medium focus:text-primary-foreground focus:text-sm focus:outline-2 focus:outline-ring focus:outline-offset-2"
+                aria-controls={previewId}
+                onClick={skipToReportText}
+              >
+                Skip to report text
+              </button>
               <Button
                 type="button"
                 size="sm"
@@ -289,6 +305,7 @@ function TaskReport({ taskId }: { taskId: string }) {
                 report={report}
                 titleId={titleId}
                 preview={preview}
+                previewId={previewId}
                 onCopySection={(text, trigger) => void copyReportText(text, "section text", trigger)}
                 onDownloadSection={(text, sectionNumber) =>
                   downloadReportText(text, "plain text", `${reportFileStem}-section-${sectionNumber}`)
@@ -407,17 +424,18 @@ function ReportPreview({
   report,
   titleId,
   preview,
+  previewId,
   onCopySection,
   onDownloadSection,
 }: {
   report: string;
   titleId: string;
   preview: React.RefObject<HTMLElement | null>;
+  previewId: string;
   onCopySection: (text: string, trigger: HTMLButtonElement) => void;
   onDownloadSection: (text: string, sectionNumber: number) => void;
 }) {
   const selectId = React.useId();
-  const previewId = React.useId();
   const textSizeId = React.useId();
   const [expanded, setExpanded] = useReportReaderChoice(REPORT_PREVIEW_EXPANDED_KEY, false, reportToggleChoices);
   const [wrapCode, setWrapCode] = useReportReaderChoice(REPORT_WRAP_CODE_LINES_KEY, false, reportToggleChoices);
