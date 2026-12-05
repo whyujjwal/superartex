@@ -25,9 +25,10 @@ import { Toggle } from "@/components/ui/toggle";
 import { api } from "@/lib/api";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { cn, copyText } from "@/lib/utils";
+import { REPORT_FIND_SHORTCUT_KEY } from "@/lib/workspace-shortcuts";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
-import { REPORT_FIND_SHORTCUT_KEY, ReportFind } from "./report-find";
+import { ReportFind } from "./report-find";
 
 type ReportSnapshot = { text: string; loadedAt: Date };
 type ReportState =
@@ -658,6 +659,7 @@ function ReportPreview({
   const noSectionsMatch = filteredSections.length === 0;
   const selected = sections[selectedIndex];
   const selectedHeading = selected?.normalizedLabel.includes(filterTerm) ? selected.heading : undefined;
+  const nextHeading = selectedHeading ? sections[selectedIndex + 1]?.heading : undefined;
   const hasCustomReadingSettings =
     expanded || wrapCode || textSize !== "standard" || limitLineWidth || extraLineSpacing;
 
@@ -717,7 +719,6 @@ function ReportPreview({
   function getSelectedSectionText() {
     const container = preview.current;
     const heading = selectedHeading;
-    const nextHeading = sections[selectedIndex + 1]?.heading;
     if (!container || !heading || !container.contains(heading)) return;
     if (nextHeading && !container.contains(nextHeading)) return;
 
@@ -990,6 +991,8 @@ function ReportPreview({
         report={report}
         queryInput={queryInput}
         shortcutHintId={shortcutHintId}
+        selectedHeading={selectedHeading}
+        nextHeading={nextHeading}
       />
       <ReportReadingProgress preview={preview} />
       <section

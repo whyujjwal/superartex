@@ -4,8 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { Toggle } from "@/components/ui/toggle";
-
-export const REPORT_FIND_SHORTCUT_KEY = "/";
+import { REPORT_FIND_SHORTCUT_KEY } from "@/lib/workspace-shortcuts";
 
 const highlightName = "superartex-report-match";
 const allMatchesHighlightName = "superartex-report-matches";
@@ -34,6 +33,12 @@ function indexPreview(preview: HTMLElement) {
     block.text += node.data;
   }
   return blocks;
+}
+
+function getSectionBlocks(blocks: TextBlock[], heading: HTMLHeadingElement, nextHeading?: HTMLHeadingElement) {
+  const start = blocks.findIndex((block) => block.element === heading);
+  const end = nextHeading ? blocks.findIndex((block) => block.element === nextHeading) : blocks.length;
+  return start >= 0 && end > start ? blocks.slice(start, end) : [];
 }
 
 function findMatches(
@@ -151,23 +156,34 @@ export function ReportFind({
   report,
   queryInput,
   shortcutHintId,
+  selectedHeading,
+  nextHeading,
 }: {
   preview: React.RefObject<HTMLElement | null>;
   previewId: string;
   report: string;
   queryInput: React.RefObject<HTMLInputElement | null>;
   shortcutHintId?: string;
+  selectedHeading?: HTMLHeadingElement;
+  nextHeading?: HTMLHeadingElement;
 }) {
   const queryId = React.useId();
   const [query, setQuery] = React.useState("");
   const [matchCase, setMatchCase] = React.useState(false);
   const [wholeWords, setWholeWords] = React.useState(false);
   const [headingsOnly, setHeadingsOnly] = React.useState(false);
+  const [selectedSectionOnly, setSelectedSectionOnly] = React.useState(false);
   const [highlightAll, setHighlightAll] = React.useState(false);
   const [matches, setMatches] = React.useState<Match[]>([]);
   const [index, setIndex] = React.useState(0);
   const indexed = React.useRef<{ report: string; blocks: TextBlock[] } | null>(null);
   const term = query.trim();
+  const sectionStart = selectedSectionOnly ? selectedHeading : undefined;
+  const sectionEnd = sectionStart ? nextHeading : undefined;
+
+  React.useLayoutEffect(() => {
+    if (!selectedHeading) setSelectedSectionOnly(false);
+  }, [selectedHeading]);
 
   React.useLayoutEffect(() => {
     if (indexed.current?.report !== report) indexed.current = null;
@@ -176,10 +192,13 @@ export function ReportFind({
       setMatches((current) => (current.length ? [] : current));
     } else {
       indexed.current ??= { report, blocks: indexPreview(container) };
-      setMatches(findMatches(indexed.current.blocks, term, { matchCase, wholeWords, headingsOnly }));
+      const blocks = sectionStart
+        ? getSectionBlocks(indexed.current.blocks, sectionStart, sectionEnd)
+        : indexed.current.blocks;
+      setMatches(findMatches(blocks, term, { matchCase, wholeWords, headingsOnly }));
     }
     setIndex(0);
-  }, [preview, report, term, matchCase, wholeWords, headingsOnly]);
+  }, [preview, report, term, matchCase, wholeWords, headingsOnly, sectionStart, sectionEnd]);
 
   const match = matches[index];
   React.useLayoutEffect(() => {
@@ -268,6 +287,16 @@ export function ReportFind({
         onPressedChange={setHeadingsOnly}
       >
         Headings only
+      </Toggle>
+      <Toggle
+        size="sm"
+        variant="outline"
+        aria-controls={previewId}
+        pressed={sectionStart !== undefined}
+        disabled={!selectedHeading}
+        onPressedChange={(next) => setSelectedSectionOnly(next && Boolean(selectedHeading))}
+      >
+        Selected section only
       </Toggle>
       <Toggle
         size="sm"
