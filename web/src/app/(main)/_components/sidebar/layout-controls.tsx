@@ -106,6 +106,7 @@ export function LayoutControls() {
   const appearanceOpen = useRef(false);
   const importInput = useRef<HTMLInputElement>(null);
   const importButton = useRef<HTMLButtonElement>(null);
+  const cancelFileImportButton = useRef<HTMLButtonElement>(null);
   const importReviewSection = useRef<HTMLElement>(null);
   const importReviewHeading = useRef<HTMLHeadingElement>(null);
   const fileReadSequence = useRef(0);
@@ -358,6 +359,11 @@ export function LayoutControls() {
     setImportReview(null);
   };
 
+  const returnFocusFromReadCancel = () => {
+    const cancelButton = cancelFileImportButton.current;
+    if (cancelButton && document.activeElement === cancelButton) importButton.current?.focus();
+  };
+
   const importSettings = async (file: File) => {
     const input = importInput.current;
     if (!input || !appearanceOpen.current) return;
@@ -379,6 +385,7 @@ export function LayoutControls() {
 
     const settings = text === null ? null : parseAppearanceFile(text);
     if (!settings) {
+      returnFocusFromReadCancel();
       toast.error("Choose a valid SUPERARTEX appearance JSON file.");
       return;
     }
@@ -410,6 +417,7 @@ export function LayoutControls() {
       return;
     }
 
+    returnFocusFromReadCancel();
     invalidateFileRead();
     clearReplacedImportReview();
     toast.error(
@@ -420,6 +428,11 @@ export function LayoutControls() {
   const closeImportReview = () => {
     setImportReview(null);
     importButton.current?.focus();
+  };
+
+  const cancelFileImport = () => {
+    invalidateFileRead();
+    closeImportReview();
   };
 
   const applyFileImport = () => {
@@ -799,9 +812,23 @@ export function LayoutControls() {
                 or drop one JSON file here
               </span>
             </Button>
-            <p role="status" className={isReadingImport ? "text-muted-foreground text-xs" : "sr-only"}>
-              {isReadingImport ? "Reading Appearance JSON…" : ""}
-            </p>
+            <div className={isReadingImport ? "flex flex-wrap items-center justify-between gap-2" : "sr-only"}>
+              <p role="status" className="text-muted-foreground text-xs">
+                {isReadingImport ? "Reading Appearance JSON…" : ""}
+              </p>
+              {isReadingImport && (
+                <Button
+                  ref={cancelFileImportButton}
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  className="text-muted-foreground"
+                  onClick={cancelFileImport}
+                >
+                  Cancel file import
+                </Button>
+              )}
+            </div>
             {importReview ? (
               <section
                 ref={importReviewSection}
