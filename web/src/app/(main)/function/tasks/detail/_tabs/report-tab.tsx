@@ -91,8 +91,7 @@ function TaskReport({ taskId }: { taskId: string }) {
     };
   }, []);
 
-  function getReportText(format: ReportFormat) {
-    if (format === "markdown") return report;
+  function getPreviewText() {
     const text = preview.current?.innerText;
     return text?.trim() ? text : undefined;
   }
@@ -141,10 +140,9 @@ function TaskReport({ taskId }: { taskId: string }) {
     }
   }
 
-  function downloadReport(format: ReportFormat) {
+  function downloadReportText(text: string | undefined, format: ReportFormat, fileStem = reportFileStem) {
     if (!reportVisible || !mounted.current) return;
 
-    const text = getReportText(format);
     if (!text) {
       toast.error("No report text to download");
       return;
@@ -155,7 +153,7 @@ function TaskReport({ taskId }: { taskId: string }) {
     const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${reportFileStem}.${extension}`;
+    link.download = `${fileStem}.${extension}`;
     try {
       document.body.appendChild(link);
       link.click();
@@ -210,14 +208,19 @@ function TaskReport({ taskId }: { taskId: string }) {
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={(event) => void copyReportText(getReportText("plain text"), "plain text", event.currentTarget)}
+                onClick={(event) => void copyReportText(getPreviewText(), "plain text", event.currentTarget)}
               >
                 Copy plain text
               </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => downloadReport("markdown")}>
+              <Button type="button" size="sm" variant="outline" onClick={() => downloadReportText(report, "markdown")}>
                 <DownloadIcon aria-hidden="true" /> Download
               </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => downloadReport("plain text")}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => downloadReportText(getPreviewText(), "plain text")}
+              >
                 Download plain text
               </Button>
               <Button type="button" size="sm" variant="outline" onClick={print}>
@@ -287,6 +290,9 @@ function TaskReport({ taskId }: { taskId: string }) {
                 titleId={titleId}
                 preview={preview}
                 onCopySection={(text, trigger) => void copyReportText(text, "section text", trigger)}
+                onDownloadSection={(text, sectionNumber) =>
+                  downloadReportText(text, "plain text", `${reportFileStem}-section-${sectionNumber}`)
+                }
               />
             ) : (
               <p role="status" className="rounded-md border border-dashed p-4 text-muted-foreground text-sm">
@@ -402,11 +408,13 @@ function ReportPreview({
   titleId,
   preview,
   onCopySection,
+  onDownloadSection,
 }: {
   report: string;
   titleId: string;
   preview: React.RefObject<HTMLElement | null>;
   onCopySection: (text: string, trigger: HTMLButtonElement) => void;
+  onDownloadSection: (text: string, sectionNumber: number) => void;
 }) {
   const selectId = React.useId();
   const previewId = React.useId();
@@ -467,14 +475,24 @@ function ReportPreview({
     heading.focus({ preventScroll: true });
   }
 
-  function copySection(trigger: HTMLButtonElement) {
+  function getSelectedSectionText() {
     const container = preview.current;
     const heading = selectedHeading;
     const nextHeading = sections[selectedIndex + 1]?.heading;
     if (!container || !heading || !container.contains(heading)) return;
     if (nextHeading && !container.contains(nextHeading)) return;
 
-    onCopySection(readSectionText(container, heading, nextHeading), trigger);
+    return readSectionText(container, heading, nextHeading);
+  }
+
+  function copySection(trigger: HTMLButtonElement) {
+    const text = getSelectedSectionText();
+    if (text !== undefined) onCopySection(text, trigger);
+  }
+
+  function downloadSection() {
+    const text = getSelectedSectionText();
+    if (text !== undefined) onDownloadSection(text, selectedIndex + 1);
   }
 
   function jumpToTop() {
@@ -519,6 +537,9 @@ function ReportPreview({
               onClick={(event) => copySection(event.currentTarget)}
             >
               Copy section text
+            </Button>
+            <Button type="button" size="sm" variant="outline" disabled={!selectedHeading} onClick={downloadSection}>
+              Download section text
             </Button>
           </div>
         )}
