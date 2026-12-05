@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { Toggle } from "@/components/ui/toggle";
@@ -33,7 +34,7 @@ type ReportState =
   | { status: "loading" | "error"; snapshot?: ReportSnapshot }
   | { status: "ready"; snapshot: ReportSnapshot };
 type ReportFormat = "markdown" | "plain text";
-type ReportSection = { id: string; heading: HTMLHeadingElement; label: string };
+type ReportSection = { id: string; heading: HTMLHeadingElement; label: string; index: number; normalizedLabel: string };
 const HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY = "superartex_hide_report_previews_by_default";
 const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
@@ -541,6 +542,7 @@ function ReportPreview({
   onPrintSection: (text: string, sectionNumber: number) => void;
 }) {
   const selectId = React.useId();
+  const sectionFilterId = React.useId();
   const textSizeId = React.useId();
   const readingControlsId = React.useId();
   const findShortcutDescriptionId = React.useId();
@@ -564,9 +566,16 @@ function ReportPreview({
   const [hasCodeBlocks, setHasCodeBlocks] = React.useState(false);
   const [readingControlsExpanded, setReadingControlsExpanded] = React.useState(true);
   const [sections, setSections] = React.useState<ReportSection[]>([]);
+  const [sectionFilter, setSectionFilter] = React.useState("");
   const [selectedSection, setSelectedSection] = React.useState("");
   const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
-  const selectedHeading = sections[selectedIndex]?.heading;
+  const filterTerm = normalizeSectionFilter(sectionFilter);
+  const filteredSections = filterTerm
+    ? sections.filter((section) => section.normalizedLabel.includes(filterTerm))
+    : sections;
+  const noSectionsMatch = filteredSections.length === 0;
+  const selected = sections[selectedIndex];
+  const selectedHeading = selected?.normalizedLabel.includes(filterTerm) ? selected.heading : undefined;
   const hasCustomReadingSettings =
     expanded || wrapCode || textSize !== "standard" || limitLineWidth || extraLineSpacing;
 
@@ -576,7 +585,7 @@ function ReportPreview({
     if (!container) return;
     setHasCodeBlocks(container.querySelectorAll("pre").length > 0);
     const headings = container.querySelectorAll<HTMLHeadingElement>("h1, h2, h3, h4, h5, h6");
-    const visibleHeadings: Omit<ReportSection, "id">[] = [];
+    const visibleHeadings: Pick<ReportSection, "heading" | "label">[] = [];
     const counts = new Map<string, number>();
     for (const heading of headings) {
       const label = heading.textContent.trim().replace(/\s+/g, " ");
@@ -586,20 +595,29 @@ function ReportPreview({
     }
 
     const occurrences = new Map<string, number>();
-    const nextSections = visibleHeadings.map(({ heading, label }) => {
+    const nextSections = visibleHeadings.map(({ heading, label }, index) => {
       const count = counts.get(label) ?? 0;
       const occurrence = (occurrences.get(label) ?? 0) + 1;
       occurrences.set(label, occurrence);
+      const optionLabel = count > 1 ? `${label} (${occurrence} of ${count})` : label;
       return {
         id: `${occurrence}:${label}`,
         heading,
-        label: count > 1 ? `${label} (${occurrence} of ${count})` : label,
+        label: optionLabel,
+        index,
+        normalizedLabel: normalizeSectionFilter(optionLabel),
       };
     });
     setSections(nextSections);
+    setSectionFilter("");
     setSelectedSection("");
     return observeReportTables(container);
   }, [preview, report]);
+
+  function changeSectionFilter(next: string) {
+    setSectionFilter(next);
+    if (selected && !selected.normalizedLabel.includes(normalizeSectionFilter(next))) setSelectedSection("");
+  }
 
   function jumpToSection() {
     const container = preview.current;
@@ -690,6 +708,26 @@ function ReportPreview({
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {sections.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
+            {sections.length > 1 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor={sectionFilterId} className="font-medium text-sm">
+                  Filter sections
+                </label>
+                <Input
+                  id={sectionFilterId}
+                  type="search"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="w-36 min-w-0 max-w-full"
+                  value={sectionFilter}
+                  aria-controls={selectId}
+                  onChange={(event) => changeSectionFilter(event.currentTarget.value)}
+                />
+                <output aria-live="polite" className={noSectionsMatch ? "text-muted-foreground text-xs" : "sr-only"}>
+                  {noSectionsMatch && "No sections match."}
+                </output>
+              </div>
+            )}
             <label htmlFor={selectId} className="font-medium text-sm">
               Jump to section
             </label>
@@ -698,12 +736,13 @@ function ReportPreview({
               size="sm"
               className="w-56 min-w-0 max-w-full"
               value={selectedSection}
+              disabled={noSectionsMatch}
               onChange={(event) => setSelectedSection(event.currentTarget.value)}
             >
               <NativeSelectOption value="" disabled>
                 Select a section
               </NativeSelectOption>
-              {sections.map(({ id, label }, index) => (
+              {filteredSections.map(({ id, label, index }) => (
                 <NativeSelectOption key={id} value={String(index)}>
                   {label}
                 </NativeSelectOption>
@@ -855,6 +894,10 @@ function ReportPreview({
       </section>
     </>
   );
+}
+
+function normalizeSectionFilter(value: string) {
+  return value.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 function readSectionText(container: HTMLElement, heading: HTMLHeadingElement, nextHeading?: HTMLHeadingElement) {
