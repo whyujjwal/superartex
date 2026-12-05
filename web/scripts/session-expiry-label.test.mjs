@@ -6,6 +6,7 @@ import ts from "typescript";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 
 const source = new URL("../src/app/(main)/_components/sidebar/session-expiry-label.tsx", import.meta.url);
@@ -15,15 +16,19 @@ const compiled = ts.transpileModule(readFileSync(source, "utf8"), {
 const start = 1_800_000_000_000;
 const minute = 60_000;
 
-function mount(initialExpiry) {
+function mount(initialExpiry, copied = true) {
   const exports = {};
   let expiry = initialExpiry;
+  let expiryReadBlocked = false;
   let state;
   let started = false;
   let now = start;
   let scheduled;
   let onSessionChange;
   let cleanup;
+  const writes = [];
+  const feedback = [];
+  class HTMLElement {}
   const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
   const window = {
     setTimeout(callback, delay) {
@@ -48,10 +53,13 @@ function mount(initialExpiry) {
       },
     },
     "react/jsx-runtime": jsxRuntime,
-    "@/components/ui/dropdown-menu": { DropdownMenuLabel: "div" },
+    "@/components/ui/dropdown-menu": { DropdownMenuItem: "menuitem", DropdownMenuLabel: "div" },
     "@/lib/auth": {
       auth: {
-        getSessionExpiry: () => expiry,
+        getSessionExpiry() {
+          if (expiryReadBlocked) throw new Error("synthetic session storage read failure");
+          return expiry;
+        },
         onCrossTabSessionChange(callback) {
           onSessionChange = callback;
           return () => {
@@ -60,11 +68,44 @@ function mount(initialExpiry) {
         },
       },
     },
+    "@/lib/utils": {
+      async copyText(...args) {
+        writes.push(args);
+        return copied;
+      },
+    },
+    sonner: {
+      toast: {
+        success: (message) => feedback.push(["success", message]),
+        error: (message) => feedback.push(["error", message]),
+      },
+    },
   };
-  runInNewContext(compiled, { exports, require: (name) => imports[name], Date: { now: () => now }, window, document });
+  runInNewContext(compiled, {
+    exports,
+    require: (name) => imports[name],
+    Date: { now: () => now },
+    window,
+    document,
+    HTMLElement,
+  });
   exports.SessionExpiryLabel();
   return {
     render: exports.SessionExpiryLabel,
+    writes,
+    feedback,
+    async activateCopy() {
+      const action = exports.SessionExpiryLabel().props.children.find((child) => child.type === "menuitem");
+      assert.ok(action, "a known expiry should expose a copy menu item");
+      assert.equal(action.props.children, "Copy sign-in expiry (UTC)");
+      const trigger = new HTMLElement();
+      const event = new Event("menu.itemSelect", { cancelable: true });
+      Object.defineProperty(event, "currentTarget", { value: trigger });
+      action.props.onSelect(event);
+      assert.equal(event.defaultPrevented, true);
+      await setImmediate();
+      return trigger;
+    },
     refreshAt: () => scheduled?.at,
     advance(milliseconds) {
       now += milliseconds;
@@ -73,9 +114,12 @@ function mount(initialExpiry) {
       scheduled = undefined;
       callback();
     },
-    replace(expiryDate) {
+    replace(expiryDate, notify = true) {
       expiry = expiryDate;
-      onSessionChange?.();
+      if (notify) onSessionChange?.();
+    },
+    blockExpiryRead() {
+      expiryReadBlocked = true;
     },
     visibility(value) {
       document.visibilityState = value;
@@ -85,7 +129,8 @@ function mount(initialExpiry) {
   };
 }
 
-function readLabel(label) {
+function readLabel(view) {
+  const label = view.type === jsxRuntime.Fragment ? view.props.children[0] : view;
   const [heading, time, remaining] = label.props.children;
   assert.equal(heading.props.children, "Sign-in expiry");
   assert.equal(time.type, "time");
@@ -107,6 +152,56 @@ test("the account menu shows time remaining alongside the exact session expiry",
   label.advance(15_000);
   assert.deepEqual(readLabel(label.render()), { exact: expiry.toISOString(), remaining: "Expired" });
   assert.equal(label.refreshAt(), undefined);
+});
+
+test("expiry copy uses the displayed UTC value and preserves the selected menu item", async () => {
+  const expiry = new Date(start + 5 * minute);
+  const label = mount(expiry);
+  assert.deepEqual(label.writes, []);
+  const firstTrigger = await label.activateCopy();
+  assert.deepEqual(label.writes, [[readLabel(label.render()).exact, firstTrigger]]);
+  assert.deepEqual(label.feedback, [["success", "Sign-in expiry copied."]]);
+
+  label.replace(new Date(start + 7 * minute));
+  const replacementTrigger = await label.activateCopy();
+  assert.deepEqual(label.writes[1], [readLabel(label.render()).exact, replacementTrigger]);
+  assert.notEqual(label.writes[0][0], label.writes[1][0]);
+});
+
+test("failed expiry copy reports feedback without the timestamp", async () => {
+  const label = mount(new Date(start + 5 * minute), false);
+  await label.activateCopy();
+  assert.deepEqual(label.feedback, [["error", "Could not copy sign-in expiry."]]);
+});
+
+test("expiry copy waits for a queued session replacement to update the displayed value", async () => {
+  const first = new Date(start + 5 * minute);
+  const replacement = new Date(start + 7 * minute);
+  const label = mount(first);
+  const refreshAt = label.refreshAt();
+
+  label.replace(replacement, false);
+  await label.activateCopy();
+  assert.equal(readLabel(label.render()).exact, first.toISOString());
+  assert.equal(label.refreshAt(), refreshAt);
+  assert.deepEqual(label.writes, []);
+  assert.deepEqual(label.feedback, [["error", "Could not copy sign-in expiry."]]);
+
+  label.replace(replacement);
+  const trigger = await label.activateCopy();
+  assert.deepEqual(label.writes, [[replacement.toISOString(), trigger]]);
+});
+
+test("expiry copy leaves the clipboard alone if the session cannot be read", async () => {
+  for (const unreadable of [false, true]) {
+    const label = mount(new Date(start + 5 * minute));
+    if (unreadable) label.blockExpiryRead();
+    else label.replace(null, false);
+
+    await label.activateCopy();
+    assert.deepEqual(label.writes, []);
+    assert.deepEqual(label.feedback, [["error", "Could not copy sign-in expiry."]]);
+  }
 });
 
 test("missing expiry, session replacement, hidden tabs, and menu cleanup leave no stale timer", () => {

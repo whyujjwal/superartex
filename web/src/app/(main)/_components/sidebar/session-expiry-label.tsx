@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 
 import { formatDuration } from "date-fns";
+import { toast } from "sonner";
 
-import { DropdownMenuLabel } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import { auth } from "@/lib/auth";
+import { copyText } from "@/lib/utils";
 
 const MINUTE_MS = 60_000;
 
@@ -50,21 +52,42 @@ export function SessionExpiryLabel() {
 
   if (!session) return null;
   const { expiry, timeLeft } = session;
+  const timestamp = expiry.toISOString();
+
+  async function copyExpiry(event: Event) {
+    event.preventDefault();
+    const trigger = event.currentTarget;
+    if (!(trigger instanceof HTMLElement)) return;
+
+    try {
+      const currentTimestamp = auth.getSessionExpiry()?.toISOString();
+      if (currentTimestamp === timestamp && (await copyText(timestamp, trigger))) {
+        toast.success("Sign-in expiry copied.");
+        return;
+      }
+    } catch {
+      // A failed session read or clipboard write gets the same feedback.
+    }
+    toast.error("Could not copy sign-in expiry.");
+  }
 
   return (
-    <DropdownMenuLabel className="grid gap-0.5">
-      <span>Sign-in expiry</span>
-      <time className="text-foreground" dateTime={expiry.toISOString()}>
-        {expiry.toLocaleString(undefined, {
-          year: "numeric",
-          month: "short",
-          day: "numeric",
-          hour: "numeric",
-          minute: "2-digit",
-          timeZoneName: "short",
-        })}
-      </time>
-      <span className="font-normal text-muted-foreground">{timeLeft}</span>
-    </DropdownMenuLabel>
+    <>
+      <DropdownMenuLabel className="grid gap-0.5">
+        <span>Sign-in expiry</span>
+        <time className="text-foreground" dateTime={timestamp}>
+          {expiry.toLocaleString(undefined, {
+            year: "numeric",
+            month: "short",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+            timeZoneName: "short",
+          })}
+        </time>
+        <span className="font-normal text-muted-foreground">{timeLeft}</span>
+      </DropdownMenuLabel>
+      <DropdownMenuItem onSelect={(event) => void copyExpiry(event)}>Copy sign-in expiry (UTC)</DropdownMenuItem>
+    </>
   );
 }
