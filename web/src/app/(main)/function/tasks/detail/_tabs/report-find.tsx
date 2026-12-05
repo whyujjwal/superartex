@@ -2,7 +2,10 @@ import * as React from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Kbd } from "@/components/ui/kbd";
 import { Toggle } from "@/components/ui/toggle";
+
+export const REPORT_FIND_SHORTCUT_KEY = "/";
 
 const highlightName = "superartex-report-match";
 const allMatchesHighlightName = "superartex-report-matches";
@@ -146,13 +149,16 @@ export function ReportFind({
   preview,
   previewId,
   report,
+  queryInput,
+  shortcutHintId,
 }: {
   preview: React.RefObject<HTMLElement | null>;
   previewId: string;
   report: string;
+  queryInput: React.RefObject<HTMLInputElement | null>;
+  shortcutHintId?: string;
 }) {
   const queryId = React.useId();
-  const queryInput = React.useRef<HTMLInputElement>(null);
   const [query, setQuery] = React.useState("");
   const [matchCase, setMatchCase] = React.useState(false);
   const [wholeWords, setWholeWords] = React.useState(false);
@@ -207,6 +213,12 @@ export function ReportFind({
       <label htmlFor={queryId} className="font-medium text-sm">
         Find in report
       </label>
+      {shortcutHintId && (
+        <span id={shortcutHintId} title="Press / when the report text has focus">
+          <Kbd aria-hidden="true">{REPORT_FIND_SHORTCUT_KEY}</Kbd>
+          <span className="sr-only">Press slash to focus Find in report.</span>
+        </span>
+      )}
       <Input
         id={queryId}
         ref={queryInput}
@@ -231,6 +243,7 @@ export function ReportFind({
         }}
         className="w-56 min-w-0 max-w-full appearance-none [&::-webkit-search-cancel-button]:hidden"
         aria-controls={previewId}
+        aria-keyshortcuts={shortcutHintId ? REPORT_FIND_SHORTCUT_KEY : undefined}
       />
       <Button type="button" size="sm" variant="outline" disabled={!query} onClick={clearSearch}>
         Clear search

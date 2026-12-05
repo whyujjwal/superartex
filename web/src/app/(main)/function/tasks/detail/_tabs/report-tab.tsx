@@ -15,8 +15,9 @@ import { Toggle } from "@/components/ui/toggle";
 import { api } from "@/lib/api";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { cn, copyText } from "@/lib/utils";
+import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
-import { ReportFind } from "./report-find";
+import { REPORT_FIND_SHORTCUT_KEY, ReportFind } from "./report-find";
 
 type ReportSnapshot = { text: string; loadedAt: Date };
 type ReportState =
@@ -479,6 +480,10 @@ function ReportPreview({
 }) {
   const selectId = React.useId();
   const textSizeId = React.useId();
+  const findShortcutDescriptionId = React.useId();
+  const queryInput = React.useRef<HTMLInputElement>(null);
+  const shortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
+  const shortcutHintId = shortcutsEnabled ? findShortcutDescriptionId : undefined;
   const [expanded, setExpanded] = useReportReaderChoice(REPORT_PREVIEW_EXPANDED_KEY, false, reportToggleChoices);
   const [wrapCode, setWrapCode] = useReportReaderChoice(REPORT_WRAP_CODE_LINES_KEY, false, reportToggleChoices);
   const [textSize, setTextSize] = useReportReaderChoice(REPORT_TEXT_SIZE_KEY, "standard", reportTextSizeValues);
@@ -561,6 +566,30 @@ function ReportPreview({
     if (!container) return;
     container.scrollTop = 0;
     container.focus({ preventScroll: true });
+  }
+
+  function focusFind(event: React.KeyboardEvent<HTMLElement>) {
+    const container = event.currentTarget;
+    if (
+      event.key !== REPORT_FIND_SHORTCUT_KEY ||
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      event.repeat ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.target !== container ||
+      container.isContentEditable ||
+      container.ownerDocument.activeElement !== container
+    ) {
+      return;
+    }
+
+    const input = queryInput.current;
+    if (!input) return;
+    event.preventDefault();
+    input.focus();
   }
 
   function resetReadingSettings() {
@@ -680,11 +709,19 @@ function ReportPreview({
           </Button>
         </div>
       </div>
-      <ReportFind preview={preview} previewId={previewId} report={report} />
+      <ReportFind
+        preview={preview}
+        previewId={previewId}
+        report={report}
+        queryInput={queryInput}
+        shortcutHintId={shortcutHintId}
+      />
       <section
         id={previewId}
         ref={preview}
         aria-labelledby={titleId}
+        aria-describedby={shortcutHintId}
+        onKeyDown={shortcutsEnabled ? focusFind : undefined}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: The independently scrollable preview needs keyboard focus for scrolling.
         tabIndex={0}
         className={cn(
