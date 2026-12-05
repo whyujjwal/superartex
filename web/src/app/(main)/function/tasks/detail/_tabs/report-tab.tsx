@@ -660,6 +660,9 @@ function ReportPreview({
   const selected = sections[selectedIndex];
   const selectedHeading = selected?.normalizedLabel.includes(filterTerm) ? selected.heading : undefined;
   const nextHeading = selectedHeading ? sections[selectedIndex + 1]?.heading : undefined;
+  const visibleIndex = filteredSections.findIndex((section) => section.index === selectedIndex);
+  const previousSection = visibleIndex > 0 ? filteredSections[visibleIndex - 1] : undefined;
+  const nextSection = filteredSections[visibleIndex + 1];
   const hasCustomReadingSettings =
     expanded || wrapCode || textSize !== "standard" || limitLineWidth || extraLineSpacing;
 
@@ -705,15 +708,25 @@ function ReportPreview({
     if (selected && !selected.normalizedLabel.includes(normalizeSectionFilter(next))) setSelectedSection("");
   }
 
-  function jumpToSection() {
+  function jumpToHeading(heading: HTMLHeadingElement | undefined, from?: ReportScrollPosition) {
     const container = preview.current;
-    const heading = selectedHeading;
     if (!container || !heading || !container.contains(heading)) return;
 
+    if (from) container.scrollLeft = from.left;
     const offset = heading.getBoundingClientRect().top - container.getBoundingClientRect().top - container.clientTop;
-    jumpPreviewTo(container, container.scrollTop + offset);
+    jumpPreviewTo(container, container.scrollTop + offset, from);
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
+  }
+
+  function navigateToSection(section: ReportSection | undefined) {
+    const container = preview.current;
+    if (!container || !section || !container.contains(section.heading)) return;
+
+    const from = { top: container.scrollTop, left: container.scrollLeft };
+    // A scoped Find may scroll while applying the new section. Align the heading after it updates.
+    flushSync(() => setSelectedSection(String(section.index)));
+    jumpToHeading(section.heading, from);
   }
 
   function getSelectedSectionText() {
@@ -753,8 +766,11 @@ function ReportPreview({
     container.focus({ preventScroll: true });
   }
 
-  function jumpPreviewTo(container: HTMLElement, top: number) {
-    const position = { top: container.scrollTop, left: container.scrollLeft };
+  function jumpPreviewTo(
+    container: HTMLElement,
+    top: number,
+    position: ReportScrollPosition = { top: container.scrollTop, left: container.scrollLeft },
+  ) {
     container.scrollTop = top;
     if (container.scrollTop !== position.top || container.scrollLeft !== position.left) {
       setPreviousPosition(position);
@@ -856,9 +872,39 @@ function ReportPreview({
                 </NativeSelectOption>
               ))}
             </NativeSelect>
-            <Button type="button" size="sm" variant="outline" disabled={!selectedHeading} onClick={jumpToSection}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!selectedHeading}
+              onClick={() => jumpToHeading(selectedHeading)}
+            >
               Go
             </Button>
+            {sections.length > 1 && (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-controls={previewId}
+                  disabled={!previousSection}
+                  onClick={() => navigateToSection(previousSection)}
+                >
+                  Previous section
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-controls={previewId}
+                  disabled={!nextSection}
+                  onClick={() => navigateToSection(nextSection)}
+                >
+                  Next section
+                </Button>
+              </>
+            )}
             <Button
               type="button"
               size="sm"
