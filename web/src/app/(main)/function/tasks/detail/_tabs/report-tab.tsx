@@ -30,6 +30,7 @@ const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
 const REPORT_TEXT_SIZE_KEY = "superartex_report_text_size";
 const REPORT_LIMIT_LINE_WIDTH_KEY = "superartex_report_limit_line_width";
+const REPORT_EXTRA_LINE_SPACING_KEY = "superartex_report_extra_line_spacing";
 const reportToggleChoices = [false, true] as const;
 const reportTextSizes = [
   { value: "standard", label: "Standard", className: "" },
@@ -544,12 +545,18 @@ function ReportPreview({
     false,
     reportToggleChoices,
   );
+  const [extraLineSpacing, setExtraLineSpacing] = useReportReaderChoice(
+    REPORT_EXTRA_LINE_SPACING_KEY,
+    false,
+    reportToggleChoices,
+  );
   const [hasCodeBlocks, setHasCodeBlocks] = React.useState(false);
   const [sections, setSections] = React.useState<ReportSection[]>([]);
   const [selectedSection, setSelectedSection] = React.useState("");
   const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
   const selectedHeading = sections[selectedIndex]?.heading;
-  const hasCustomReadingSettings = expanded || wrapCode || textSize !== "standard" || limitLineWidth;
+  const hasCustomReadingSettings =
+    expanded || wrapCode || textSize !== "standard" || limitLineWidth || extraLineSpacing;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Read the rendered report again when its content changes.
   React.useLayoutEffect(() => {
@@ -655,6 +662,7 @@ function ReportPreview({
     setWrapCode(false);
     setTextSize("standard");
     setLimitLineWidth(false);
+    setExtraLineSpacing(false);
   }
 
   return (
@@ -728,6 +736,15 @@ function ReportPreview({
             size="sm"
             variant="outline"
             aria-controls={previewId}
+            pressed={extraLineSpacing}
+            onPressedChange={setExtraLineSpacing}
+          >
+            Extra line spacing
+          </Toggle>
+          <Toggle
+            size="sm"
+            variant="outline"
+            aria-controls={previewId}
             pressed={limitLineWidth}
             onPressedChange={setLimitLineWidth}
           >
@@ -792,6 +809,7 @@ function ReportPreview({
           "[&_[data-report-match]]:outline-2 [&_[data-report-match]]:outline-ring [&_[data-report-matches]:not([data-report-match])]:bg-sky-500/20",
           limitLineWidth && "[&>div]:wrap-break-word [&>div]:mx-auto [&>div]:max-w-[74ch]",
           wrapCode && "[&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere",
+          extraLineSpacing && "[&_:is(p,li,pre,code,th,td)]:leading-[1.9]",
           reportTextSizes.find(({ value }) => value === textSize)?.className,
         )}
       >
