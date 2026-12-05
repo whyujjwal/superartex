@@ -49,7 +49,7 @@ import { applyThemePreset } from "@/lib/preferences/theme-utils";
 import { copyText } from "@/lib/utils";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
-import { AppearanceChangesPreview } from "./appearance-changes-preview";
+import { AppearanceChangesPreview, useAppearanceReview } from "./appearance-changes-preview";
 import { appearanceLabels } from "./appearance-labels";
 import { PasteAppearanceJson } from "./paste-appearance-json";
 
@@ -120,6 +120,7 @@ export function LayoutControls() {
   const [isImportDragOver, setIsImportDragOver] = useState(false);
   const [isReadingImport, setIsReadingImport] = useState(false);
   const [importReview, setImportReview] = useState<{ name: string; settings: ImportedAppearanceSettings } | null>(null);
+  const fileReview = useAppearanceReview(appearance, importReview?.settings ?? null);
   const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
   const isChanged = (key: PreferenceKey) => appearance[key] !== PREFERENCE_DEFAULTS[key];
   const isDefaultAppearance = !appearanceKeys.some(isChanged);
@@ -315,9 +316,9 @@ export function LayoutControls() {
     setIsReadingImport(false);
   };
 
-  const applyImportedSettings = (settings: ImportedAppearanceSettings) => {
+  const applyImportedSettings = (settings: ImportedAppearanceSettings, selectedKeys: PreferenceKey[]) => {
     invalidateFileRead();
-    const keys = appearanceKeys.filter((key) => settings[key] !== undefined && settings[key] !== appearance[key]);
+    const keys = selectedKeys.filter((key) => settings[key] !== undefined && settings[key] !== appearance[key]);
     if (!keys.length) {
       toast.success("No appearance changes.");
       return;
@@ -381,6 +382,7 @@ export function LayoutControls() {
       toast.error("Choose a valid SUPERARTEX appearance JSON file.");
       return;
     }
+    fileReview.resetSelection();
     setImportReview({ name: file.name, settings });
   };
 
@@ -421,8 +423,8 @@ export function LayoutControls() {
   };
 
   const applyFileImport = () => {
-    if (!importReview) return;
-    applyImportedSettings(importReview.settings);
+    if (!importReview || !fileReview.canApply) return;
+    applyImportedSettings(importReview.settings, fileReview.selectedKeys);
     closeImportReview();
   };
 
@@ -815,12 +817,12 @@ export function LayoutControls() {
                   Review appearance import
                 </h5>
                 <p className="wrap-anywhere text-muted-foreground text-xs">{importReview.name}</p>
-                <AppearanceChangesPreview appearance={appearance} settings={importReview.settings} />
+                <AppearanceChangesPreview review={fileReview} />
                 <div className="flex flex-wrap justify-end gap-2">
                   <Button type="button" size="sm" variant="outline" onClick={closeImportReview}>
                     Cancel
                   </Button>
-                  <Button type="button" size="sm" onClick={applyFileImport}>
+                  <Button type="button" size="sm" onClick={applyFileImport} disabled={!fileReview.canApply}>
                     Apply settings
                   </Button>
                 </div>

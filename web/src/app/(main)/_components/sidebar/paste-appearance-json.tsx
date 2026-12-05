@@ -8,9 +8,9 @@ import {
   MAX_APPEARANCE_FILE_BYTES,
   parseAppearanceFile,
 } from "@/lib/preferences/appearance-file";
-import type { PreferenceValueMap } from "@/lib/preferences/preferences-config";
+import type { PreferenceKey, PreferenceValueMap } from "@/lib/preferences/preferences-config";
 
-import { AppearanceChangesPreview } from "./appearance-changes-preview";
+import { AppearanceChangesPreview, useAppearanceReview } from "./appearance-changes-preview";
 
 export function PasteAppearanceJson({
   appearance,
@@ -19,7 +19,7 @@ export function PasteAppearanceJson({
 }: {
   appearance: PreferenceValueMap;
   onOpen: () => void;
-  onApply: (settings: ImportedAppearanceSettings) => void;
+  onApply: (settings: ImportedAppearanceSettings, keys: PreferenceKey[]) => void;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -30,6 +30,7 @@ export function PasteAppearanceJson({
   const exceedsSizeLimit =
     draft.length > MAX_APPEARANCE_FILE_BYTES || new TextEncoder().encode(draft).byteLength > MAX_APPEARANCE_FILE_BYTES;
   const settings = draft && !exceedsSizeLimit ? parseAppearanceFile(draft) : null;
+  const review = useAppearanceReview(appearance, settings);
 
   useEffect(() => {
     if (open) input.current?.focus();
@@ -37,6 +38,7 @@ export function PasteAppearanceJson({
 
   function close() {
     setDraft("");
+    review.resetSelection();
     setError(null);
     setOpen(false);
     trigger.current?.focus();
@@ -61,7 +63,8 @@ export function PasteAppearanceJson({
       return;
     }
 
-    onApply(settings);
+    if (!review.canApply) return;
+    onApply(settings, review.selectedKeys);
     close();
   }
 
@@ -93,6 +96,7 @@ export function PasteAppearanceJson({
               aria-describedby={error ? `${id}-error` : undefined}
               onChange={(event) => {
                 setDraft(event.currentTarget.value);
+                review.resetSelection();
                 setError(null);
               }}
             />
@@ -101,12 +105,12 @@ export function PasteAppearanceJson({
                 {error}
               </p>
             )}
-            <AppearanceChangesPreview appearance={appearance} settings={settings} />
+            <AppearanceChangesPreview review={review} />
             <div className="flex flex-wrap justify-end gap-2">
               <Button type="button" size="sm" variant="outline" onClick={close}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm">
+              <Button type="submit" size="sm" disabled={!review.canApply}>
                 Apply settings
               </Button>
             </div>
