@@ -38,9 +38,11 @@ export function PasswordInput({
 
     document.addEventListener("visibilitychange", hideOnBackground);
     window.addEventListener("blur", remask);
+    window.addEventListener("beforeprint", remask);
     return () => {
       document.removeEventListener("visibilitychange", hideOnBackground);
       window.removeEventListener("blur", remask);
+      window.removeEventListener("beforeprint", remask);
     };
   }, []);
 
@@ -52,7 +54,7 @@ export function PasswordInput({
   }, [visible]);
 
   return (
-    <div>
+    <div className="print:hidden">
       <div
         className="relative"
         onBlur={(event) => {

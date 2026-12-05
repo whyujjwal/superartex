@@ -4,6 +4,7 @@ import * as jsxRuntime from "react/jsx-runtime";
 import ts from "typescript";
 
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
@@ -94,6 +95,10 @@ function mountPasswordInput(props = {}) {
     blurWindow() {
       window.dispatchEvent(new Event("blur"));
     },
+    beforePrint() {
+      window.dispatchEvent(new Event("beforeprint"));
+    },
+    printListeners: () => getEventListeners(window, "beforeprint"),
     unmount() {
       for (const { cleanup } of effects) cleanup?.();
     },
@@ -291,6 +296,22 @@ test("window blur re-masks a revealed password even when the visible field has n
   assert.equal(input().type, "text");
 });
 
+test("printing hides the whole secret control and re-masks it without clearing the value", () => {
+  const fixture = mountPasswordInput({ value: "synthetic-setup-token", passwordLabel: "setup token" });
+  const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
+  const reveal = () => findElement(fixture.render(), (element) => element.type === "button").props;
+
+  clickReveal(reveal());
+  assert.equal(input().type, "text");
+  assert.equal(fixture.timers.size, 1);
+  fixture.beforePrint();
+  assert.equal(input().type, "password");
+  assert.equal(input().value, "synthetic-setup-token");
+  assert.equal(reveal()["aria-label"], "Show setup token");
+  assert.equal(fixture.timers.size, 0);
+  assert.match(fixture.render().props.className, /(?:^|\s)print:hidden(?:\s|$)/);
+});
+
 test("a revealed password re-masks after 30 seconds without changing its value", () => {
   const fixture = mountPasswordInput({ value: "synthetic-password" });
   const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
@@ -328,7 +349,7 @@ test("re-revealing after manual or background re-masking gets a fresh 30 seconds
   }
 });
 
-test("unmounting removes the password visibility listener and an active expiry timer", () => {
+test("unmounting removes the password visibility and print listeners and an active expiry timer", () => {
   const fixture = mountPasswordInput();
   const reveal = findElement(fixture.render(), (element) => element.type === "button").props;
   assert.equal(fixture.timers.size, 0);
@@ -336,7 +357,9 @@ test("unmounting removes the password visibility listener and an active expiry t
   fixture.render();
   assert.equal(fixture.timers.size, 1);
   assert.equal(fixture.visibilityListeners.size, 1);
+  assert.equal(fixture.printListeners().length, 1);
   fixture.unmount();
   assert.equal(fixture.timers.size, 0);
   assert.equal(fixture.visibilityListeners.size, 0);
+  assert.equal(fixture.printListeners().length, 0);
 });
