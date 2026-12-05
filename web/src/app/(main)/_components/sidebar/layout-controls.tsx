@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
-import { Settings } from "lucide-react";
+import { Settings, X } from "lucide-react";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 
@@ -110,6 +110,7 @@ export function LayoutControls() {
   const fileReadSequence = useRef(0);
   const undoSequence = useRef(0);
   const restoreDefaultsButton = useRef<HTMLButtonElement>(null);
+  const settingsFilterInput = useRef<HTMLInputElement>(null);
   const changedOnlyFilter = useRef<HTMLButtonElement>(null);
   const focusAfterSelect = useRef<PreferenceKey | null>(null);
   const focusAfterSettingReset = useRef<{ key: PreferenceKey; row: Element }>(null);
@@ -152,6 +153,24 @@ export function LayoutControls() {
     focusAfterSettingReset.current = null;
     pending.row.querySelector<HTMLElement>('[role="combobox"], [role="radio"][aria-checked="true"]')?.focus();
   }, [appearance]);
+
+  const clearSettingsFilter = () => {
+    setSettingsFilter("");
+    settingsFilterInput.current?.focus();
+  };
+
+  const handleFilterEscape = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.target !== settingsFilterInput.current) return;
+    if (event.isComposing || event.keyCode === 229) {
+      // Keep Radix from dismissing Preferences while the filter is composing text.
+      event.preventDefault();
+      return;
+    }
+    if (settingsFilter) {
+      event.preventDefault();
+      clearSettingsFilter();
+    }
+  };
 
   const saveAppearancePreference = (key: PreferenceKey, value: string) => {
     if (showChangedOnly && value === PREFERENCE_DEFAULTS[key]) {
@@ -407,6 +426,7 @@ export function LayoutControls() {
         collisionPadding={8}
         className="max-h-(--radix-popover-content-available-height) max-w-(--radix-popover-content-available-width) overflow-y-auto"
         aria-labelledby={`${appearanceId}-title`}
+        onEscapeKeyDown={handleFilterEscape}
       >
         <div className="flex flex-col gap-5">
           <div className="space-y-1.5">
@@ -419,13 +439,30 @@ export function LayoutControls() {
             <Label htmlFor={`${appearanceId}-filter`} className="font-medium text-xs">
               Filter settings
             </Label>
-            <Input
-              id={`${appearanceId}-filter`}
-              type="search"
-              autoComplete="off"
-              value={settingsFilter}
-              onChange={(event) => setSettingsFilter(event.currentTarget.value)}
-            />
+            <div className="relative">
+              <Input
+                ref={settingsFilterInput}
+                id={`${appearanceId}-filter`}
+                type="search"
+                autoComplete="off"
+                className="appearance-none pe-9 [&::-webkit-search-cancel-button]:hidden"
+                value={settingsFilter}
+                onChange={(event) => setSettingsFilter(event.currentTarget.value)}
+              />
+              {settingsFilter && (
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  className="absolute inset-e-1 top-1/2 -translate-y-1/2 text-muted-foreground"
+                  aria-label="Clear filter"
+                  title="Clear filter"
+                  onClick={clearSettingsFilter}
+                >
+                  <X aria-hidden="true" />
+                </Button>
+              )}
+            </div>
             <div className="flex items-center gap-2 pt-2">
               <Checkbox
                 id={`${appearanceId}-changed-only`}
