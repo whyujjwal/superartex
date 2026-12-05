@@ -6,6 +6,7 @@ import * as React from "react";
 import { flushSync } from "react-dom";
 
 import { AppSidebar } from "@/app/(main)/_components/sidebar/app-sidebar";
+import { BrowserOfflineStatus } from "@/components/browser-offline-status";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { auth } from "@/lib/auth";
 import { getLoginPath } from "@/lib/auth-redirects";
@@ -121,6 +122,11 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
           "min-w-0 overflow-x-clip",
         )}
       >
+        <BrowserOfflineStatus className="shrink-0 print:hidden">
+          <p className="border-b bg-muted/50 px-4 py-2 text-muted-foreground text-xs md:px-6 lg:px-8">
+            Your browser reports it is offline. Live data may be unavailable.
+          </p>
+        </BrowserOfflineStatus>
         <MainContent>{children}</MainContent>
       </SidebarInset>
     </WorkspaceSidebarProvider>
