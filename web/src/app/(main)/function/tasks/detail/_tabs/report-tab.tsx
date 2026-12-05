@@ -34,8 +34,21 @@ type ReportState =
   | { status: "loading" | "error"; snapshot?: ReportSnapshot }
   | { status: "ready"; snapshot: ReportSnapshot };
 type ReportFormat = "markdown" | "plain text";
-type ReportSection = { id: string; heading: HTMLHeadingElement; label: string; index: number; normalizedLabel: string };
+type ReportSection = {
+  id: string;
+  heading: HTMLHeadingElement;
+  label: string;
+  index: number;
+  normalizedLabel: string;
+  level: number;
+};
 type ReportScrollPosition = { top: number; left: number };
+const reportCopySuccess = {
+  markdown: "Markdown copied",
+  "plain text": "Plain text copied",
+  "section text": "Section text copied",
+  outline: "Report outline copied",
+};
 const HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY = "superartex_hide_report_previews_by_default";
 const HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY = "superartex_hide_report_previews_in_background";
 const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
@@ -148,7 +161,7 @@ function TaskReport({ taskId }: { taskId: string }) {
 
   async function copyReportText(
     text: string | undefined,
-    format: ReportFormat | "section text",
+    kind: keyof typeof reportCopySuccess,
     trigger: HTMLButtonElement,
   ) {
     if (!reportVisible || !mounted.current) return;
@@ -163,14 +176,12 @@ function TaskReport({ taskId }: { taskId: string }) {
       toast.error("Copy failed; please select the text and copy it manually");
       return;
     }
-    if (format !== "markdown") {
-      toast.success(format === "section text" ? "Section text copied" : "Plain text copied");
-      return;
+    if (kind === "markdown") {
+      setCopiedReport(report);
+      clearTimeout(copyTimeout.current);
+      copyTimeout.current = setTimeout(() => setCopiedReport(undefined), 1500);
     }
-    setCopiedReport(report);
-    toast.success("Markdown copied");
-    clearTimeout(copyTimeout.current);
-    copyTimeout.current = setTimeout(() => setCopiedReport(undefined), 1500);
+    toast.success(reportCopySuccess[kind]);
   }
 
   async function copyReportLink() {
@@ -414,6 +425,7 @@ function TaskReport({ taskId }: { taskId: string }) {
                 preview={preview}
                 previewId={previewId}
                 onCopySection={(text, trigger) => void copyReportText(text, "section text", trigger)}
+                onCopyOutline={(text, trigger) => void copyReportText(text, "outline", trigger)}
                 onDownloadSection={(text, sectionNumber) =>
                   downloadReportText(text, "plain text", `${reportFileStem}-section-${sectionNumber}`)
                 }
@@ -590,6 +602,7 @@ function ReportPreview({
   preview,
   previewId,
   onCopySection,
+  onCopyOutline,
   onDownloadSection,
   onPrintSection,
 }: {
@@ -598,6 +611,7 @@ function ReportPreview({
   preview: React.RefObject<HTMLElement | null>;
   previewId: string;
   onCopySection: (text: string, trigger: HTMLButtonElement) => void;
+  onCopyOutline: (text: string, trigger: HTMLButtonElement) => void;
   onDownloadSection: (text: string, sectionNumber: number) => void;
   onPrintSection: (text: string, sectionNumber: number) => void;
 }) {
@@ -667,6 +681,7 @@ function ReportPreview({
         label: optionLabel,
         index,
         normalizedLabel: normalizeSectionFilter(optionLabel),
+        level: Number(heading.tagName.slice(1)),
       };
     });
     setSections(nextSections);
@@ -705,6 +720,12 @@ function ReportPreview({
   function copySection(trigger: HTMLButtonElement) {
     const text = getSelectedSectionText();
     if (text !== undefined) onCopySection(text, trigger);
+  }
+
+  function copyOutline(trigger: HTMLButtonElement) {
+    const baseLevel = sections.reduce((shallowest, section) => Math.min(shallowest, section.level), 6);
+    const text = sections.map(({ label, level }) => `${"  ".repeat(level - baseLevel)}${label}`).join("\n");
+    onCopyOutline(text, trigger);
   }
 
   function downloadSection() {
@@ -844,6 +865,9 @@ function ReportPreview({
             </Button>
             <Button type="button" size="sm" variant="outline" disabled={!selectedHeading} onClick={printSection}>
               Print section
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={(event) => copyOutline(event.currentTarget)}>
+              Copy report outline
             </Button>
           </div>
         )}
