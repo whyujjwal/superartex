@@ -52,6 +52,7 @@ function TaskReport({ taskId }: { taskId: string }) {
   const [previewHidden, setPreviewHidden] = React.useState<boolean | null>(null);
   const mounted = React.useRef(false);
   const preview = React.useRef<HTMLElement>(null);
+  const hiddenScrollPosition = React.useRef<{ top: number; left: number } | null>(null);
   const copyGeneration = React.useRef(0);
   const copyTimeout = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const titleId = React.useId();
@@ -91,6 +92,28 @@ function TaskReport({ taskId }: { taskId: string }) {
       clearTimeout(copyTimeout.current);
     };
   }, []);
+
+  React.useLayoutEffect(() => {
+    if (!report) return;
+    return () => {
+      hiddenScrollPosition.current = null;
+    };
+  }, [report]);
+
+  React.useLayoutEffect(() => {
+    const container = preview.current;
+    if (!reportVisible || !container || !hiddenScrollPosition.current) return;
+
+    // Wait for the remounted reader settings to set the scroll dimensions.
+    const frame = window.requestAnimationFrame(() => {
+      const position = hiddenScrollPosition.current;
+      if (!position || preview.current !== container) return;
+      container.scrollTop = position.top;
+      container.scrollLeft = position.left;
+      hiddenScrollPosition.current = null;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [reportVisible]);
 
   function getPreviewText() {
     const text = preview.current?.innerText;
@@ -169,6 +192,10 @@ function TaskReport({ taskId }: { taskId: string }) {
   }
 
   function hidePreview() {
+    const container = preview.current;
+    if (container && !hiddenScrollPosition.current) {
+      hiddenScrollPosition.current = { top: container.scrollTop, left: container.scrollLeft };
+    }
     copyGeneration.current++;
     clearTimeout(copyTimeout.current);
     setCopiedReport(undefined);
