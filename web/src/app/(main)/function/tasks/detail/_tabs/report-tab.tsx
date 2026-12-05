@@ -35,6 +35,7 @@ type ReportState =
   | { status: "ready"; snapshot: ReportSnapshot };
 type ReportFormat = "markdown" | "plain text";
 type ReportSection = { id: string; heading: HTMLHeadingElement; label: string; index: number; normalizedLabel: string };
+type ReportScrollPosition = { top: number; left: number };
 const HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY = "superartex_hide_report_previews_by_default";
 const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
@@ -64,7 +65,7 @@ function TaskReport({ taskId }: { taskId: string }) {
   const [previewHidden, setPreviewHidden] = React.useState<boolean | null>(null);
   const mounted = React.useRef(false);
   const preview = React.useRef<HTMLElement>(null);
-  const hiddenScrollPosition = React.useRef<{ top: number; left: number } | null>(null);
+  const hiddenScrollPosition = React.useRef<ReportScrollPosition | null>(null);
   const copyGeneration = React.useRef(0);
   const copyTimeout = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const titleId = React.useId();
@@ -568,6 +569,7 @@ function ReportPreview({
   const [sections, setSections] = React.useState<ReportSection[]>([]);
   const [sectionFilter, setSectionFilter] = React.useState("");
   const [selectedSection, setSelectedSection] = React.useState("");
+  const [previousPosition, setPreviousPosition] = React.useState<ReportScrollPosition | null>(null);
   const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
   const filterTerm = normalizeSectionFilter(sectionFilter);
   const filteredSections = filterTerm
@@ -611,6 +613,7 @@ function ReportPreview({
     setSections(nextSections);
     setSectionFilter("");
     setSelectedSection("");
+    setPreviousPosition(null);
     return observeReportTables(container);
   }, [preview, report]);
 
@@ -624,8 +627,8 @@ function ReportPreview({
     const heading = selectedHeading;
     if (!container || !heading || !container.contains(heading)) return;
 
-    container.scrollTop +=
-      heading.getBoundingClientRect().top - container.getBoundingClientRect().top - container.clientTop;
+    const offset = heading.getBoundingClientRect().top - container.getBoundingClientRect().top - container.clientTop;
+    jumpPreviewTo(container, container.scrollTop + offset);
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
   }
@@ -658,7 +661,24 @@ function ReportPreview({
   function jumpToTop() {
     const container = preview.current;
     if (!container) return;
-    container.scrollTop = 0;
+    jumpPreviewTo(container, 0);
+    container.focus({ preventScroll: true });
+  }
+
+  function jumpPreviewTo(container: HTMLElement, top: number) {
+    const position = { top: container.scrollTop, left: container.scrollLeft };
+    container.scrollTop = top;
+    if (container.scrollTop !== position.top || container.scrollLeft !== position.left) {
+      setPreviousPosition(position);
+    }
+  }
+
+  function returnToPreviousPosition() {
+    const container = preview.current;
+    if (!container || !previousPosition) return;
+    container.scrollTop = previousPosition.top;
+    container.scrollLeft = previousPosition.left;
+    setPreviousPosition(null);
     container.focus({ preventScroll: true });
   }
 
@@ -860,6 +880,17 @@ function ReportPreview({
           </div>
           <Button type="button" size="sm" variant="outline" aria-controls={previewId} onClick={jumpToTop}>
             Back to top
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="aria-disabled:opacity-50"
+            aria-controls={previewId}
+            aria-disabled={previousPosition === null}
+            onClick={returnToPreviousPosition}
+          >
+            Return to previous position
           </Button>
         </div>
       </div>
