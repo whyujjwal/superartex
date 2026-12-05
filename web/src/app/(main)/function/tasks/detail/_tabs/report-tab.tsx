@@ -3,7 +3,7 @@
 import * as React from "react";
 
 import { CheckIcon, CopyIcon, DownloadIcon, FileTextIcon, LinkIcon, PrinterIcon, RefreshCwIcon } from "lucide-react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { Markdown } from "@/components/markdown";
@@ -67,21 +67,27 @@ function TaskReport({ taskId }: { taskId: string }) {
   const reportVisible = Boolean(report) && previewHidden === false;
   const safeTaskId = taskId.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 80) || "unknown";
   const reportFileStem = `task-${safeTaskId}-report`;
-  const print = useReportPrint(reportVisible ? reportFileStem : null);
+  const { print, printSection, cancelSectionPrint, sectionPrintText } = useReportPrint(
+    reportVisible ? reportFileStem : null,
+  );
 
   React.useEffect(() => {
     if (!loading) return;
     const controller = new AbortController();
     api.report(taskId, controller.signal).then(
       (text) => {
-        if (!controller.signal.aborted) setState({ status: "ready", snapshot: { text, loadedAt: new Date() } });
+        if (controller.signal.aborted) return;
+        cancelSectionPrint();
+        setState({ status: "ready", snapshot: { text, loadedAt: new Date() } });
       },
       () => {
-        if (!controller.signal.aborted) setState((current) => ({ status: "error", snapshot: current.snapshot }));
+        if (controller.signal.aborted) return;
+        cancelSectionPrint();
+        setState((current) => ({ status: "error", snapshot: current.snapshot }));
       },
     );
     return () => controller.abort();
-  }, [taskId, loading]);
+  }, [taskId, loading, cancelSectionPrint]);
 
   React.useLayoutEffect(() => {
     const hideByDefault = getLocalStorageValue(HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY) === "true";
@@ -189,6 +195,8 @@ function TaskReport({ taskId }: { taskId: string }) {
   }
 
   function loadReport() {
+    if (loading) return;
+    cancelSectionPrint();
     setState((current) => (current.status === "loading" ? current : { status: "loading", snapshot: current.snapshot }));
   }
 
@@ -338,6 +346,9 @@ function TaskReport({ taskId }: { taskId: string }) {
                 onDownloadSection={(text, sectionNumber) =>
                   downloadReportText(text, "plain text", `${reportFileStem}-section-${sectionNumber}`)
                 }
+                onPrintSection={(text, sectionNumber) =>
+                  printSection(text, `${reportFileStem}-section-${sectionNumber}`)
+                }
               />
             ) : (
               <p role="status" className="rounded-md border border-dashed p-4 text-muted-foreground text-sm">
@@ -366,7 +377,11 @@ function TaskReport({ taskId }: { taskId: string }) {
       {reportVisible &&
         createPortal(
           <article data-print-root="task-report">
-            <Markdown text={report} allowImages={false} firstHeadingLevel={1} />
+            {sectionPrintText === null ? (
+              <Markdown text={report} allowImages={false} firstHeadingLevel={1} />
+            ) : (
+              <div className="whitespace-pre-wrap">{sectionPrintText}</div>
+            )}
           </article>,
           document.body,
         )}
@@ -375,57 +390,92 @@ function TaskReport({ taskId }: { taskId: string }) {
 }
 
 function useReportPrint(title: string | null) {
-  const openPrint = React.useRef<(() => void) | null>(null);
+  const [sectionPrintText, setSectionPrintText] = React.useState<string | null>(null);
+  const actions = React.useRef<{
+    open: (section?: { text: string; title: string }) => void;
+    cancelSection: () => void;
+  } | null>(null);
+  const cancelSectionPrint = React.useCallback(() => actions.current?.cancelSection(), []);
 
   React.useLayoutEffect(() => {
     if (title === null) return;
-    const printTitle = title;
+    const reportTitle = title;
+    let printTitle = reportTitle;
     let originalTitle: string | undefined;
     let previewStarted = false;
+    let printingSection = false;
 
-    function prepareTitle() {
+    function prepareTitle(nextTitle: string) {
       if (originalTitle !== undefined) return;
       originalTitle = document.title;
+      printTitle = nextTitle;
       document.title = printTitle;
     }
 
     function beforePrint() {
       previewStarted = true;
-      prepareTitle();
+      prepareTitle(reportTitle);
     }
 
-    function restoreTitle() {
-      if (originalTitle === undefined) return;
-      if (document.title === printTitle) document.title = originalTitle;
+    function restorePrint() {
+      if (originalTitle !== undefined && document.title === printTitle) document.title = originalTitle;
       originalTitle = undefined;
+      if (printingSection) {
+        printingSection = false;
+        setSectionPrintText(null);
+      }
     }
 
-    openPrint.current = () => {
-      if (originalTitle !== undefined) return;
-      previewStarted = false;
-      prepareTitle();
-      try {
-        window.print();
-      } catch {
-        restoreTitle();
-        toast.error("Could not open the print dialog");
-        return;
-      }
-      // A started print preview can outlast print(). Its afterprint event restores the title.
-      if (!previewStarted) restoreTitle();
+    function afterPrint() {
+      if (printingSection) flushSync(restorePrint);
+      else restorePrint();
+    }
+
+    actions.current = {
+      open(section) {
+        if (originalTitle !== undefined) return;
+        if (section && document.readyState !== "complete") {
+          toast.error("Wait for the page to finish loading before printing a section");
+          return;
+        }
+        previewStarted = false;
+        prepareTitle(section?.title ?? reportTitle);
+        try {
+          if (section) {
+            printingSection = true;
+            // The browser reads the print outlet synchronously from this user gesture.
+            flushSync(() => setSectionPrintText(section.text));
+          }
+          window.print();
+        } catch {
+          afterPrint();
+          toast.error("Could not open the print dialog");
+          return;
+        }
+        // A started print preview can outlast print(). Its afterprint event restores the outlet.
+        if (!previewStarted) afterPrint();
+      },
+      cancelSection() {
+        if (printingSection) afterPrint();
+      },
     };
 
     window.addEventListener("beforeprint", beforePrint);
-    window.addEventListener("afterprint", restoreTitle);
+    window.addEventListener("afterprint", afterPrint);
     return () => {
-      openPrint.current = null;
+      actions.current = null;
       window.removeEventListener("beforeprint", beforePrint);
-      window.removeEventListener("afterprint", restoreTitle);
-      restoreTitle();
+      window.removeEventListener("afterprint", afterPrint);
+      restorePrint();
     };
   }, [title]);
 
-  return () => openPrint.current?.();
+  return {
+    print: () => actions.current?.open(),
+    printSection: (text: string, title: string) => actions.current?.open({ text, title }),
+    cancelSectionPrint,
+    sectionPrintText,
+  };
 }
 
 function useReportReaderChoice<Value extends string | boolean>(
@@ -470,6 +520,7 @@ function ReportPreview({
   previewId,
   onCopySection,
   onDownloadSection,
+  onPrintSection,
 }: {
   report: string;
   titleId: string;
@@ -477,6 +528,7 @@ function ReportPreview({
   previewId: string;
   onCopySection: (text: string, trigger: HTMLButtonElement) => void;
   onDownloadSection: (text: string, sectionNumber: number) => void;
+  onPrintSection: (text: string, sectionNumber: number) => void;
 }) {
   const selectId = React.useId();
   const textSizeId = React.useId();
@@ -561,6 +613,11 @@ function ReportPreview({
     if (text !== undefined) onDownloadSection(text, selectedIndex + 1);
   }
 
+  function printSection() {
+    const text = getSelectedSectionText();
+    if (text) onPrintSection(text, selectedIndex + 1);
+  }
+
   function jumpToTop() {
     const container = preview.current;
     if (!container) return;
@@ -638,6 +695,9 @@ function ReportPreview({
             </Button>
             <Button type="button" size="sm" variant="outline" disabled={!selectedHeading} onClick={downloadSection}>
               Download section text
+            </Button>
+            <Button type="button" size="sm" variant="outline" disabled={!selectedHeading} onClick={printSection}>
+              Print section
             </Button>
           </div>
         )}
