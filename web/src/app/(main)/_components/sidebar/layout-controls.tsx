@@ -361,6 +361,15 @@ export function LayoutControls() {
     }
   };
 
+  const copyChangedSettingsJson = async (trigger: HTMLButtonElement) => {
+    if (!changedSettingsJson) return;
+    if (await copyText(changedSettingsJson, trigger)) {
+      toast.success("Changed appearance JSON copied.");
+    } else {
+      toast.error("Could not copy changed appearance JSON.");
+    }
+  };
+
   const copyChangedSettings = async (trigger: HTMLButtonElement) => {
     if (!changedSettingsText) return;
     if (await copyText(changedSettingsText, trigger)) {
@@ -825,6 +834,16 @@ export function LayoutControls() {
                 }}
               >
                 Export changed JSON
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="grow"
+                disabled={!changedSettingsJson}
+                onClick={(event) => void copyChangedSettingsJson(event.currentTarget)}
+              >
+                Copy changed JSON
               </Button>
               <Button
                 type="button"
