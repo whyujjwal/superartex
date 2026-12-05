@@ -65,7 +65,7 @@ const SAVED_APPEARANCE_KEY = "superartex-saved-appearance";
 type ImportOrigin = "file" | "paste" | "saved";
 type ImportReview = { settings: ImportedAppearanceSettings } & ({ origin: "file"; name: string } | { origin: "saved" });
 type StoredAppearance =
-  | { status: "saved"; settings: ImportedAppearanceSettings }
+  | { status: "saved"; settings: PreferenceValueMap }
   | { status: "empty" | "invalid" | "unavailable" };
 type UndoSnapshot = { appearance: PreferenceValueMap; sequence: number } & (
   | { kind: "reset" }
@@ -77,7 +77,7 @@ function getUndoableImportKeys(snapshot: UndoSnapshot | null, appearance: Prefer
   return snapshot?.kind === "import" ? snapshot.keys.filter((key) => appearance[key] === snapshot.applied[key]) : [];
 }
 
-function parseSavedAppearance(text: string) {
+function parseSavedAppearance(text: string): PreferenceValueMap | null {
   if (
     text.length > MAX_APPEARANCE_FILE_BYTES ||
     new TextEncoder().encode(text).byteLength > MAX_APPEARANCE_FILE_BYTES
@@ -85,7 +85,8 @@ function parseSavedAppearance(text: string) {
     return null;
   }
   const settings = parseAppearanceFile(text);
-  return settings && appearanceKeys.every((key) => settings[key] !== undefined) ? settings : null;
+  if (!settings || appearanceKeys.some((key) => settings[key] === undefined)) return null;
+  return settings as PreferenceValueMap;
 }
 
 function readSavedAppearance(): StoredAppearance {
@@ -473,6 +474,22 @@ export function LayoutControls() {
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
+  };
+
+  const exportSavedAppearance = (trigger: HTMLButtonElement) => {
+    const hadFocus = trigger.ownerDocument.activeElement === trigger;
+    const stored = refreshSavedAppearance();
+    if (stored.status === "saved") {
+      downloadSettings(serializeAppearanceFile(stored.settings), "superartex-saved-appearance.json");
+      return;
+    }
+    if (hadFocus) saveAppearanceButton.current?.focus();
+    const readErrors = {
+      empty: "No saved appearance to export.",
+      invalid: "Saved appearance data is invalid.",
+      unavailable: "Could not read saved appearance in this browser.",
+    };
+    toast.error(readErrors[stored.status]);
   };
 
   const copySettings = async (trigger: HTMLButtonElement) => {
@@ -1036,16 +1053,27 @@ export function LayoutControls() {
                 {savedAppearanceStatus === "saved" ? "Update saved appearance" : "Save current appearance"}
               </Button>
               {savedAppearanceStatus === "saved" && (
-                <Button
-                  ref={reviewSavedButton}
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="grow"
-                  onClick={reviewSavedAppearance}
-                >
-                  Review saved appearance
-                </Button>
+                <>
+                  <Button
+                    ref={reviewSavedButton}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="grow"
+                    onClick={reviewSavedAppearance}
+                  >
+                    Review saved appearance
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="grow"
+                    onClick={(event) => exportSavedAppearance(event.currentTarget)}
+                  >
+                    Export saved appearance JSON
+                  </Button>
+                </>
               )}
               {(savedAppearanceStatus === "saved" || savedAppearanceStatus === "invalid") && (
                 <Button type="button" size="sm" variant="ghost" onClick={removeSavedAppearance}>
