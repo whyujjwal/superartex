@@ -65,6 +65,7 @@ type UndoSnapshot = { appearance: PreferenceValueMap; sequence: number } & (
   | { kind: "reset" }
   | { kind: "import"; applied: ImportedAppearanceSettings; keys: PreferenceKey[] }
 );
+type SettingResetSnapshot = { key: PreferenceKey; value: PreferenceValueMap[PreferenceKey] };
 
 function getUndoableImportKeys(snapshot: UndoSnapshot | null, appearance: PreferenceValueMap) {
   return snapshot?.kind === "import" ? snapshot.keys.filter((key) => appearance[key] === snapshot.applied[key]) : [];
@@ -119,9 +120,10 @@ export function LayoutControls() {
   const undoSequence = useRef(0);
   const restoreDefaultsButton = useRef<HTMLButtonElement>(null);
   const settingsFilterInput = useRef<HTMLInputElement>(null);
+  const settingsRows = useRef<HTMLDivElement>(null);
   const changedOnlyFilter = useRef<HTMLButtonElement>(null);
   const focusAfterSelect = useRef<PreferenceKey | null>(null);
-  const focusAfterSettingReset = useRef<{ key: PreferenceKey; row: Element }>(null);
+  const focusAfterSettingChange = useRef<SettingResetSnapshot & { row: Element }>(null);
   const [settingsFilter, setSettingsFilter] = useState("");
   const [showChangedOnly, setShowChangedOnly] = useState(false);
   const [isImportDragOver, setIsImportDragOver] = useState(false);
@@ -129,12 +131,15 @@ export function LayoutControls() {
   const [importReview, setImportReview] = useState<{ name: string; settings: ImportedAppearanceSettings } | null>(null);
   const fileReview = useAppearanceReview(appearance, importReview?.settings ?? null);
   const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
+  const [settingResetSnapshot, setSettingResetSnapshot] = useState<SettingResetSnapshot | null>(null);
   const isChanged = (key: PreferenceKey) => appearance[key] !== PREFERENCE_DEFAULTS[key];
   const isDefaultAppearance = !appearanceKeys.some(isChanged);
   const changedSettingsText = formatChangedAppearanceSettings(appearance);
   const changedSettingsJson = serializeChangedAppearanceFile(appearance);
   const canUndoReset = undoSnapshot?.kind === "reset" && isDefaultAppearance;
   const undoableImportKeys = getUndoableImportKeys(undoSnapshot, appearance);
+  const undoableSettingReset =
+    settingResetSnapshot && !isChanged(settingResetSnapshot.key) ? settingResetSnapshot : null;
   const filter = normalizeAppearanceFilter(settingsFilter);
   const matchesFilter = (key: PreferenceKey) =>
     matchesAppearanceFilter(key, filter) && (!showChangedOnly || isChanged(key));
@@ -154,6 +159,10 @@ export function LayoutControls() {
       if (keys.length === snapshot.keys.length) return snapshot;
       return keys.length ? { ...snapshot, keys } : null;
     });
+    setSettingResetSnapshot((snapshot) => {
+      if (snapshot && appearance[snapshot.key] !== PREFERENCE_DEFAULTS[snapshot.key]) return null;
+      return snapshot;
+    });
   }, [appearance, isDefaultAppearance]);
 
   useEffect(() => {
@@ -161,10 +170,11 @@ export function LayoutControls() {
   }, [importReview]);
 
   useLayoutEffect(() => {
-    const pending = focusAfterSettingReset.current;
-    if (!pending || appearance[pending.key] !== PREFERENCE_DEFAULTS[pending.key]) return;
-    focusAfterSettingReset.current = null;
-    pending.row.querySelector<HTMLElement>('[role="combobox"], [role="radio"][aria-checked="true"]')?.focus();
+    const pending = focusAfterSettingChange.current;
+    if (!pending || appearance[pending.key] !== pending.value) return;
+    focusAfterSettingChange.current = null;
+    const control = pending.row.querySelector<HTMLElement>('[role="combobox"], [role="radio"][aria-checked="true"]');
+    (control ?? settingsFilterInput.current)?.focus();
   }, [appearance]);
 
   const clearSettingsFilter = () => {
@@ -186,7 +196,9 @@ export function LayoutControls() {
   };
 
   const saveAppearancePreference = (key: PreferenceKey, value: string) => {
-    if (showChangedOnly && value === PREFERENCE_DEFAULTS[key]) {
+    if (value !== PREFERENCE_DEFAULTS[key]) {
+      setSettingResetSnapshot((snapshot) => (snapshot?.key === key ? null : snapshot));
+    } else if (showChangedOnly) {
       const focusedSetting = document.activeElement?.closest(`[data-appearance-setting="${key}"]`);
       if (focusedSetting?.getAttribute("role") === "listbox") {
         focusAfterSelect.current = key;
@@ -295,9 +307,25 @@ export function LayoutControls() {
       changedOnlyFilter.current?.focus();
     } else {
       const row = trigger.closest("[data-appearance-setting]");
-      if (row) focusAfterSettingReset.current = { key, row };
+      if (row) focusAfterSettingChange.current = { key, row, value: PREFERENCE_DEFAULTS[key] };
     }
     applyPreferences(PREFERENCE_DEFAULTS, [key]);
+    setSettingResetSnapshot({ key, value: appearance[key] });
+  };
+
+  const undoSettingReset = () => {
+    if (!undoableSettingReset) return;
+    invalidateFileRead();
+    const { key, value } = undoableSettingReset;
+    const row = settingsRows.current?.querySelector(`[data-appearance-setting="${key}"]`);
+    if (row && matchesAppearanceFilter(key, filter)) {
+      focusAfterSettingChange.current = { key, row, value };
+    } else {
+      settingsFilterInput.current?.focus();
+    }
+    setSettingResetSnapshot(null);
+    applyPreferences({ [key]: value }, [key]);
+    toast.success(`${appearanceLabels[key]} restored.`);
   };
 
   const renderSettingHeading = (key: PreferenceKey, labelId: string, controlId?: string) => (
@@ -334,6 +362,7 @@ export function LayoutControls() {
     }
 
     const sequence = ++undoSequence.current;
+    setSettingResetSnapshot(null);
     applyPreferences(settings, keys);
     setUndoSnapshot({ kind: "import", appearance, sequence, applied: settings, keys });
     toast.success("Appearance imported.");
@@ -470,6 +499,7 @@ export function LayoutControls() {
     invalidateFileRead();
     if (isDefaultAppearance) return;
     const sequence = ++undoSequence.current;
+    setSettingResetSnapshot(null);
     applyPreferences(PREFERENCE_DEFAULTS);
     setUndoSnapshot({ kind: "reset", appearance, sequence });
   };
@@ -499,7 +529,7 @@ export function LayoutControls() {
           setSettingsFilter("");
           setShowChangedOnly(false);
           focusAfterSelect.current = null;
-          focusAfterSettingReset.current = null;
+          focusAfterSettingChange.current = null;
         }
       }}
     >
@@ -570,7 +600,10 @@ export function LayoutControls() {
               </Label>
             </div>
           </div>
-          <div className="space-y-3 **:data-[slot=toggle-group]:w-full **:data-[slot=toggle-group-item]:flex-1 **:data-[slot=toggle-group-item]:text-xs">
+          <div
+            ref={settingsRows}
+            className="space-y-3 **:data-[slot=toggle-group]:w-full **:data-[slot=toggle-group-item]:flex-1 **:data-[slot=toggle-group-item]:text-xs"
+          >
             <p role="status" className={hasMatchingSettings ? "sr-only" : "text-muted-foreground text-sm"}>
               {!hasMatchingSettings && emptyMessage}
             </p>
@@ -930,6 +963,16 @@ export function LayoutControls() {
                 Undo import
               </Button>
             )}
+            <div className={undoableSettingReset ? "flex flex-wrap items-center justify-between gap-2" : "sr-only"}>
+              <p role="status" className="text-muted-foreground text-xs">
+                {undoableSettingReset && `${appearanceLabels[undoableSettingReset.key]} reset to default.`}
+              </p>
+              {undoableSettingReset && (
+                <Button type="button" size="xs" variant="outline" onClick={undoSettingReset}>
+                  Undo setting reset
+                </Button>
+              )}
+            </div>
             <div>
               <Button
                 ref={restoreDefaultsButton}
