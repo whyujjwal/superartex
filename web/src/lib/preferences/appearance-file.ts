@@ -9,11 +9,13 @@ import {
   SIDEBAR_VARIANT_VALUES,
   UI_SCALE_VALUES,
 } from "./layout";
-import type { PreferenceKey, PreferenceValueMap } from "./preferences-config";
+import { PREFERENCE_DEFAULTS, type PreferenceKey, type PreferenceValueMap } from "./preferences-config";
 import { THEME_MODE_VALUES, THEME_PRESET_VALUES } from "./theme";
 
 const FORMAT = "superartex-appearance";
 const VERSION = 3;
+const CHANGES_FORMAT = "superartex-appearance-changes";
+const CHANGES_VERSION = 1;
 export const MAX_APPEARANCE_FILE_BYTES = 4 * 1024;
 
 const versionOneValues = {
@@ -36,17 +38,31 @@ const valuesByVersion = { 1: versionOneValues, 2: versionTwoValues, [VERSION]: a
 
 const keys = Object.keys(allowedValues) as PreferenceKey[];
 
-// Importing older files leaves any preferences they omit in place.
-export type ImportedAppearanceSettings = Pick<PreferenceValueMap, keyof typeof versionOneValues> &
-  Partial<Pick<PreferenceValueMap, "motion" | "focus_outline">>;
+// Legacy and changes-only files leave any preferences they omit in place.
+export type ImportedAppearanceSettings = Partial<PreferenceValueMap>;
 
 export function serializeAppearanceFile(settings: PreferenceValueMap): string {
   const preferences = Object.fromEntries(keys.map((key) => [key, settings[key]]));
   return `${JSON.stringify({ format: FORMAT, version: VERSION, preferences }, null, 2)}\n`;
 }
 
+export function serializeChangedAppearanceFile(settings: PreferenceValueMap): string | null {
+  const changedKeys = keys.filter(
+    (key) => settings[key] !== PREFERENCE_DEFAULTS[key] && isAllowedPreference(key, settings[key]),
+  );
+  if (!changedKeys.length) return null;
+  const preferences = Object.fromEntries(changedKeys.map((key) => [key, settings[key]]));
+  return `${JSON.stringify({ format: CHANGES_FORMAT, version: CHANGES_VERSION, preferences }, null, 2)}\n`;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isAllowedPreference(key: string, value: unknown) {
+  if (!Object.hasOwn(allowedValues, key) || typeof value !== "string") return false;
+  const accepted: readonly string[] = allowedValues[key as PreferenceKey];
+  return accepted.includes(value);
 }
 
 export function parseAppearanceFile(text: string): ImportedAppearanceSettings | null {
@@ -56,22 +72,24 @@ export function parseAppearanceFile(text: string): ImportedAppearanceSettings | 
   } catch {
     return null;
   }
-  if (
-    !isRecord(file) ||
-    Object.keys(file).length !== 3 ||
-    file.format !== FORMAT ||
-    (file.version !== 1 && file.version !== 2 && file.version !== VERSION)
-  ) {
+  if (!isRecord(file) || Object.keys(file).length !== 3 || !isRecord(file.preferences)) return null;
+  const preferences = file.preferences;
+
+  if (file.format === CHANGES_FORMAT) {
+    if (file.version !== CHANGES_VERSION) return null;
+    const entries = Object.entries(preferences);
+    if (!entries.length || !entries.every(([key, value]) => isAllowedPreference(key, value))) return null;
+    return preferences as ImportedAppearanceSettings;
+  }
+
+  if (file.format !== FORMAT || (file.version !== 1 && file.version !== 2 && file.version !== VERSION)) {
     return null;
   }
 
-  const preferences = file.preferences;
   const requiredKeys = Object.keys(valuesByVersion[file.version]) as PreferenceKey[];
-  if (!isRecord(preferences) || Object.keys(preferences).length !== requiredKeys.length) return null;
+  if (Object.keys(preferences).length !== requiredKeys.length) return null;
   for (const key of requiredKeys) {
-    const accepted: readonly string[] = allowedValues[key];
-    const value = preferences[key];
-    if (!Object.hasOwn(preferences, key) || typeof value !== "string" || !accepted.includes(value)) return null;
+    if (!Object.hasOwn(preferences, key) || !isAllowedPreference(key, preferences[key])) return null;
   }
   return preferences as ImportedAppearanceSettings;
 }

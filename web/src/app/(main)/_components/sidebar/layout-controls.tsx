@@ -19,6 +19,7 @@ import {
   MAX_APPEARANCE_FILE_BYTES,
   parseAppearanceFile,
   serializeAppearanceFile,
+  serializeChangedAppearanceFile,
 } from "@/lib/preferences/appearance-file";
 import {
   type ContentLayout,
@@ -131,6 +132,7 @@ export function LayoutControls() {
   const isChanged = (key: PreferenceKey) => appearance[key] !== PREFERENCE_DEFAULTS[key];
   const isDefaultAppearance = !appearanceKeys.some(isChanged);
   const changedSettingsText = formatChangedAppearanceSettings(appearance);
+  const changedSettingsJson = serializeChangedAppearanceFile(appearance);
   const canUndoReset = undoSnapshot?.kind === "reset" && isDefaultAppearance;
   const undoableImportKeys = getUndoableImportKeys(undoSnapshot, appearance);
   const filter = normalizeAppearanceFilter(settingsFilter);
@@ -337,12 +339,11 @@ export function LayoutControls() {
     toast.success("Appearance imported.");
   };
 
-  const exportSettings = () => {
-    const text = serializeAppearanceFile(appearance);
+  const downloadSettings = (text: string, filename: string) => {
     const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = "superartex-appearance.json";
+    link.download = filename;
     try {
       document.body.appendChild(link);
       link.click();
@@ -795,7 +796,13 @@ export function LayoutControls() {
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <Button type="button" size="sm" variant="outline" className="grow" onClick={exportSettings}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="grow"
+                onClick={() => downloadSettings(serializeAppearanceFile(appearance), "superartex-appearance.json")}
+              >
                 Export JSON
               </Button>
               <Button
@@ -806,6 +813,18 @@ export function LayoutControls() {
                 onClick={(event) => void copySettings(event.currentTarget)}
               >
                 Copy JSON
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="grow"
+                disabled={!changedSettingsJson}
+                onClick={() => {
+                  if (changedSettingsJson) downloadSettings(changedSettingsJson, "superartex-appearance-changes.json");
+                }}
+              >
+                Export changed JSON
               </Button>
               <Button
                 type="button"

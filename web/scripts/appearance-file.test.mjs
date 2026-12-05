@@ -1,6 +1,7 @@
 import ts from "typescript";
 
 import * as layout from "../src/lib/preferences/layout.ts";
+import * as preferenceConfig from "../src/lib/preferences/preferences-config.ts";
 import * as theme from "../src/lib/preferences/theme.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -14,11 +15,13 @@ const code = ts.transpileModule(
 const imports = {
   "@/lib/fonts/registry": { fontRegistry: { geist: {}, inter: {} } },
   "./layout": layout,
+  "./preferences-config": preferenceConfig,
   "./theme": theme,
 };
 const exports = {};
 runInNewContext(code, { exports, require: (name) => imports[name] });
-const { parseAppearanceFile, serializeAppearanceFile } = exports;
+const { parseAppearanceFile, serializeAppearanceFile, serializeChangedAppearanceFile } = exports;
+const { PREFERENCE_DEFAULTS } = preferenceConfig;
 
 const preferences = {
   theme_mode: "system",
@@ -78,4 +81,43 @@ test("appearance import validates every registered preference and rejects a repl
   const replaced = { ...file, preferences: { ...incomplete, unrelated: "dark" } };
   assert.equal(parseAppearanceFile(JSON.stringify(replaced)), null);
   assert.equal(parseAppearanceFile(JSON.stringify({ ...file, preferences: { ...preferences, ui_scale: 1 } })), null);
+});
+
+test("changed appearance export round-trips only registered non-default preferences", () => {
+  const changes = { theme_preset: "tangerine", focus_outline: "strong" };
+  const text = serializeChangedAppearanceFile({
+    ...PREFERENCE_DEFAULTS,
+    ...changes,
+    font: "unregistered",
+    unrelated: "outside the appearance preferences",
+  });
+  assert.deepEqual(JSON.parse(text), { format: "superartex-appearance-changes", version: 1, preferences: changes });
+  assert.deepEqual({ ...parseAppearanceFile(text) }, changes);
+  assert.equal(serializeChangedAppearanceFile(PREFERENCE_DEFAULTS), null);
+  assert.equal(serializeChangedAppearanceFile({ ...PREFERENCE_DEFAULTS, font: "unregistered" }), null);
+});
+
+test("changed appearance import accepts recognized explicit defaults and rejects malformed partial files", () => {
+  const partial = {
+    format: "superartex-appearance-changes",
+    version: 1,
+    preferences: { theme_mode: PREFERENCE_DEFAULTS.theme_mode },
+  };
+  assert.deepEqual({ ...parseAppearanceFile(JSON.stringify(partial)) }, partial.preferences);
+  for (const invalid of [
+    { ...partial, version: "1" },
+    { ...partial, version: 3 },
+    { ...partial, extra: true },
+    { ...partial, preferences: null },
+    { ...partial, preferences: [] },
+    { ...partial, preferences: {} },
+    { ...partial, preferences: { theme_mode: "light", unrelated: "compact" } },
+    { ...partial, preferences: { theme_mode: "unrecognized" } },
+    { ...partial, preferences: { ui_scale: 112.5 } },
+    { ...partial, preferences: { focus_outline: null } },
+    { ...partial, preferences: { ["__proto__"]: "dark" } },
+    { ...partial, preferences: { constructor: "dark" } },
+  ]) {
+    assert.equal(parseAppearanceFile(JSON.stringify(invalid)), null);
+  }
 });
