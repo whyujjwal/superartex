@@ -432,6 +432,7 @@ function ReportPreview({
   const [selectedSection, setSelectedSection] = React.useState("");
   const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
   const selectedHeading = sections[selectedIndex]?.heading;
+  const hasCustomReadingSettings = expanded || wrapCode || textSize !== "standard" || limitLineWidth;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Read the rendered report again when its content changes.
   React.useLayoutEffect(() => {
@@ -500,6 +501,14 @@ function ReportPreview({
     if (!container) return;
     container.scrollTop = 0;
     container.focus({ preventScroll: true });
+  }
+
+  function resetReadingSettings() {
+    if (!hasCustomReadingSettings) return;
+    setExpanded(false);
+    setWrapCode(false);
+    setTextSize("standard");
+    setLimitLineWidth(false);
   }
 
   return (
@@ -597,6 +606,17 @@ function ReportPreview({
           </Button>
           <Button type="button" size="sm" variant="outline" aria-controls={previewId} onClick={jumpToTop}>
             Back to top
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="aria-disabled:opacity-50"
+            aria-controls={previewId}
+            aria-disabled={!hasCustomReadingSettings}
+            onClick={resetReadingSettings}
+          >
+            Reset reading settings
           </Button>
         </div>
       </div>
