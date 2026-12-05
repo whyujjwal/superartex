@@ -26,6 +26,7 @@ function mountPasswordInput(props = {}) {
   const visibilityListeners = new Set();
   const window = new EventTarget();
   const document = {
+    activeElement: null,
     visibilityState: "visible",
     addEventListener(type, listener) {
       if (type === "visibilitychange") visibilityListeners.add(listener);
@@ -88,6 +89,18 @@ function mountPasswordInput(props = {}) {
     },
     timers,
     visibilityListeners,
+    document,
+    keydown({ target = document.activeElement, ...options } = {}) {
+      const event = Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape", ...options });
+      Object.defineProperty(event, "target", { value: target });
+      window.dispatchEvent(event);
+      return event;
+    },
+    keyup(key = "Escape") {
+      window.dispatchEvent(Object.assign(new Event("keyup"), { key }));
+    },
+    keydownListeners: () => getEventListeners(window, "keydown"),
+    keyupListeners: () => getEventListeners(window, "keyup"),
     setVisibility(visibilityState) {
       document.visibilityState = visibilityState;
       for (const listener of visibilityListeners) listener();
@@ -312,6 +325,75 @@ test("printing hides the whole secret control and re-masks it without clearing t
   assert.match(fixture.render().props.className, /(?:^|\s)print:hidden(?:\s|$)/);
 });
 
+test("Escape masks a revealed control only from its focused input or reveal button", () => {
+  const fixture = mountPasswordInput({ value: "synthetic-setup-token", passwordLabel: "setup token" });
+  const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
+  const reveal = () => findElement(fixture.render(), (element) => element.type === "button").props;
+  const group = findElement(fixture.render(), (element) => element.type === "div" && element.props.onBlur);
+  const inputNode = {};
+  const buttonNode = {};
+  const outside = {};
+  const field = {
+    ownerDocument: fixture.document,
+    contains: (node) => node === inputNode || node === buttonNode,
+  };
+  group.props.ref.current = field;
+
+  for (const focused of [inputNode, buttonNode]) {
+    fixture.document.activeElement = focused;
+    assert.equal(fixture.keydown().defaultPrevented, false);
+    clickReveal(reveal());
+    assert.equal(input().type, "text");
+    assert.equal(fixture.keydownListeners().length, 1);
+
+    for (const options of [{ key: "Tab" }, { isComposing: true }, { keyCode: 229 }, { target: outside }]) {
+      assert.equal(fixture.keydown(options).defaultPrevented, false);
+      assert.equal(input().type, "text");
+    }
+    fixture.document.activeElement = outside;
+    assert.equal(fixture.keydown().defaultPrevented, false);
+    assert.equal(input().type, "text");
+
+    fixture.document.activeElement = focused;
+    const escapeEvent = fixture.keydown();
+    assert.equal(escapeEvent.defaultPrevented, true);
+    assert.equal(escapeEvent.cancelBubble, true);
+    assert.equal(input().type, "password");
+    assert.equal(input().value, "synthetic-setup-token");
+    assert.equal(fixture.document.activeElement, focused);
+    assert.equal(fixture.timers.size, 0);
+    const repeat = fixture.keydown({ repeat: true });
+    assert.equal(repeat.defaultPrevented, true);
+    assert.equal(repeat.cancelBubble, true);
+    assert.equal(fixture.keydown({ repeat: true, target: outside }).defaultPrevented, false);
+    const nextFocused = focused === inputNode ? buttonNode : inputNode;
+    group.props.onBlur({ currentTarget: field, relatedTarget: nextFocused });
+    fixture.document.activeElement = nextFocused;
+    fixture.keyup("Tab");
+    assert.equal(fixture.keydown({ repeat: true }).defaultPrevented, true);
+    fixture.keyup();
+    fixture.render();
+    assert.equal(fixture.keydown({ repeat: true }).defaultPrevented, false);
+    assert.equal(fixture.keydownListeners().length, 0);
+    assert.equal(fixture.keyupListeners().length, 0);
+  }
+
+  for (const reset of [
+    () => assert.equal(fixture.keydown().defaultPrevented, false),
+    fixture.blurWindow,
+    () => group.props.onBlur({ currentTarget: field, relatedTarget: outside }),
+  ]) {
+    clickReveal(reveal());
+    assert.equal(input().type, "text");
+    assert.equal(fixture.keydown().defaultPrevented, true);
+    assert.equal(input().type, "password");
+    reset();
+    fixture.render();
+    assert.equal(fixture.keydown({ repeat: true }).defaultPrevented, false);
+    assert.equal(fixture.keydownListeners().length, 0);
+  }
+});
+
 test("a revealed password re-masks after 30 seconds without changing its value", () => {
   const fixture = mountPasswordInput({ value: "synthetic-password" });
   const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
@@ -349,7 +431,7 @@ test("re-revealing after manual or background re-masking gets a fresh 30 seconds
   }
 });
 
-test("unmounting removes the password visibility and print listeners and an active expiry timer", () => {
+test("unmounting removes password visibility, print, and Escape listeners and an active expiry timer", () => {
   const fixture = mountPasswordInput();
   const reveal = findElement(fixture.render(), (element) => element.type === "button").props;
   assert.equal(fixture.timers.size, 0);
@@ -358,8 +440,12 @@ test("unmounting removes the password visibility and print listeners and an acti
   assert.equal(fixture.timers.size, 1);
   assert.equal(fixture.visibilityListeners.size, 1);
   assert.equal(fixture.printListeners().length, 1);
+  assert.equal(fixture.keydownListeners().length, 1);
+  assert.equal(fixture.keyupListeners().length, 1);
   fixture.unmount();
   assert.equal(fixture.timers.size, 0);
   assert.equal(fixture.visibilityListeners.size, 0);
   assert.equal(fixture.printListeners().length, 0);
+  assert.equal(fixture.keydownListeners().length, 0);
+  assert.equal(fixture.keyupListeners().length, 0);
 });

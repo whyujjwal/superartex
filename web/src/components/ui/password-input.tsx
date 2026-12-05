@@ -24,6 +24,8 @@ export function PasswordInput({
 }: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
+  const [escapeHeld, setEscapeHeld] = useState(false);
+  const fieldRef = useRef<HTMLDivElement>(null);
   const pointerVisibility = useRef<boolean | null>(null);
 
   useEffect(() => {
@@ -32,33 +34,68 @@ export function PasswordInput({
       setVisible(false);
     }
 
+    function hideOnWindowBlur() {
+      setEscapeHeld(false);
+      remask();
+    }
+
     function hideOnBackground() {
-      if (document.visibilityState === "hidden") remask();
+      if (document.visibilityState === "hidden") hideOnWindowBlur();
+    }
+
+    function hideOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (!event.repeat && escapeHeld) setEscapeHeld(false);
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      if (!visible && !(escapeHeld && event.repeat)) return;
+      const field = fieldRef.current;
+      const focused = field?.ownerDocument.activeElement;
+      if (!focused || event.target !== focused || !field?.contains(focused)) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      if (visible) {
+        setEscapeHeld(true);
+        remask();
+      }
+    }
+
+    function releaseEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setEscapeHeld(false);
     }
 
     document.addEventListener("visibilitychange", hideOnBackground);
-    window.addEventListener("blur", remask);
+    window.addEventListener("blur", hideOnWindowBlur);
     window.addEventListener("beforeprint", remask);
+    // Capture before the document so an enclosing dialog cannot dismiss the focused field first.
+    const trackEscape = visible || escapeHeld;
+    if (trackEscape) {
+      window.addEventListener("keydown", hideOnEscape, { capture: true });
+      window.addEventListener("keyup", releaseEscape, { capture: true });
+    }
+    const expiry = visible ? setTimeout(() => setVisible(false), PASSWORD_REVEAL_DURATION_MS) : undefined;
     return () => {
       document.removeEventListener("visibilitychange", hideOnBackground);
-      window.removeEventListener("blur", remask);
+      window.removeEventListener("blur", hideOnWindowBlur);
       window.removeEventListener("beforeprint", remask);
+      if (trackEscape) {
+        window.removeEventListener("keydown", hideOnEscape, { capture: true });
+        window.removeEventListener("keyup", releaseEscape, { capture: true });
+      }
+      clearTimeout(expiry);
     };
-  }, []);
-
-  useEffect(() => {
-    if (!visible) return;
-
-    const expiry = setTimeout(() => setVisible(false), PASSWORD_REVEAL_DURATION_MS);
-    return () => clearTimeout(expiry);
-  }, [visible]);
+  }, [visible, escapeHeld]);
 
   return (
     <div className="print:hidden">
       <div
+        ref={fieldRef}
         className="relative"
         onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setVisible(false);
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            setEscapeHeld(false);
+            setVisible(false);
+          }
         }}
       >
         <Input
