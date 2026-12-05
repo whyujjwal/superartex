@@ -2,7 +2,16 @@
 
 import * as React from "react";
 
-import { CheckIcon, CopyIcon, DownloadIcon, FileTextIcon, LinkIcon, PrinterIcon, RefreshCwIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CopyIcon,
+  DownloadIcon,
+  FileTextIcon,
+  LinkIcon,
+  PrinterIcon,
+  RefreshCwIcon,
+} from "lucide-react";
 import { createPortal, flushSync } from "react-dom";
 import { toast } from "sonner";
 
@@ -533,8 +542,10 @@ function ReportPreview({
 }) {
   const selectId = React.useId();
   const textSizeId = React.useId();
+  const readingControlsId = React.useId();
   const findShortcutDescriptionId = React.useId();
   const queryInput = React.useRef<HTMLInputElement>(null);
+  const readingControls = React.useRef<HTMLDivElement>(null);
   const shortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
   const shortcutHintId = shortcutsEnabled ? findShortcutDescriptionId : undefined;
   const [expanded, setExpanded] = useReportReaderChoice(REPORT_PREVIEW_EXPANDED_KEY, false, reportToggleChoices);
@@ -551,6 +562,7 @@ function ReportPreview({
     reportToggleChoices,
   );
   const [hasCodeBlocks, setHasCodeBlocks] = React.useState(false);
+  const [readingControlsExpanded, setReadingControlsExpanded] = React.useState(true);
   const [sections, setSections] = React.useState<ReportSection[]>([]);
   const [selectedSection, setSelectedSection] = React.useState("");
   const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
@@ -665,6 +677,14 @@ function ReportPreview({
     setExtraLineSpacing(false);
   }
 
+  function toggleReadingControls(event: React.MouseEvent<HTMLButtonElement>) {
+    const trigger = event.currentTarget;
+    if (readingControlsExpanded && readingControls.current?.contains(trigger.ownerDocument.activeElement)) {
+      trigger.focus({ preventScroll: true });
+    }
+    setReadingControlsExpanded((current) => !current);
+  }
+
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -710,79 +730,97 @@ function ReportPreview({
           </div>
         )}
         <div className="ms-auto flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor={textSizeId} className="font-medium text-sm">
-              Report text size
-            </label>
-            <NativeSelect
-              id={textSizeId}
-              size="sm"
-              className="w-28 min-w-0 max-w-full"
-              aria-controls={previewId}
-              value={textSize}
-              onChange={(event) => {
-                const next = reportTextSizeValues.find((value) => value === event.currentTarget.value);
-                if (next) setTextSize(next);
-              }}
-            >
-              {reportTextSizes.map(({ label, value }) => (
-                <NativeSelectOption key={value} value={value}>
-                  {label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </div>
-          <Toggle
+          <Button
+            type="button"
             size="sm"
             variant="outline"
-            aria-controls={previewId}
-            pressed={extraLineSpacing}
-            onPressedChange={setExtraLineSpacing}
+            aria-expanded={readingControlsExpanded}
+            aria-controls={readingControlsId}
+            onClick={toggleReadingControls}
           >
-            Extra line spacing
-          </Toggle>
-          <Toggle
-            size="sm"
-            variant="outline"
-            aria-controls={previewId}
-            pressed={limitLineWidth}
-            onPressedChange={setLimitLineWidth}
+            Reading controls
+            <ChevronDownIcon aria-hidden="true" className={readingControlsExpanded ? "rotate-180" : undefined} />
+          </Button>
+          <div
+            id={readingControlsId}
+            ref={readingControls}
+            hidden={!readingControlsExpanded}
+            className={readingControlsExpanded ? "flex flex-wrap items-center gap-2" : undefined}
           >
-            Limit line width
-          </Toggle>
-          {hasCodeBlocks && (
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor={textSizeId} className="font-medium text-sm">
+                Report text size
+              </label>
+              <NativeSelect
+                id={textSizeId}
+                size="sm"
+                className="w-28 min-w-0 max-w-full"
+                aria-controls={previewId}
+                value={textSize}
+                onChange={(event) => {
+                  const next = reportTextSizeValues.find((value) => value === event.currentTarget.value);
+                  if (next) setTextSize(next);
+                }}
+              >
+                {reportTextSizes.map(({ label, value }) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </div>
             <Toggle
               size="sm"
               variant="outline"
               aria-controls={previewId}
-              pressed={wrapCode}
-              onPressedChange={setWrapCode}
+              pressed={extraLineSpacing}
+              onPressedChange={setExtraLineSpacing}
             >
-              Wrap code lines
+              Extra line spacing
             </Toggle>
-          )}
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            aria-controls={previewId}
-            onClick={() => setExpanded(!expanded)}
-          >
-            {expanded ? "Compact preview" : "Expand preview"}
-          </Button>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              pressed={limitLineWidth}
+              onPressedChange={setLimitLineWidth}
+            >
+              Limit line width
+            </Toggle>
+            {hasCodeBlocks && (
+              <Toggle
+                size="sm"
+                variant="outline"
+                aria-controls={previewId}
+                pressed={wrapCode}
+                onPressedChange={setWrapCode}
+              >
+                Wrap code lines
+              </Toggle>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? "Compact preview" : "Expand preview"}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="aria-disabled:opacity-50"
+              aria-controls={previewId}
+              aria-disabled={!hasCustomReadingSettings}
+              onClick={resetReadingSettings}
+            >
+              Reset reading settings
+            </Button>
+          </div>
           <Button type="button" size="sm" variant="outline" aria-controls={previewId} onClick={jumpToTop}>
             Back to top
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="aria-disabled:opacity-50"
-            aria-controls={previewId}
-            aria-disabled={!hasCustomReadingSettings}
-            onClick={resetReadingSettings}
-          >
-            Reset reading settings
           </Button>
         </div>
       </div>
