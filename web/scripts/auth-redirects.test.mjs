@@ -47,10 +47,55 @@ test("an already signed-in visitor can resume the report from the login URL", ()
   assert.equal(proxyLocation(loginPath.replace("/login", "/setup"), "existing-session"), `${origin}/function/tasks`);
 });
 
+test("a report section survives the proxy redirect to sign-in and the return to the report", () => {
+  const sectionPath = `${reportPath}&section=7`;
+  const sectionLogin = `${loginPath}%26section%3D7`;
+  assert.equal(proxyLocation(sectionPath), origin + sectionLogin);
+  assert.equal(proxyLocation(sectionLogin, "existing-session"), origin + sectionPath);
+  assert.equal(redirects.getLoginDestination(new URL(sectionLogin, origin).search), sectionPath);
+  assert.equal(proxyLocation(`${reportPath}&section=7%0A`), `${origin}/login`);
+});
+
 test("return destinations are rebuilt with only the task ID and report tab", () => {
   const unordered = "/function/tasks/detail/?tab=report&id=9223372036854775807";
   const search = new URL(redirects.getLoginPath(unordered), origin).search;
   assert.equal(redirects.getLoginDestination(search), "/function/tasks/detail/?id=9223372036854775807&tab=report");
+});
+
+test("report sections have canonical bounded decimal ordinals", () => {
+  for (const value of ["1", "42", "99999999"]) {
+    assert.equal(redirects.getReportSectionNumber(value), Number(value));
+  }
+  for (const value of [
+    null,
+    "",
+    "0",
+    "01",
+    "100000000",
+    "+1",
+    "-1",
+    "1.5",
+    "1e0",
+    "1/2",
+    "1%32",
+    " 1",
+    "1 ",
+    "1\n",
+    "1\r",
+    "1\u2028",
+    "1\u2029",
+    "١",
+    "１",
+  ]) {
+    assert.equal(redirects.getReportSectionNumber(value), null, JSON.stringify(value));
+  }
+
+  const unordered = "/function/tasks/detail/?section=99999999&tab=report&id=9223372036854775807";
+  const search = new URL(redirects.getLoginPath(unordered), origin).search;
+  assert.equal(
+    redirects.getLoginDestination(search),
+    "/function/tasks/detail/?id=9223372036854775807&tab=report&section=99999999",
+  );
 });
 
 test("login ignores untrusted, ambiguous and unsupported return destinations", () => {
@@ -72,6 +117,18 @@ test("login ignores untrusted, ambiguous and unsupported return destinations", (
     `${path}?id=9223372036854775808&tab=report`,
     `${reportPath}#section`,
     `${reportPath}&other=1`,
+    `${reportPath}&section`,
+    `${reportPath}&section=`,
+    `${reportPath}&section=0`,
+    `${reportPath}&section=07`,
+    `${reportPath}&section=100000000`,
+    `${reportPath}&section=7%0A`,
+    `${reportPath}&section=7%26section%3D8`,
+    `${reportPath}&section=7%3F`,
+    `${reportPath}&section=7%23`,
+    `${reportPath}&section=7&section=8`,
+    `${reportPath}&section=7&other=1`,
+    `${path}?id=42&tab=overview&section=7`,
   ]) {
     assert.equal(redirects.getLoginPath(invalid), "/login", invalid);
     assert.equal(

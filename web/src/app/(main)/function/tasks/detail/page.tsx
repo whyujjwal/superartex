@@ -38,6 +38,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
+import { getReportSectionNumber } from "@/lib/auth-redirects";
+import { setVisibleInterval } from "@/lib/polling";
 import type { LLMProfile, Task } from "@/lib/types";
 
 import { AssetsTab } from "./_tabs/assets-tab";
@@ -51,7 +53,6 @@ import { OverviewTab } from "./_tabs/overview-tab";
 import { ReportTab } from "./_tabs/report-tab";
 import { RetestsTab } from "./_tabs/retests-tab";
 import { SessionsTab } from "./_tabs/sessions-tab";
-import { setVisibleInterval } from "@/lib/polling";
 
 const TABS = [
   { value: "sessions", label: "Sessions" },
@@ -211,6 +212,30 @@ function TaskDetailInner() {
   const searchParams = useSearchParams();
   const id = searchParams.get("id") ?? "";
   const reportEntry = searchParams.get("tab") === "report";
+  const sectionParams = searchParams.getAll("section");
+  const sectionNumber = reportEntry && sectionParams.length === 1 ? getReportSectionNumber(sectionParams[0]) : null;
+  const sectionEntry = sectionNumber === null ? null : `${id}:${sectionNumber}`;
+  const tabsKey = reportEntry ? `report:${id}` : "task-detail";
+  const defaultTab = reportEntry ? "report" : "sessions";
+  const [tabsState, setTabsState] = React.useState<{
+    key: string;
+    sectionEntry: string | null;
+    tab: string;
+    sectionConsumed: boolean;
+  }>({ key: tabsKey, sectionEntry, tab: defaultTab, sectionConsumed: false });
+  if (tabsState.key !== tabsKey || tabsState.sectionEntry !== sectionEntry) {
+    let tab = tabsState.tab;
+    if (tabsState.key !== tabsKey) tab = defaultTab;
+    else if (sectionEntry !== null) tab = "report";
+    setTabsState({ key: tabsKey, sectionEntry, tab, sectionConsumed: false });
+  }
+  const consumeSectionLink = React.useCallback(() => {
+    setTabsState((current) =>
+      current.sectionEntry === sectionEntry && !current.sectionConsumed
+        ? { ...current, sectionConsumed: true }
+        : current,
+    );
+  }, [sectionEntry]);
   const [task, setTask] = React.useState<Task | null>(null);
   const [paused, setPaused] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
@@ -353,8 +378,9 @@ function TaskDetailInner() {
 
   return (
     <Tabs
-      key={reportEntry ? `report:${id}` : "task-detail"}
-      defaultValue={reportEntry ? "report" : "sessions"}
+      key={tabsKey}
+      value={tabsState.tab}
+      onValueChange={(tab) => setTabsState((current) => (current.tab === tab ? current : { ...current, tab }))}
       className="flex flex-1 flex-col gap-0"
     >
       {/* Top fixed area */}
@@ -459,7 +485,11 @@ function TaskDetailInner() {
           <InterceptTab taskId={id} />
         </TabsContent>
         <TabsContent value="report" className="mt-0">
-          <ReportTab taskId={id} />
+          <ReportTab
+            taskId={id}
+            sectionNumber={tabsState.sectionConsumed ? undefined : (sectionNumber ?? undefined)}
+            onSectionLinkConsumed={consumeSectionLink}
+          />
         </TabsContent>
       </div>
     </Tabs>

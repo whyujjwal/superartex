@@ -23,6 +23,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Switch } from "@/components/ui/switch";
 import { Toggle } from "@/components/ui/toggle";
 import { api } from "@/lib/api";
+import { getReportSectionNumber } from "@/lib/auth-redirects";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { cn, copyText } from "@/lib/utils";
 import { REPORT_FIND_SHORTCUT_KEY } from "@/lib/workspace-shortcuts";
@@ -69,11 +70,17 @@ const reportTextSizes = [
 ] as const;
 const reportTextSizeValues = reportTextSizes.map(({ value }) => value);
 
-export function ReportTab({ taskId }: { taskId: string }) {
-  return <TaskReport key={taskId} taskId={taskId} />;
+type ReportTabProps = {
+  taskId: string;
+  sectionNumber?: number;
+  onSectionLinkConsumed?: () => void;
+};
+
+export function ReportTab({ taskId, ...entry }: ReportTabProps) {
+  return <TaskReport key={taskId} taskId={taskId} {...entry} />;
 }
 
-function TaskReport({ taskId }: { taskId: string }) {
+function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabProps) {
   const [state, setState] = React.useState<ReportState>({ status: "loading" });
   const [copiedReport, setCopiedReport] = React.useState<string>();
   const [hidePreviewsByDefault, setHidePreviewsByDefault] = React.useState(false);
@@ -126,6 +133,10 @@ function TaskReport({ taskId }: { taskId: string }) {
     );
     return () => controller.abort();
   }, [taskId, loading, cancelSectionPrint]);
+
+  React.useEffect(() => {
+    if (sectionNumber !== undefined && state.status === "ready" && !report) onSectionLinkConsumed?.();
+  }, [sectionNumber, state.status, report, onSectionLinkConsumed]);
 
   React.useLayoutEffect(() => {
     const hideByDefault = getLocalStorageValue(HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY) === "true";
@@ -192,20 +203,24 @@ function TaskReport({ taskId }: { taskId: string }) {
     toast.success(reportCopySuccess[kind]);
   }
 
-  async function copyReportLink() {
+  async function copyReportLink(section?: { number: number; trigger: HTMLButtonElement }) {
     if (!taskId || !mounted.current) return;
+    const ordinal = section ? getReportSectionNumber(String(section.number)) : null;
+    if (section && (!reportVisible || ordinal === null)) return;
 
     const link = new URL(window.location.origin);
     link.pathname = window.location.pathname;
     link.searchParams.set("id", taskId);
     link.searchParams.set("tab", "report");
+    if (ordinal !== null) link.searchParams.set("section", String(ordinal));
 
-    const ok = await copyText(link.href);
-    if (!mounted.current) return;
+    const generation = copyGeneration.current;
+    const ok = await copyText(link.href, section?.trigger);
+    if (!mounted.current || (section && generation !== copyGeneration.current)) return;
     if (ok) {
-      toast.success("Report link copied");
+      toast.success(section ? "Section link copied" : "Report link copied");
     } else {
-      toast.error("Could not copy the report link");
+      toast.error(section ? "Could not copy the section link" : "Could not copy the report link");
     }
   }
 
@@ -366,7 +381,7 @@ function TaskReport({ taskId }: { taskId: string }) {
               {reportVisible ? "Hide report preview" : "Show report preview"}
             </Button>
           )}
-          <Button type="button" size="sm" variant="outline" onClick={copyReportLink} disabled={!taskId}>
+          <Button type="button" size="sm" variant="outline" onClick={() => void copyReportLink()} disabled={!taskId}>
             <LinkIcon aria-hidden="true" /> Copy report link
           </Button>
           {hasLoaded && (
@@ -430,8 +445,11 @@ function TaskReport({ taskId }: { taskId: string }) {
                 titleId={titleId}
                 preview={preview}
                 previewId={previewId}
+                sectionNumber={sectionNumber}
+                onSectionLinkConsumed={onSectionLinkConsumed}
                 onCopySection={(text, trigger) => void copyReportText(text, "section text", trigger)}
                 onCopyOutline={(text, trigger) => void copyReportText(text, "outline", trigger)}
+                onCopySectionLink={(number, trigger) => void copyReportLink({ number, trigger })}
                 onDownloadSection={(text, sectionNumber) =>
                   downloadReportText(text, "plain text", `${reportFileStem}-section-${sectionNumber}`)
                 }
@@ -607,8 +625,11 @@ function ReportPreview({
   titleId,
   preview,
   previewId,
+  sectionNumber,
+  onSectionLinkConsumed,
   onCopySection,
   onCopyOutline,
+  onCopySectionLink,
   onDownloadSection,
   onPrintSection,
 }: {
@@ -616,8 +637,11 @@ function ReportPreview({
   titleId: string;
   preview: React.RefObject<HTMLElement | null>;
   previewId: string;
+  sectionNumber?: number;
+  onSectionLinkConsumed?: () => void;
   onCopySection: (text: string, trigger: HTMLButtonElement) => void;
   onCopyOutline: (text: string, trigger: HTMLButtonElement) => void;
+  onCopySectionLink: (number: number, trigger: HTMLButtonElement) => void;
   onDownloadSection: (text: string, sectionNumber: number) => void;
   onPrintSection: (text: string, sectionNumber: number) => void;
 }) {
@@ -647,7 +671,8 @@ function ReportPreview({
   );
   const [hasCodeBlocks, setHasCodeBlocks] = React.useState(false);
   const [readingControlsExpanded, setReadingControlsExpanded] = React.useState(true);
-  const [sections, setSections] = React.useState<ReportSection[]>([]);
+  const [outline, setOutline] = React.useState<ReportSection[] | null>(null);
+  const sections = outline ?? [];
   const [sectionFilter, setSectionFilter] = React.useState("");
   const [selectedSection, setSelectedSection] = React.useState("");
   const [previousPosition, setPreviousPosition] = React.useState<ReportScrollPosition | null>(null);
@@ -696,7 +721,7 @@ function ReportPreview({
         level: Number(heading.tagName.slice(1)),
       };
     });
-    setSections(nextSections);
+    setOutline(nextSections);
     setSectionFilter("");
     setSelectedSection("");
     setPreviousPosition(null);
@@ -719,15 +744,30 @@ function ReportPreview({
     heading.focus({ preventScroll: true });
   }
 
-  function navigateToSection(section: ReportSection | undefined) {
+  function navigateToSection(section: ReportSection | undefined, onNavigate?: () => void) {
     const container = preview.current;
     if (!container || !section || !container.contains(section.heading)) return;
 
     const from = { top: container.scrollTop, left: container.scrollLeft };
     // A scoped Find may scroll while applying the new section. Align the heading after it updates.
-    flushSync(() => setSelectedSection(String(section.index)));
+    flushSync(() => {
+      if (!section.normalizedLabel.includes(filterTerm)) setSectionFilter("");
+      setSelectedSection(String(section.index));
+      onNavigate?.();
+    });
     jumpToHeading(section.heading, from);
   }
+
+  const followSectionLink = React.useEffectEvent((section: ReportSection | undefined) => {
+    if (section) navigateToSection(section, onSectionLinkConsumed);
+    else onSectionLinkConsumed?.();
+  });
+
+  React.useLayoutEffect(() => {
+    if (sectionNumber === undefined || outline === null) return;
+    const frame = window.requestAnimationFrame(() => followSectionLink(outline[sectionNumber - 1]));
+    return () => window.cancelAnimationFrame(frame);
+  }, [outline, sectionNumber]);
 
   function getSelectedSectionText() {
     const container = preview.current;
@@ -919,6 +959,19 @@ function ReportPreview({
             </Button>
             <Button type="button" size="sm" variant="outline" disabled={!selectedHeading} onClick={printSection}>
               Print section
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={!selectedHeading}
+              onClick={(event) => {
+                if (selectedHeading && preview.current?.contains(selectedHeading)) {
+                  onCopySectionLink(selectedIndex + 1, event.currentTarget);
+                }
+              }}
+            >
+              Copy section link
             </Button>
             <Button type="button" size="sm" variant="outline" onClick={(event) => copyOutline(event.currentTarget)}>
               Copy report outline
