@@ -407,7 +407,7 @@ function TaskDetailInner() {
         </div>
         <div className="flex items-center justify-between gap-2">
           <p className="min-w-0 truncate text-xs text-muted-foreground">{task.goal}</p>
-          <KeyboardShortcutsDialog showPageSearch={false} />
+          <KeyboardShortcutsDialog showPageSearch={false} showReportFind />
         </div>
         {/* Tabs */}
         <div className="no-scrollbar min-w-0 overflow-x-auto">

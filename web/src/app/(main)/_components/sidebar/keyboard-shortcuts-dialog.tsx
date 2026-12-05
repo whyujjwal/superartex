@@ -20,6 +20,7 @@ import { setLocalStorageValue } from "@/lib/local-storage.client";
 import {
   matchesShortcutHelpKey,
   OPEN_SHORTCUTS_HELP_KEY,
+  REPORT_FIND_SHORTCUT_KEY,
   SEARCH_PAGES_KEY,
   SINGLE_KEY_SHORTCUTS_STORAGE_KEY,
   TOGGLE_SIDEBAR_KEY,
@@ -37,9 +38,20 @@ const shortcuts = [
   { label: "Search pages", key: SEARCH_PAGES_KEY },
   { label: "Toggle sidebar", key: TOGGLE_SIDEBAR_KEY },
   { label: "Open keyboard shortcuts", key: OPEN_SHORTCUTS_HELP_KEY },
+  {
+    label: "Find in report",
+    key: REPORT_FIND_SHORTCUT_KEY,
+    description: "Focus the report preview in the Report tab first.",
+  },
 ];
 
-export function KeyboardShortcutsDialog({ showPageSearch = true }: { showPageSearch?: boolean }) {
+export function KeyboardShortcutsDialog({
+  showPageSearch = true,
+  showReportFind = false,
+}: {
+  showPageSearch?: boolean;
+  showReportFind?: boolean;
+}) {
   const switchId = useId();
   const singleKeySwitchId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -51,6 +63,7 @@ export function KeyboardShortcutsDialog({ showPageSearch = true }: { showPageSea
   const availableShortcuts = shortcuts.filter(({ key }) => {
     if (key === SEARCH_PAGES_KEY) return showPageSearch;
     if (key === OPEN_SHORTCUTS_HELP_KEY) return singleKeyShortcutsActive;
+    if (key === REPORT_FIND_SHORTCUT_KEY) return showReportFind && singleKeyShortcutsActive;
     return true;
   });
 
@@ -119,11 +132,11 @@ export function KeyboardShortcutsDialog({ showPageSearch = true }: { showPageSea
         </div>
         {shortcutsEnabled && (
           <dl className="divide-y divide-border">
-            {availableShortcuts.map(({ label, key }) => (
+            {availableShortcuts.map(({ label, key, description }) => (
               <div key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
                 <dt className="font-medium">{label}</dt>
                 <dd className="flex items-center gap-1.5">
-                  {key === OPEN_SHORTCUTS_HELP_KEY ? (
+                  {key === OPEN_SHORTCUTS_HELP_KEY || key === REPORT_FIND_SHORTCUT_KEY ? (
                     <Kbd>{key}</Kbd>
                   ) : (
                     <>
@@ -133,6 +146,7 @@ export function KeyboardShortcutsDialog({ showPageSearch = true }: { showPageSea
                     </>
                   )}
                 </dd>
+                {description && <dd className="basis-full text-muted-foreground text-xs">{description}</dd>}
               </div>
             ))}
           </dl>
