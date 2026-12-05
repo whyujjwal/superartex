@@ -50,7 +50,7 @@ import { copyText } from "@/lib/utils";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 import { AppearanceChangesPreview, useAppearanceReview } from "./appearance-changes-preview";
-import { appearanceLabels } from "./appearance-labels";
+import { appearanceLabels, matchesAppearanceFilter, normalizeAppearanceFilter } from "./appearance-labels";
 import { PasteAppearanceJson } from "./paste-appearance-json";
 
 const appearanceKeys = Object.keys(PREFERENCE_DEFAULTS) as PreferenceKey[];
@@ -127,9 +127,9 @@ export function LayoutControls() {
   const isDefaultAppearance = !appearanceKeys.some(isChanged);
   const canUndoReset = undoSnapshot?.kind === "reset" && isDefaultAppearance;
   const undoableImportKeys = getUndoableImportKeys(undoSnapshot, appearance);
-  const filter = settingsFilter.trim().toLowerCase();
+  const filter = normalizeAppearanceFilter(settingsFilter);
   const matchesFilter = (key: PreferenceKey) =>
-    appearanceLabels[key].toLowerCase().includes(filter) && (!showChangedOnly || isChanged(key));
+    matchesAppearanceFilter(key, filter) && (!showChangedOnly || isChanged(key));
   const hasMatchingSettings = appearanceKeys.some(matchesFilter);
   let emptyMessage = "No appearance settings match.";
   if (showChangedOnly) {
@@ -514,6 +514,7 @@ export function LayoutControls() {
                 id={`${appearanceId}-filter`}
                 type="search"
                 autoComplete="off"
+                placeholder="Name or option"
                 className="appearance-none pe-9 [&::-webkit-search-cancel-button]:hidden"
                 value={settingsFilter}
                 onChange={(event) => setSettingsFilter(event.currentTarget.value)}

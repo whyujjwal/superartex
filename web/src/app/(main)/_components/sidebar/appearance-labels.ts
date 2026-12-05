@@ -40,3 +40,17 @@ const appearanceOptions: Record<PreferenceKey, readonly { value: string; label: 
 export function appearanceValueLabel(key: PreferenceKey, value: string) {
   return appearanceOptions[key].find((option) => option.value === value)?.label ?? value;
 }
+
+export function normalizeAppearanceFilter(text: string) {
+  return text
+    .toLowerCase()
+    .replace(/[-\s]+/g, " ")
+    .trim();
+}
+
+export function matchesAppearanceFilter(key: PreferenceKey, normalizedFilter: string) {
+  return (
+    normalizeAppearanceFilter(appearanceLabels[key]).includes(normalizedFilter) ||
+    appearanceOptions[key].some(({ label }) => normalizeAppearanceFilter(label).includes(normalizedFilter))
+  );
+}
