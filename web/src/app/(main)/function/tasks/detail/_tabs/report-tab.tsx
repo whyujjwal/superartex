@@ -32,7 +32,7 @@ import { REPORT_FIND_SHORTCUT_KEY, ReportFind } from "./report-find";
 type ReportSnapshot = { text: string; loadedAt: Date };
 type ReportState =
   | { status: "loading" | "error"; snapshot?: ReportSnapshot }
-  | { status: "ready"; snapshot: ReportSnapshot };
+  | { status: "ready"; snapshot: ReportSnapshot; refreshMessage?: "Report updated." | "Report is unchanged." };
 type ReportFormat = "markdown" | "plain text";
 type ReportSection = {
   id: string;
@@ -93,6 +93,8 @@ function TaskReport({ taskId }: { taskId: string }) {
   const { snapshot } = state;
   const loading = state.status === "loading";
   const hasLoaded = snapshot !== undefined;
+  const refreshMessage = state.status === "ready" ? state.refreshMessage : undefined;
+  const refreshStatus = loading && hasLoaded ? "Refreshing report…" : refreshMessage;
   const report = snapshot?.text ?? "";
   const reportVisible = Boolean(report) && previewHidden === false;
   const safeTaskId = taskId.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 80) || "unknown";
@@ -108,7 +110,12 @@ function TaskReport({ taskId }: { taskId: string }) {
       (text) => {
         if (controller.signal.aborted) return;
         cancelSectionPrint();
-        setState({ status: "ready", snapshot: { text, loadedAt: new Date() } });
+        const loadedAt = new Date();
+        setState(({ snapshot: previous }) => ({
+          status: "ready",
+          snapshot: { text, loadedAt },
+          refreshMessage: previous && (previous.text === text ? "Report is unchanged." : "Report updated."),
+        }));
       },
       () => {
         if (controller.signal.aborted) return;
@@ -406,11 +413,9 @@ function TaskReport({ taskId }: { taskId: string }) {
             </time>
           </p>
         )}
-        {hasLoaded && loading && (
-          <p role="status" className="mb-2 text-muted-foreground text-sm">
-            Refreshing report…
-          </p>
-        )}
+        <p role="status" className={refreshStatus ? "mb-2 text-muted-foreground text-sm" : "sr-only"}>
+          {refreshStatus}
+        </p>
         {hasLoaded && state.status === "error" && (
           <p role="alert" className="mb-2 text-destructive text-sm">
             Unable to refresh the report.{reportVisible && " Showing the previous report."}
