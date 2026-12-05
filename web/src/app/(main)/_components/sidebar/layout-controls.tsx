@@ -60,15 +60,43 @@ import {
 import { PasteAppearanceJson } from "./paste-appearance-json";
 
 const appearanceKeys = Object.keys(PREFERENCE_DEFAULTS) as PreferenceKey[];
+const SAVED_APPEARANCE_KEY = "superartex-saved-appearance";
 
+type ImportOrigin = "file" | "paste" | "saved";
+type ImportReview = { settings: ImportedAppearanceSettings } & ({ origin: "file"; name: string } | { origin: "saved" });
+type StoredAppearance =
+  | { status: "saved"; settings: ImportedAppearanceSettings }
+  | { status: "empty" | "invalid" | "unavailable" };
 type UndoSnapshot = { appearance: PreferenceValueMap; sequence: number } & (
   | { kind: "reset" }
-  | { kind: "import"; applied: ImportedAppearanceSettings; keys: PreferenceKey[] }
+  | { kind: "import"; applied: ImportedAppearanceSettings; keys: PreferenceKey[]; origin: ImportOrigin }
 );
 type SettingResetSnapshot = { key: PreferenceKey; value: PreferenceValueMap[PreferenceKey] };
 
 function getUndoableImportKeys(snapshot: UndoSnapshot | null, appearance: PreferenceValueMap) {
   return snapshot?.kind === "import" ? snapshot.keys.filter((key) => appearance[key] === snapshot.applied[key]) : [];
+}
+
+function parseSavedAppearance(text: string) {
+  if (
+    text.length > MAX_APPEARANCE_FILE_BYTES ||
+    new TextEncoder().encode(text).byteLength > MAX_APPEARANCE_FILE_BYTES
+  ) {
+    return null;
+  }
+  const settings = parseAppearanceFile(text);
+  return settings && appearanceKeys.every((key) => settings[key] !== undefined) ? settings : null;
+}
+
+function readSavedAppearance(): StoredAppearance {
+  try {
+    const text = window.localStorage.getItem(SAVED_APPEARANCE_KEY);
+    if (text === null) return { status: "empty" };
+    const settings = parseSavedAppearance(text);
+    return settings ? { status: "saved", settings } : { status: "invalid" };
+  } catch {
+    return { status: "unavailable" };
+  }
 }
 
 export function LayoutControls() {
@@ -113,6 +141,8 @@ export function LayoutControls() {
   const appearanceOpen = useRef(false);
   const importInput = useRef<HTMLInputElement>(null);
   const importButton = useRef<HTMLButtonElement>(null);
+  const saveAppearanceButton = useRef<HTMLButtonElement>(null);
+  const reviewSavedButton = useRef<HTMLButtonElement>(null);
   const cancelFileImportButton = useRef<HTMLButtonElement>(null);
   const importReviewSection = useRef<HTMLElement>(null);
   const importReviewHeading = useRef<HTMLHeadingElement>(null);
@@ -128,8 +158,9 @@ export function LayoutControls() {
   const [showChangedOnly, setShowChangedOnly] = useState(false);
   const [isImportDragOver, setIsImportDragOver] = useState(false);
   const [isReadingImport, setIsReadingImport] = useState(false);
-  const [importReview, setImportReview] = useState<{ name: string; settings: ImportedAppearanceSettings } | null>(null);
-  const fileReview = useAppearanceReview(appearance, importReview?.settings ?? null);
+  const [importReview, setImportReview] = useState<ImportReview | null>(null);
+  const [savedAppearanceStatus, setSavedAppearanceStatus] = useState<StoredAppearance["status"]>("empty");
+  const appearanceReview = useAppearanceReview(appearance, importReview?.settings ?? null);
   const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
   const [settingResetSnapshot, setSettingResetSnapshot] = useState<SettingResetSnapshot | null>(null);
   const isChanged = (key: PreferenceKey) => appearance[key] !== PREFERENCE_DEFAULTS[key];
@@ -353,7 +384,11 @@ export function LayoutControls() {
     setIsReadingImport(false);
   };
 
-  const applyImportedSettings = (settings: ImportedAppearanceSettings, selectedKeys: PreferenceKey[]) => {
+  const applyImportedSettings = (
+    settings: ImportedAppearanceSettings,
+    selectedKeys: PreferenceKey[],
+    origin: ImportOrigin = "paste",
+  ) => {
     invalidateFileRead();
     const keys = selectedKeys.filter((key) => settings[key] !== undefined && settings[key] !== appearance[key]);
     if (!keys.length) {
@@ -364,8 +399,66 @@ export function LayoutControls() {
     const sequence = ++undoSequence.current;
     setSettingResetSnapshot(null);
     applyPreferences(settings, keys);
-    setUndoSnapshot({ kind: "import", appearance, sequence, applied: settings, keys });
-    toast.success("Appearance imported.");
+    setUndoSnapshot({ kind: "import", appearance, sequence, applied: settings, keys, origin });
+    toast.success(origin === "saved" ? "Saved appearance applied." : "Appearance imported.");
+  };
+
+  const refreshSavedAppearance = () => {
+    const stored = readSavedAppearance();
+    setSavedAppearanceStatus(stored.status);
+    return stored;
+  };
+
+  const saveCurrentAppearance = () => {
+    const text = serializeAppearanceFile(appearance);
+    if (!parseSavedAppearance(text)) {
+      toast.error("Could not save the current appearance.");
+      return;
+    }
+    const stored = readSavedAppearance();
+    if (stored.status === "saved" && savedAppearanceStatus !== "saved") {
+      setSavedAppearanceStatus("saved");
+      toast.error("A saved appearance already exists. Choose Update saved appearance.");
+      return;
+    }
+    try {
+      window.localStorage.setItem(SAVED_APPEARANCE_KEY, text);
+    } catch {
+      toast.error("Could not save appearance in this browser.");
+      return;
+    }
+    setSavedAppearanceStatus("saved");
+    if (importReview?.origin === "saved") {
+      setImportReview(null);
+      saveAppearanceButton.current?.focus();
+    }
+    toast.success("Current appearance saved.");
+  };
+
+  const reviewSavedAppearance = () => {
+    const stored = refreshSavedAppearance();
+    if (stored.status !== "saved") {
+      if (importReview?.origin === "saved") setImportReview(null);
+      saveAppearanceButton.current?.focus();
+      toast.error("Could not read saved appearance.");
+      return;
+    }
+    invalidateFileRead();
+    appearanceReview.resetSelection();
+    setImportReview({ origin: "saved", settings: stored.settings });
+  };
+
+  const removeSavedAppearance = () => {
+    try {
+      window.localStorage.removeItem(SAVED_APPEARANCE_KEY);
+    } catch {
+      toast.error("Could not remove saved appearance.");
+      return;
+    }
+    setSavedAppearanceStatus("empty");
+    if (importReview?.origin === "saved") setImportReview(null);
+    saveAppearanceButton.current?.focus();
+    toast.success("Saved appearance removed.");
   };
 
   const downloadSettings = (text: string, filename: string) => {
@@ -443,8 +536,8 @@ export function LayoutControls() {
       toast.error("Choose a valid SUPERARTEX appearance JSON file.");
       return;
     }
-    fileReview.resetSelection();
-    setImportReview({ name: file.name, settings });
+    appearanceReview.resetSelection();
+    setImportReview({ origin: "file", name: file.name, settings });
   };
 
   const chooseImportFile = (input: HTMLInputElement) => {
@@ -479,9 +572,12 @@ export function LayoutControls() {
     );
   };
 
+  const getReviewTrigger = (origin?: ImportOrigin) =>
+    origin === "saved" ? (reviewSavedButton.current ?? saveAppearanceButton.current) : importButton.current;
+
   const closeImportReview = () => {
     setImportReview(null);
-    importButton.current?.focus();
+    getReviewTrigger(importReview?.origin)?.focus();
   };
 
   const cancelFileImport = () => {
@@ -489,9 +585,9 @@ export function LayoutControls() {
     closeImportReview();
   };
 
-  const applyFileImport = () => {
-    if (!importReview || !fileReview.canApply) return;
-    applyImportedSettings(importReview.settings, fileReview.selectedKeys);
+  const applyImportReview = () => {
+    if (!importReview || !appearanceReview.canApply) return;
+    applyImportedSettings(importReview.settings, appearanceReview.selectedKeys, importReview.origin);
     closeImportReview();
   };
 
@@ -513,8 +609,8 @@ export function LayoutControls() {
     const isImport = undoSnapshot.kind === "import";
     applyPreferences(undoSnapshot.appearance, isImport ? undoableImportKeys : appearanceKeys);
     setUndoSnapshot(null);
-    const focusTarget = isImport ? importButton : restoreDefaultsButton;
-    focusTarget.current?.focus();
+    const focusTarget = isImport ? getReviewTrigger(undoSnapshot.origin) : restoreDefaultsButton.current;
+    focusTarget?.focus();
     toast.success("Previous appearance restored.");
   };
 
@@ -522,7 +618,9 @@ export function LayoutControls() {
     <Popover
       onOpenChange={(open) => {
         appearanceOpen.current = open;
-        if (!open) {
+        if (open) {
+          refreshSavedAppearance();
+        } else {
           invalidateFileRead();
           setImportReview(null);
           setIsImportDragOver(false);
@@ -926,6 +1024,40 @@ export function LayoutControls() {
                 </Button>
               )}
             </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                ref={saveAppearanceButton}
+                type="button"
+                size="sm"
+                variant="outline"
+                className="grow"
+                onClick={saveCurrentAppearance}
+              >
+                {savedAppearanceStatus === "saved" ? "Update saved appearance" : "Save current appearance"}
+              </Button>
+              {savedAppearanceStatus === "saved" && (
+                <Button
+                  ref={reviewSavedButton}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="grow"
+                  onClick={reviewSavedAppearance}
+                >
+                  Review saved appearance
+                </Button>
+              )}
+              {(savedAppearanceStatus === "saved" || savedAppearanceStatus === "invalid") && (
+                <Button type="button" size="sm" variant="ghost" onClick={removeSavedAppearance}>
+                  Remove saved appearance
+                </Button>
+              )}
+              {savedAppearanceStatus === "invalid" && (
+                <p role="status" className="basis-full text-muted-foreground text-xs">
+                  Saved appearance data is invalid.
+                </p>
+              )}
+            </div>
             {importReview ? (
               <section
                 ref={importReviewSection}
@@ -938,15 +1070,17 @@ export function LayoutControls() {
                   tabIndex={-1}
                   className="font-medium"
                 >
-                  Review appearance import
+                  {importReview.origin === "saved" ? "Review saved appearance" : "Review appearance import"}
                 </h5>
-                <p className="wrap-anywhere text-muted-foreground text-xs">{importReview.name}</p>
-                <AppearanceChangesPreview review={fileReview} />
+                {importReview.origin === "file" && (
+                  <p className="wrap-anywhere text-muted-foreground text-xs">{importReview.name}</p>
+                )}
+                <AppearanceChangesPreview review={appearanceReview} />
                 <div className="flex flex-wrap justify-end gap-2">
                   <Button type="button" size="sm" variant="outline" onClick={closeImportReview}>
                     Cancel
                   </Button>
-                  <Button type="button" size="sm" onClick={applyFileImport} disabled={!fileReview.canApply}>
+                  <Button type="button" size="sm" onClick={applyImportReview} disabled={!appearanceReview.canApply}>
                     Apply settings
                   </Button>
                 </div>
