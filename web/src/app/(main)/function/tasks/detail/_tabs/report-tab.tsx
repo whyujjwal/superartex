@@ -32,7 +32,7 @@ import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 import { ReportFind } from "./report-find";
 
-type ReportSnapshot = { text: string; loadedAt: Date };
+type ReportSnapshot = { text: string; loadedAt: Date; markedPosition: ReportScrollPosition | null };
 type ReportState =
   | { status: "loading" | "error"; snapshot?: ReportSnapshot }
   | { status: "ready"; snapshot: ReportSnapshot; refreshMessage?: "Report updated." | "Report is unchanged." };
@@ -140,7 +140,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
         const loadedAt = new Date();
         setState(({ snapshot: previous }) => ({
           status: "ready",
-          snapshot: { text, loadedAt },
+          snapshot: { text, loadedAt, markedPosition: previous?.text === text ? previous.markedPosition : null },
           refreshMessage: previous && (previous.text === text ? "Report is unchanged." : "Report updated."),
         }));
       },
@@ -356,6 +356,14 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     else if (!reportPrivacy.hideInBackground || document.visibilityState !== "hidden") setPreviewHidden(false);
   }
 
+  function changeReadingMark(markedPosition: ReportScrollPosition | null) {
+    setState((current) => {
+      const currentSnapshot = current.snapshot;
+      if (!currentSnapshot || currentSnapshot.text !== report) return current;
+      return { ...current, snapshot: { ...currentSnapshot, markedPosition } };
+    });
+  }
+
   function hidePreviewFromShortcut() {
     flushSync(hidePreview);
     previewDisclosure.current?.focus();
@@ -509,6 +517,8 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
                 sectionNumber={sectionNumber}
                 onSectionLinkConsumed={onSectionLinkConsumed}
                 onHidePreview={hidePreviewFromShortcut}
+                markedPosition={snapshot?.markedPosition ?? null}
+                onReadingMarkChange={changeReadingMark}
                 onCopySection={(text, trigger) => void copyReportText(text, "section text", trigger)}
                 onCopyOutline={(text, trigger) => void copyReportText(text, "outline", trigger)}
                 onDownloadOutline={(text) => downloadReportText(text, "plain text", `${reportFileStem}-outline`)}
@@ -694,6 +704,8 @@ function ReportPreview({
   sectionNumber,
   onSectionLinkConsumed,
   onHidePreview,
+  markedPosition,
+  onReadingMarkChange,
   onCopySection,
   onCopyOutline,
   onDownloadOutline,
@@ -709,6 +721,8 @@ function ReportPreview({
   sectionNumber?: number;
   onSectionLinkConsumed?: () => void;
   onHidePreview: () => void;
+  markedPosition: ReportScrollPosition | null;
+  onReadingMarkChange: (position: ReportScrollPosition | null) => void;
   onCopySection: (text: string, trigger: HTMLButtonElement) => void;
   onCopyOutline: (text: string, trigger: HTMLButtonElement) => void;
   onDownloadOutline: (text: string) => void;
@@ -765,6 +779,7 @@ function ReportPreview({
   const [topLevelOnly, setTopLevelOnly] = React.useState(false);
   const [selectedSection, setSelectedSection] = React.useState("");
   const [previousPosition, setPreviousPosition] = React.useState<ReportScrollPosition | null>(null);
+  const [readingMarkStatus, setReadingMarkStatus] = React.useState("");
   const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
   const filterTerm = normalizeSectionFilter(sectionFilter);
   // Skip a leading Markdown H1 when finding the section level. Another H1 still makes that level eligible.
@@ -828,6 +843,7 @@ function ReportPreview({
     setSectionFilter("");
     setSelectedSection("");
     setPreviousPosition(null);
+    setReadingMarkStatus("");
     return observeReportTables(container);
   }, [preview, report]);
 
@@ -957,6 +973,28 @@ function ReportPreview({
     container.scrollLeft = previousPosition.left;
     setPreviousPosition(null);
     focusReportPreview(container);
+  }
+
+  function markReadingPosition() {
+    const container = preview.current;
+    if (!container) return;
+    onReadingMarkChange({ top: container.scrollTop, left: container.scrollLeft });
+    setReadingMarkStatus(markedPosition ? "Reading mark updated." : "Reading position marked.");
+  }
+
+  function returnToMarkedPosition() {
+    const container = preview.current;
+    if (!container || !markedPosition) return;
+    const from = { top: container.scrollTop, left: container.scrollLeft };
+    container.scrollLeft = markedPosition.left;
+    jumpPreviewTo(container, markedPosition.top, from);
+    focusReportPreview(container);
+  }
+
+  function clearReadingMark() {
+    if (!markedPosition) return;
+    onReadingMarkChange(null);
+    setReadingMarkStatus("Reading mark cleared.");
   }
 
   function handlePreviewShortcut(event: React.KeyboardEvent<HTMLElement>) {
@@ -1241,6 +1279,33 @@ function ReportPreview({
             >
               Reset reading settings
             </Button>
+            <Button type="button" size="sm" variant="outline" aria-controls={previewId} onClick={markReadingPosition}>
+              Mark reading position
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="aria-disabled:opacity-50"
+              aria-controls={previewId}
+              aria-disabled={markedPosition === null}
+              onClick={returnToMarkedPosition}
+            >
+              Return to marked position
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="aria-disabled:opacity-50"
+              aria-disabled={markedPosition === null}
+              onClick={clearReadingMark}
+            >
+              Clear reading mark
+            </Button>
+            <p role="status" className="sr-only">
+              {readingMarkStatus}
+            </p>
           </div>
           <Button
             type="button"
