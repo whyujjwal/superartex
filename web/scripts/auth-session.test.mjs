@@ -17,6 +17,7 @@ function compile(path) {
 const compiled = compile("../src/lib/auth.ts");
 const currentUserHook = compile("../src/hooks/use-current-user.ts");
 const accountSwitcher = compile("../src/app/(main)/_components/sidebar/account-switcher.tsx");
+const signOutDialog = compile("../src/app/(main)/_components/sidebar/sign-out-dialog.tsx");
 
 function createSession(mock = false, protocol = "http:") {
   const exports = {};
@@ -221,6 +222,7 @@ function findElement(element, matches) {
 test("the account menu keeps its selection by ID and displays the latest details for that ID", () => {
   const exports = {};
   let selection;
+  let signOutPromptOpened = false;
   const imports = {
     react: {
       useState(initial) {
@@ -250,6 +252,14 @@ test("the account menu keeps its selection by ID and displays the latest details
     },
     "./change-password-dialog": { ChangePasswordDialog: "dialog", useChangePasswordDialog: () => ({}) },
     "./session-expiry-label": { SessionExpiryLabel: "span" },
+    "./sign-out-dialog": {
+      SignOutDialog: "alertdialog",
+      useSignOutDialog: () => ({
+        openFromMenu: () => {
+          signOutPromptOpened = true;
+        },
+      }),
+    },
   };
   runInNewContext(accountSwitcher, { exports, require: (name) => imports[name] });
   const render = (users) => exports.AccountSwitcher({ users });
@@ -263,6 +273,13 @@ test("the account menu keeps its selection by ID and displays the latest details
   const first = account("1", "First Account");
   const second = account("2", "Second Account");
   const initial = render([first, second]);
+  const signOut = findElement(
+    initial,
+    (element) => element.type === "menuitem" && Children.toArray(element.props.children).includes("Sign out"),
+  );
+  assert.equal(signOut.props.onClick, undefined);
+  signOut.props.onSelect();
+  assert.equal(signOutPromptOpened, true);
   const updatedFirst = account("1", "Updated First");
   const updatedTrigger = trigger(render([updatedFirst, second]));
   assert.equal(updatedTrigger.props.title, updatedFirst.name);
@@ -276,6 +293,58 @@ test("the account menu keeps its selection by ID and displays the latest details
   assert.equal(row(next, updatedFirst.name).props["aria-current"], undefined);
   assert.equal(trigger(render([updatedFirst])).props.title, updatedFirst.name);
   assert.equal(render([]), null);
+});
+
+test("the sign-out confirmation restores idle focus on cancellation and clears the session once on confirmation", () => {
+  const exports = {};
+  const session = createSession();
+  const location = { href: "/function/tasks" };
+  const body = {};
+  const ownerDocument = { body, activeElement: body };
+  const trigger = {
+    isConnected: true,
+    ownerDocument,
+    focus() {
+      ownerDocument.activeElement = this;
+    },
+  };
+  const imports = {
+    react: { useRef: (current) => ({ current }) },
+    "react/jsx-runtime": jsxRuntime,
+    "@/components/ui/alert-dialog": {
+      AlertDialog: "dialog",
+      AlertDialogAction: "button",
+      AlertDialogCancel: "button",
+      AlertDialogContent: "section",
+      AlertDialogDescription: "p",
+      AlertDialogFooter: "footer",
+      AlertDialogHeader: "header",
+      AlertDialogTitle: "h2",
+    },
+    "@/lib/auth": { auth: session.auth },
+  };
+  runInNewContext(signOutDialog, { exports, require: (name) => imports[name], window: { location } });
+
+  const view = exports.SignOutDialog({ open: true, returnFocusRef: { current: trigger } });
+  const content = findElement(view, (element) => element.type === "section");
+  const confirm = findElement(view, (element) => element.type === "button" && element.props.children === "Sign out");
+  assert.equal(session.removals, 0);
+  const close = new Event("close", { cancelable: true });
+  content.props.onCloseAutoFocus(close);
+  assert.equal(close.defaultPrevented, true);
+  assert.equal(ownerDocument.activeElement, trigger);
+  assert.equal(session.removals, 0);
+  assert.equal(location.href, "/function/tasks");
+
+  content.props.onOpenAutoFocus();
+  ownerDocument.activeElement = body;
+  confirm.props.onClick();
+  confirm.props.onClick();
+  content.props.onCloseAutoFocus(new Event("close", { cancelable: true }));
+  assert.equal(session.removals, 1);
+  assert.equal(session.values.get(key), undefined);
+  assert.equal(location.href, "/login");
+  assert.equal(ownerDocument.activeElement, body);
 });
 
 test("session expiry reads the current token's numeric timestamp without changing session state", () => {

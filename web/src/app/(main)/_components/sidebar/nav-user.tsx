@@ -12,11 +12,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
-import { auth } from "@/lib/auth";
 import { getInitials } from "@/lib/utils";
 
 import { ChangePasswordDialog, useChangePasswordDialog } from "./change-password-dialog";
 import { SessionExpiryLabel } from "./session-expiry-label";
+import { SignOutDialog, useSignOutDialog } from "./sign-out-dialog";
 
 export function NavUser({
   user,
@@ -29,13 +29,7 @@ export function NavUser({
 }) {
   const { isMobile } = useSidebar();
   const passwordDialog = useChangePasswordDialog();
-
-  function handleLogout() {
-    auth.clearToken();
-    // Hard navigation: let the browser start a fresh request with the cleared cookie,
-    // so middleware reads the empty token correctly and lets /login through
-    window.location.href = "/login";
-  }
+  const signOutDialog = useSignOutDialog();
 
   return (
     <SidebarMenu>
@@ -65,7 +59,10 @@ export function NavUser({
             side={isMobile ? "bottom" : "right"}
             align="end"
             sideOffset={4}
-            onCloseAutoFocus={passwordDialog.handleMenuCloseAutoFocus}
+            onCloseAutoFocus={(event) => {
+              passwordDialog.handleMenuCloseAutoFocus(event);
+              signOutDialog.handleMenuCloseAutoFocus(event);
+            }}
           >
             <DropdownMenuLabel className="p-0 font-normal">
               <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
@@ -86,7 +83,7 @@ export function NavUser({
               Change password
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={handleLogout} className="text-destructive focus:text-destructive">
+            <DropdownMenuItem onSelect={signOutDialog.openFromMenu} className="text-destructive focus:text-destructive">
               <LogOut />
               Sign out
             </DropdownMenuItem>
@@ -96,6 +93,11 @@ export function NavUser({
       <ChangePasswordDialog
         open={passwordDialog.open}
         onOpenChange={passwordDialog.setOpen}
+        returnFocusRef={passwordDialog.triggerRef}
+      />
+      <SignOutDialog
+        open={signOutDialog.open}
+        onOpenChange={signOutDialog.setOpen}
         returnFocusRef={passwordDialog.triggerRef}
       />
     </SidebarMenu>
