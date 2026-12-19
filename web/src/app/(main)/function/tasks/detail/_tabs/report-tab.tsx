@@ -11,6 +11,7 @@ import {
   LinkIcon,
   PrinterIcon,
   RefreshCwIcon,
+  XIcon,
 } from "lucide-react";
 import { createPortal, flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -656,6 +657,7 @@ function ReportPreview({
   const textSizeId = React.useId();
   const readingControlsId = React.useId();
   const findShortcutDescriptionId = React.useId();
+  const sectionFilterInput = React.useRef<HTMLInputElement>(null);
   const queryInput = React.useRef<HTMLInputElement>(null);
   const readingControls = React.useRef<HTMLDivElement>(null);
   const readingControlsDisclosure = React.useRef<HTMLButtonElement>(null);
@@ -700,6 +702,12 @@ function ReportPreview({
     ? sections.filter((section) => section.normalizedLabel.includes(filterTerm))
     : sections;
   const noSectionsMatch = filteredSections.length === 0;
+  let sectionFilterStatus = "";
+  if (filterTerm) {
+    sectionFilterStatus = noSectionsMatch
+      ? "No sections match."
+      : `${filteredSections.length} of ${sections.length} sections`;
+  }
   const selected = sections[selectedIndex];
   const selectedHeading = selected?.normalizedLabel.includes(filterTerm) ? selected.heading : undefined;
   const nextHeading = selectedHeading ? sections[selectedIndex + 1]?.heading : undefined;
@@ -749,6 +757,30 @@ function ReportPreview({
   function changeSectionFilter(next: string) {
     setSectionFilter(next);
     if (selected && !selected.normalizedLabel.includes(normalizeSectionFilter(next))) setSelectedSection("");
+  }
+
+  function clearSectionFilter() {
+    sectionFilterInput.current?.focus({ preventScroll: true });
+    setSectionFilter("");
+  }
+
+  function handleSectionFilterKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (
+      event.key !== "Escape" ||
+      !sectionFilter ||
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    clearSectionFilter();
   }
 
   function jumpToHeading(heading: HTMLHeadingElement | undefined, from?: ReportScrollPosition) {
@@ -886,18 +918,38 @@ function ReportPreview({
                 <label htmlFor={sectionFilterId} className="font-medium text-sm">
                   Filter sections
                 </label>
-                <Input
-                  id={sectionFilterId}
-                  type="search"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className="w-36 min-w-0 max-w-full"
-                  value={sectionFilter}
-                  aria-controls={selectId}
-                  onChange={(event) => changeSectionFilter(event.currentTarget.value)}
-                />
-                <output aria-live="polite" className={noSectionsMatch ? "text-muted-foreground text-xs" : "sr-only"}>
-                  {noSectionsMatch && "No sections match."}
+                <div className="relative w-36 min-w-0 max-w-full">
+                  <Input
+                    id={sectionFilterId}
+                    ref={sectionFilterInput}
+                    type="search"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="w-full appearance-none pe-8 [&::-webkit-search-cancel-button]:hidden"
+                    value={sectionFilter}
+                    aria-controls={selectId}
+                    onChange={(event) => changeSectionFilter(event.currentTarget.value)}
+                    onKeyDown={handleSectionFilterKeyDown}
+                  />
+                  {sectionFilter && (
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      className="absolute end-1 top-1/2 -translate-y-1/2 text-muted-foreground"
+                      aria-label="Clear section filter"
+                      title="Clear section filter"
+                      onClick={clearSectionFilter}
+                    >
+                      <XIcon aria-hidden="true" />
+                    </Button>
+                  )}
+                </div>
+                <output
+                  aria-live="polite"
+                  className={sectionFilterStatus ? "text-muted-foreground text-xs" : "sr-only"}
+                >
+                  {sectionFilterStatus}
                 </output>
               </div>
             )}
