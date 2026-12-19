@@ -192,6 +192,8 @@ export function ReportFind({
   const term = query.trim();
   const sectionStart = selectedSectionOnly ? selectedHeading : undefined;
   const sectionEnd = sectionStart ? nextHeading : undefined;
+  const hasCustomOptions =
+    matchCase || wholeWords || headingsOnly || skipCodeBlocks || selectedSectionOnly || highlightAll;
 
   React.useLayoutEffect(() => {
     if (!selectedHeading) setSelectedSectionOnly(false);
@@ -231,6 +233,16 @@ export function ReportFind({
   function clearSearch() {
     setQuery("");
     queryInput.current?.focus();
+  }
+
+  function resetFindOptions() {
+    if (!hasCustomOptions) return;
+    setMatchCase(false);
+    setWholeWords(false);
+    setHeadingsOnly(false);
+    setSkipCodeBlocks(false);
+    setSelectedSectionOnly(false);
+    setHighlightAll(false);
   }
 
   const status = term
@@ -328,6 +340,17 @@ export function ReportFind({
       >
         Highlight all matches
       </Toggle>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className="aria-disabled:opacity-50"
+        aria-controls={previewId}
+        aria-disabled={!hasCustomOptions}
+        onClick={resetFindOptions}
+      >
+        Reset Find options
+      </Button>
       <Button type="button" size="sm" variant="outline" disabled={matches.length < 2} onClick={() => moveMatch(-1)}>
         Previous match
       </Button>
