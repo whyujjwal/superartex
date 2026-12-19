@@ -56,6 +56,7 @@ const reportCopySuccess = {
 const HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY = "superartex_hide_report_previews_by_default";
 const HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY = "superartex_hide_report_previews_in_background";
 const defaultReportPrivacy: ReportPrivacy = { hideByDefault: false, hideInBackground: false };
+const REPORT_PREVIEW_FIRST_HEADING_LEVEL = 3;
 const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
 const REPORT_READING_CONTROLS_EXPANDED_KEY = "superartex_report_reading_controls_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
@@ -750,24 +751,33 @@ function ReportPreview({
   const [outline, setOutline] = React.useState<ReportSection[] | null>(null);
   const sections = outline ?? [];
   const [sectionFilter, setSectionFilter] = React.useState("");
+  const [topLevelOnly, setTopLevelOnly] = React.useState(false);
   const [selectedSection, setSelectedSection] = React.useState("");
   const [previousPosition, setPreviousPosition] = React.useState<ReportScrollPosition | null>(null);
   const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
   const filterTerm = normalizeSectionFilter(sectionFilter);
-  const filteredSections = filterTerm
-    ? sections.filter((section) => section.normalizedLabel.includes(filterTerm))
+  // Skip a leading Markdown H1 when finding the section level. Another H1 still makes that level eligible.
+  const sectionHeadings = sections[0]?.level === REPORT_PREVIEW_FIRST_HEADING_LEVEL ? sections.slice(1) : sections;
+  const topLevel = sectionHeadings.reduce((shallowest, section) => Math.min(shallowest, section.level), 6);
+  const hasNestedSections = sectionHeadings.some((section) => section.level > topLevel);
+  const topLevelFilter = topLevelOnly && hasNestedSections;
+  const isOutlineFiltered = Boolean(filterTerm) || topLevelFilter;
+  const filteredSections = isOutlineFiltered
+    ? sections.filter(
+        ({ level, normalizedLabel }) => (!topLevelFilter || level === topLevel) && normalizedLabel.includes(filterTerm),
+      )
     : sections;
   const noSectionsMatch = filteredSections.length === 0;
   let sectionFilterStatus = "";
-  if (filterTerm) {
+  if (isOutlineFiltered) {
     sectionFilterStatus = noSectionsMatch
       ? "No sections match."
       : `${filteredSections.length} of ${sections.length} sections`;
   }
   const selected = sections[selectedIndex];
-  const selectedHeading = selected?.normalizedLabel.includes(filterTerm) ? selected.heading : undefined;
-  const nextHeading = selectedHeading ? sections[selectedIndex + 1]?.heading : undefined;
   const visibleIndex = filteredSections.findIndex((section) => section.index === selectedIndex);
+  const selectedHeading = filteredSections[visibleIndex]?.heading;
+  const nextHeading = selectedHeading ? sections[selectedIndex + 1]?.heading : undefined;
   const previousSection = visibleIndex > 0 ? filteredSections[visibleIndex - 1] : undefined;
   const nextSection = filteredSections[visibleIndex + 1];
   const hasCustomReadingSettings =
@@ -815,6 +825,11 @@ function ReportPreview({
     if (selected && !selected.normalizedLabel.includes(normalizeSectionFilter(next))) setSelectedSection("");
   }
 
+  function changeTopLevelOnly(next: boolean) {
+    setTopLevelOnly(next);
+    if (next && selected && selected.level !== topLevel) setSelectedSection("");
+  }
+
   function clearSectionFilter() {
     sectionFilterInput.current?.focus({ preventScroll: true });
     setSectionFilter("");
@@ -858,6 +873,7 @@ function ReportPreview({
     // A scoped Find may scroll while applying the new section. Align the heading after it updates.
     flushSync(() => {
       if (!section.normalizedLabel.includes(filterTerm)) setSectionFilter("");
+      if (topLevelFilter && section.level !== topLevel) setTopLevelOnly(false);
       setSelectedSection(String(section.index));
       onNavigate?.();
     });
@@ -1002,6 +1018,17 @@ function ReportPreview({
                     </Button>
                   )}
                 </div>
+                {hasNestedSections && (
+                  <Toggle
+                    size="sm"
+                    variant="outline"
+                    aria-controls={selectId}
+                    pressed={topLevelFilter}
+                    onPressedChange={changeTopLevelOnly}
+                  >
+                    Top-level sections only
+                  </Toggle>
+                )}
                 <output
                   aria-live="polite"
                   className={sectionFilterStatus ? "text-muted-foreground text-xs" : "sr-only"}
@@ -1264,7 +1291,12 @@ function ReportPreview({
           reportTextSizes.find(({ value }) => value === textSize)?.className,
         )}
       >
-        <Markdown text={report} allowImages={false} firstHeadingLevel={3} reportTableRegions />
+        <Markdown
+          text={report}
+          allowImages={false}
+          firstHeadingLevel={REPORT_PREVIEW_FIRST_HEADING_LEVEL}
+          reportTableRegions
+        />
       </section>
     </>
   );
