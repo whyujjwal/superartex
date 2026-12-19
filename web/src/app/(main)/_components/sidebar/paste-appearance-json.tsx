@@ -27,6 +27,7 @@ export function PasteAppearanceJson({
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [formatStatus, setFormatStatus] = useState("");
   const exceedsSizeLimit =
     draft.length > MAX_APPEARANCE_FILE_BYTES || new TextEncoder().encode(draft).byteLength > MAX_APPEARANCE_FILE_BYTES;
   const settings = draft && !exceedsSizeLimit ? parseAppearanceFile(draft) : null;
@@ -38,6 +39,7 @@ export function PasteAppearanceJson({
 
   function close() {
     setDraft("");
+    setFormatStatus("");
     review.resetSelection();
     setError(null);
     setOpen(false);
@@ -51,6 +53,18 @@ export function PasteAppearanceJson({
     }
     onOpen();
     setOpen(true);
+  }
+
+  function formatDraft() {
+    if (!settings) return;
+
+    const formatted = JSON.stringify(JSON.parse(draft), null, 2);
+    if (draft === formatted) {
+      setFormatStatus("Appearance JSON is already formatted.");
+      return;
+    }
+    setDraft(formatted);
+    setFormatStatus("Appearance JSON formatted.");
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -84,7 +98,19 @@ export function PasteAppearanceJson({
       <div id={`${id}-paste`} hidden={!open}>
         {open && (
           <form className="space-y-2" onSubmit={submit}>
-            <Label htmlFor={`${id}-json`}>Appearance JSON</Label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor={`${id}-json`}>Appearance JSON</Label>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-controls={`${id}-json`}
+                disabled={!settings}
+                onClick={formatDraft}
+              >
+                Format JSON
+              </Button>
+            </div>
             <Textarea
               ref={input}
               id={`${id}-json`}
@@ -96,10 +122,14 @@ export function PasteAppearanceJson({
               aria-describedby={error ? `${id}-error` : undefined}
               onChange={(event) => {
                 setDraft(event.currentTarget.value);
+                setFormatStatus("");
                 review.resetSelection();
                 setError(null);
               }}
             />
+            <p role="status" className={formatStatus ? "text-muted-foreground text-xs" : "sr-only"}>
+              {formatStatus}
+            </p>
             {error && (
               <p id={`${id}-error`} role="alert" className="text-destructive text-xs">
                 {error}
