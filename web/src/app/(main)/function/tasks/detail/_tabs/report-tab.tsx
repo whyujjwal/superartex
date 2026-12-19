@@ -108,7 +108,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   const reportVisible = Boolean(report) && previewHidden === false;
   const safeTaskId = taskId.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 80) || "unknown";
   const reportFileStem = `task-${safeTaskId}-report`;
-  const { print, printSection, cancelSectionPrint, sectionPrintText } = useReportPrint(
+  const { print, printText, cancelTextPrint, printTextOverride } = useReportPrint(
     reportVisible ? reportFileStem : null,
   );
 
@@ -118,7 +118,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     api.report(taskId, controller.signal).then(
       (text) => {
         if (controller.signal.aborted) return;
-        cancelSectionPrint();
+        cancelTextPrint();
         const loadedAt = new Date();
         setState(({ snapshot: previous }) => ({
           status: "ready",
@@ -128,12 +128,12 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
       },
       () => {
         if (controller.signal.aborted) return;
-        cancelSectionPrint();
+        cancelTextPrint();
         setState((current) => ({ status: "error", snapshot: current.snapshot }));
       },
     );
     return () => controller.abort();
-  }, [taskId, loading, cancelSectionPrint]);
+  }, [taskId, loading, cancelTextPrint]);
 
   React.useEffect(() => {
     if (sectionNumber !== undefined && state.status === "ready" && !report) onSectionLinkConsumed?.();
@@ -250,7 +250,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
 
   function loadReport() {
     if (loading) return;
-    cancelSectionPrint();
+    cancelTextPrint();
     setState((current) => (current.status === "loading" ? current : { status: "loading", snapshot: current.snapshot }));
   }
 
@@ -450,13 +450,12 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
                 onSectionLinkConsumed={onSectionLinkConsumed}
                 onCopySection={(text, trigger) => void copyReportText(text, "section text", trigger)}
                 onCopyOutline={(text, trigger) => void copyReportText(text, "outline", trigger)}
+                onPrintOutline={(text) => printText(text, `${reportFileStem}-outline`)}
                 onCopySectionLink={(number, trigger) => void copyReportLink({ number, trigger })}
                 onDownloadSection={(text, sectionNumber) =>
                   downloadReportText(text, "plain text", `${reportFileStem}-section-${sectionNumber}`)
                 }
-                onPrintSection={(text, sectionNumber) =>
-                  printSection(text, `${reportFileStem}-section-${sectionNumber}`)
-                }
+                onPrintSection={(text, sectionNumber) => printText(text, `${reportFileStem}-section-${sectionNumber}`)}
               />
             ) : (
               <p role="status" className="rounded-md border border-dashed p-4 text-muted-foreground text-sm">
@@ -485,10 +484,10 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
       {reportVisible &&
         createPortal(
           <article data-print-root="task-report">
-            {sectionPrintText === null ? (
+            {printTextOverride === null ? (
               <Markdown text={report} allowImages={false} firstHeadingLevel={1} />
             ) : (
-              <div className="whitespace-pre-wrap">{sectionPrintText}</div>
+              <div className="whitespace-pre-wrap">{printTextOverride}</div>
             )}
           </article>,
           document.body,
@@ -498,12 +497,12 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
 }
 
 function useReportPrint(title: string | null) {
-  const [sectionPrintText, setSectionPrintText] = React.useState<string | null>(null);
+  const [printTextOverride, setPrintTextOverride] = React.useState<string | null>(null);
   const actions = React.useRef<{
-    open: (section?: { text: string; title: string }) => void;
-    cancelSection: () => void;
+    open: (textPrint?: { text: string; title: string }) => void;
+    cancelTextPrint: () => void;
   } | null>(null);
-  const cancelSectionPrint = React.useCallback(() => actions.current?.cancelSection(), []);
+  const cancelTextPrint = React.useCallback(() => actions.current?.cancelTextPrint(), []);
 
   React.useLayoutEffect(() => {
     if (title === null) return;
@@ -511,7 +510,7 @@ function useReportPrint(title: string | null) {
     let printTitle = reportTitle;
     let originalTitle: string | undefined;
     let previewStarted = false;
-    let printingSection = false;
+    let printingText = false;
 
     function prepareTitle(nextTitle: string) {
       if (originalTitle !== undefined) return;
@@ -528,31 +527,31 @@ function useReportPrint(title: string | null) {
     function restorePrint() {
       if (originalTitle !== undefined && document.title === printTitle) document.title = originalTitle;
       originalTitle = undefined;
-      if (printingSection) {
-        printingSection = false;
-        setSectionPrintText(null);
+      if (printingText) {
+        printingText = false;
+        setPrintTextOverride(null);
       }
     }
 
     function afterPrint() {
-      if (printingSection) flushSync(restorePrint);
+      if (printingText) flushSync(restorePrint);
       else restorePrint();
     }
 
     actions.current = {
-      open(section) {
+      open(textPrint) {
         if (originalTitle !== undefined) return;
-        if (section && document.readyState !== "complete") {
-          toast.error("Wait for the page to finish loading before printing a section");
+        if (textPrint && document.readyState !== "complete") {
+          toast.error("Wait for the page to finish loading before printing");
           return;
         }
         previewStarted = false;
-        prepareTitle(section?.title ?? reportTitle);
+        prepareTitle(textPrint?.title ?? reportTitle);
         try {
-          if (section) {
-            printingSection = true;
+          if (textPrint) {
+            printingText = true;
             // The browser reads the print outlet synchronously from this user gesture.
-            flushSync(() => setSectionPrintText(section.text));
+            flushSync(() => setPrintTextOverride(textPrint.text));
           }
           window.print();
         } catch {
@@ -563,8 +562,8 @@ function useReportPrint(title: string | null) {
         // A started print preview can outlast print(). Its afterprint event restores the outlet.
         if (!previewStarted) afterPrint();
       },
-      cancelSection() {
-        if (printingSection) afterPrint();
+      cancelTextPrint() {
+        if (printingText) afterPrint();
       },
     };
 
@@ -580,9 +579,9 @@ function useReportPrint(title: string | null) {
 
   return {
     print: () => actions.current?.open(),
-    printSection: (text: string, title: string) => actions.current?.open({ text, title }),
-    cancelSectionPrint,
-    sectionPrintText,
+    printText: (text: string, title: string) => actions.current?.open({ text, title }),
+    cancelTextPrint,
+    printTextOverride,
   };
 }
 
@@ -634,6 +633,7 @@ function ReportPreview({
   onSectionLinkConsumed,
   onCopySection,
   onCopyOutline,
+  onPrintOutline,
   onCopySectionLink,
   onDownloadSection,
   onPrintSection,
@@ -646,6 +646,7 @@ function ReportPreview({
   onSectionLinkConsumed?: () => void;
   onCopySection: (text: string, trigger: HTMLButtonElement) => void;
   onCopyOutline: (text: string, trigger: HTMLButtonElement) => void;
+  onPrintOutline: (text: string) => void;
   onCopySectionLink: (number: number, trigger: HTMLButtonElement) => void;
   onDownloadSection: (text: string, sectionNumber: number) => void;
   onPrintSection: (text: string, sectionNumber: number) => void;
@@ -800,10 +801,9 @@ function ReportPreview({
     if (text !== undefined) onCopySection(text, trigger);
   }
 
-  function copyOutline(trigger: HTMLButtonElement) {
+  function getOutlineText() {
     const baseLevel = sections.reduce((shallowest, section) => Math.min(shallowest, section.level), 6);
-    const text = sections.map(({ label, level }) => `${"  ".repeat(level - baseLevel)}${label}`).join("\n");
-    onCopyOutline(text, trigger);
+    return sections.map(({ label, level }) => `${"  ".repeat(level - baseLevel)}${label}`).join("\n");
   }
 
   function downloadSection() {
@@ -982,8 +982,16 @@ function ReportPreview({
             >
               Copy section link
             </Button>
-            <Button type="button" size="sm" variant="outline" onClick={(event) => copyOutline(event.currentTarget)}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={(event) => onCopyOutline(getOutlineText(), event.currentTarget)}
+            >
               Copy report outline
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => onPrintOutline(getOutlineText())}>
+              Print report outline
             </Button>
           </div>
         )}
