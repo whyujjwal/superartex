@@ -1,9 +1,13 @@
 import { useId, useState } from "react";
 
+import { toast } from "sonner";
+
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import type { ImportedAppearanceSettings } from "@/lib/preferences/appearance-file";
+import { type ImportedAppearanceSettings, serializeAppearanceChangesFile } from "@/lib/preferences/appearance-file";
 import type { PreferenceKey, PreferenceValueMap } from "@/lib/preferences/preferences-config";
+import { copyText } from "@/lib/utils";
 
 import { appearanceLabels, appearanceValueLabel } from "./appearance-labels";
 
@@ -32,6 +36,7 @@ export function useAppearanceReview(appearance: PreferenceValueMap, settings: Im
     hasSettings: settings !== null,
     selectedKeys,
     canApply,
+    serializeSelectedChanges: () => (settings ? serializeAppearanceChangesFile(settings, selectedKeys) : null),
     resetSelection: () => setExcludedKeys([]),
     setSelected: (key: PreferenceKey, selected: boolean) =>
       setExcludedKeys((keys) => (selected ? keys.filter((existing) => existing !== key) : [...keys, key])),
@@ -41,17 +46,30 @@ export function useAppearanceReview(appearance: PreferenceValueMap, settings: Im
 
 export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof useAppearanceReview> }) {
   const id = useId();
-  const { changes, hasSettings, selectedKeys, canApply, setSelected, setAllSelected } = review;
+  const { changes, hasSettings, selectedKeys, canApply, serializeSelectedChanges, setSelected, setAllSelected } =
+    review;
+  const selectionCount = `${selectedKeys.length} of ${changes.length} ${changes.length === 1 ? "change" : "changes"} selected`;
   let status = "No appearance changes.";
   if (changes.length) status = canApply ? "Changes on apply" : "Select at least one change to apply.";
   let allChecked: boolean | "indeterminate" = false;
   if (selectedKeys.length > 0) allChecked = selectedKeys.length === changes.length ? true : "indeterminate";
 
+  async function copySelectedChanges(trigger: HTMLButtonElement) {
+    const text = serializeSelectedChanges();
+    if (!text) return;
+    if (await copyText(text, trigger).catch(() => false)) {
+      toast.success("Selected appearance changes copied.");
+    } else {
+      toast.error("Could not copy selected appearance changes.");
+    }
+  }
+
   return (
     <div className={hasSettings ? "space-y-2 rounded-md border border-border p-2 text-xs" : "sr-only"}>
-      <p role="status" className="font-medium">
-        {hasSettings && status}
-      </p>
+      <div role="status">
+        <p className="font-medium">{hasSettings && status}</p>
+        {changes.length > 0 && <p className="text-muted-foreground">{selectionCount}</p>}
+      </div>
       {changes.length > 0 && (
         <>
           <div className="flex items-center gap-2 border-border border-b pb-2">
@@ -89,6 +107,18 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
             ))}
           </dl>
         </>
+      )}
+      {hasSettings && (
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          className="h-auto min-h-6 max-w-full whitespace-normal py-1"
+          disabled={selectedKeys.length === 0}
+          onClick={(event) => void copySelectedChanges(event.currentTarget)}
+        >
+          Copy selected changes as JSON
+        </Button>
       )}
     </div>
   );

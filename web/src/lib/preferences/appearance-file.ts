@@ -47,11 +47,17 @@ export function serializeAppearanceFile(settings: PreferenceValueMap): string {
 }
 
 export function serializeChangedAppearanceFile(settings: PreferenceValueMap): string | null {
-  const changedKeys = keys.filter(
-    (key) => settings[key] !== PREFERENCE_DEFAULTS[key] && isAllowedPreference(key, settings[key]),
-  );
-  if (!changedKeys.length) return null;
-  const preferences = Object.fromEntries(changedKeys.map((key) => [key, settings[key]]));
+  const changedKeys = keys.filter((key) => settings[key] !== PREFERENCE_DEFAULTS[key]);
+  return serializeAppearanceChangesFile(settings, changedKeys);
+}
+
+export function serializeAppearanceChangesFile(
+  settings: ImportedAppearanceSettings,
+  selectedKeys: readonly PreferenceKey[],
+): string | null {
+  const allowedKeys = keys.filter((key) => selectedKeys.includes(key) && isAllowedPreference(key, settings[key]));
+  if (!allowedKeys.length) return null;
+  const preferences = Object.fromEntries(allowedKeys.map((key) => [key, settings[key]]));
   return `${JSON.stringify({ format: CHANGES_FORMAT, version: CHANGES_VERSION, preferences }, null, 2)}\n`;
 }
 

@@ -20,7 +20,8 @@ const imports = {
 };
 const exports = {};
 runInNewContext(code, { exports, require: (name) => imports[name] });
-const { parseAppearanceFile, serializeAppearanceFile, serializeChangedAppearanceFile } = exports;
+const { parseAppearanceFile, serializeAppearanceChangesFile, serializeAppearanceFile, serializeChangedAppearanceFile } =
+  exports;
 const { PREFERENCE_DEFAULTS } = preferenceConfig;
 
 const preferences = {
@@ -95,6 +96,21 @@ test("changed appearance export round-trips only registered non-default preferen
   assert.deepEqual({ ...parseAppearanceFile(text) }, changes);
   assert.equal(serializeChangedAppearanceFile(PREFERENCE_DEFAULTS), null);
   assert.equal(serializeChangedAppearanceFile({ ...PREFERENCE_DEFAULTS, font: "unregistered" }), null);
+});
+
+test("selected appearance export preserves explicit defaults in canonical order", () => {
+  const settings = { ...preferences, theme_mode: PREFERENCE_DEFAULTS.theme_mode, font: "unregistered" };
+  const selected = ["focus_outline", "font", "extra", "theme_mode", "focus_outline"];
+  const text = serializeAppearanceChangesFile(settings, selected);
+  assert.deepEqual(JSON.parse(text), {
+    format: "superartex-appearance-changes",
+    version: 1,
+    preferences: { theme_mode: "dark", focus_outline: "strong" },
+  });
+  assert.deepEqual(Object.keys(JSON.parse(text).preferences), ["theme_mode", "focus_outline"]);
+  assert.deepEqual({ ...parseAppearanceFile(text) }, { theme_mode: "dark", focus_outline: "strong" });
+  assert.equal(serializeAppearanceChangesFile(settings, []), null);
+  assert.equal(serializeAppearanceChangesFile({ font: "unregistered" }, ["font", "motion"]), null);
 });
 
 test("changed appearance import accepts recognized explicit defaults and rejects malformed partial files", () => {
