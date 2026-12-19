@@ -63,6 +63,7 @@ function fixture({
   let open = true;
   const passiveEffects = [];
   const intervals = new Set();
+  const resizeObservers = new Set();
   let now = 0;
   let layoutOpen;
   let layoutCleanup;
@@ -94,6 +95,7 @@ function fixture({
         previous?.cleanup?.();
         passiveEffects[index] = { dependencies, cleanup: effect() };
       },
+      useCallback: (callback) => callback,
       useRef(initial) {
         const index = nextState++;
         state[index] ??= { current: initial };
@@ -163,6 +165,19 @@ function fixture({
     TextEncoder,
     Error,
     Date: { now: () => now },
+    ResizeObserver: class {
+      constructor(update) {
+        this.update = update;
+      }
+
+      observe() {
+        resizeObservers.add(this.update);
+      }
+
+      disconnect() {
+        resizeObservers.delete(this.update);
+      }
+    },
     setInterval(callback) {
       intervals.add(callback);
       return callback;
@@ -206,6 +221,9 @@ function fixture({
     advance(milliseconds) {
       now += milliseconds;
       for (const callback of [...intervals]) callback();
+    },
+    resize() {
+      for (const update of resizeObservers) update();
     },
     unmount() {
       for (const { cleanup } of passiveEffects) cleanup?.();
@@ -901,6 +919,69 @@ test("service errors are form errors even if their message resembles a credentia
   assert.equal(form.alert()?.children, "Incorrect username or password");
   assert.equal(form.byId("password")["aria-invalid"], undefined);
   assert.equal(form.byId("password")["aria-describedby"], undefined);
+});
+
+test("Terms progress tracks scrolling and resizing without changing sticky agreement gating", async () => {
+  const form = fixture({ login: true, authStatus: async () => ({ initialized: true }) });
+  form.render();
+  await setImmediate();
+
+  const terms = () => findElement(form.render(), (element) => element.props["aria-label"] === "Terms text").props;
+  const progress = () =>
+    findElement(
+      form.render(),
+      (element) => element.type === "progress" && element.props["aria-label"] === "Terms scroll progress",
+    )?.props;
+  const agree = () =>
+    findElement(form.render(), (element) => element.props.children === "I have read and agree to all the terms").props;
+  const handlers = new Map();
+  const scrollBox = {
+    children: [{}],
+    clientHeight: 200,
+    scrollHeight: 1_000,
+    scrollTop: 0,
+    addEventListener: (event, handler) => handlers.set(event, handler),
+    removeEventListener: (event) => handlers.delete(event),
+  };
+
+  form.byId("agree-terms-link").onClick();
+  assert.equal(progress()?.value, 0);
+  const unmountTerms = terms().ref(scrollBox);
+  assert.equal(progress().max, 100);
+  assert.equal(progress()["aria-live"], undefined);
+  assert.equal(agree().disabled, true);
+
+  scrollBox.scrollTop = 400;
+  handlers.get("scroll")();
+  assert.equal(progress().value, 50);
+  assert.equal(agree().disabled, true);
+
+  scrollBox.scrollTop = 792;
+  handlers.get("scroll")();
+  assert.equal(progress().value, 99);
+  assert.equal(agree().disabled, false);
+
+  scrollBox.scrollTop = 799.5;
+  handlers.get("scroll")();
+  assert.equal(progress().value, 100);
+
+  scrollBox.scrollTop = 0;
+  handlers.get("scroll")();
+  assert.equal(progress().value, 0);
+  assert.equal(agree().disabled, false);
+  unmountTerms();
+  assert.equal(handlers.has("scroll"), false);
+
+  form.byId("agree-terms-link").onClick();
+  assert.equal(progress().value, 0);
+  assert.equal(agree().disabled, true);
+  const unmountReopenedTerms = terms().ref(scrollBox);
+  scrollBox.clientHeight = scrollBox.scrollHeight;
+  form.resize();
+  assert.equal(progress().value, 100);
+  assert.equal(agree().disabled, false);
+  assert.deepEqual(form.calls, []);
+  unmountReopenedTerms();
 });
 
 test("login can retry the status check without clearing the password or terms choice", async () => {

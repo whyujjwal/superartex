@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
@@ -42,6 +42,7 @@ export default function LoginPage() {
   const [agreed, setAgreed] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
   const [readToEnd, setReadToEnd] = useState(false);
+  const [termsScrollProgress, setTermsScrollProgress] = useState(0);
   const termsBodyRef = useRef<HTMLElement>(null);
   const termsTriggerRef = useRef<HTMLButtonElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -53,12 +54,32 @@ export default function LoginPage() {
   const cooldownDeadline = cooldown?.deadline;
   const secondsLeft = cooldown?.seconds ?? 0;
 
-  // Scroll to the bottom of the terms (including when everything fits without scrolling) to unlock "Agree".
-  function handleTermsScroll() {
-    const el = termsBodyRef.current;
-    if (!el) return;
-    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 8) setReadToEnd(true);
-  }
+  const attachTermsBody = useCallback((terms: HTMLElement | null) => {
+    termsBodyRef.current = terms;
+    if (!terms) return;
+
+    const updateProgress = () => {
+      const range = terms.scrollHeight - terms.clientHeight;
+      const top = Math.max(0, terms.scrollTop);
+      // A zoomed scroll offset can be fractional even though the height measurements are rounded.
+      const atEnd = range <= 0 || (top > 0 && range - top <= 1);
+      setTermsScrollProgress(atEnd ? 100 : Math.floor((top / range) * 100));
+      // Reaching the bottom unlocks agreement even after the reader scrolls back up.
+      if (terms.scrollTop + terms.clientHeight >= terms.scrollHeight - 8) setReadToEnd(true);
+    };
+
+    terms.addEventListener("scroll", updateProgress, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateProgress);
+    observer?.observe(terms);
+    for (const child of terms.children) observer?.observe(child);
+    updateProgress();
+
+    return () => {
+      observer?.disconnect();
+      terms.removeEventListener("scroll", updateProgress);
+      termsBodyRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (status !== "checking" && status !== "retrying") return;
@@ -251,6 +272,7 @@ export default function LoginPage() {
               type="button"
               onClick={() => {
                 setReadToEnd(false);
+                setTermsScrollProgress(0);
                 setTermsOpen(true);
               }}
               className="cursor-pointer font-medium text-primary underline decoration-primary/45 underline-offset-4 hover:decoration-primary"
@@ -294,7 +316,6 @@ export default function LoginPage() {
             event.preventDefault();
             terms.scrollTop = 0;
             terms.focus({ preventScroll: true });
-            handleTermsScroll();
           }}
           onCloseAutoFocus={(event) => {
             if (!termsTriggerRef.current) return;
@@ -315,11 +336,10 @@ export default function LoginPage() {
           </DialogHeader>
 
           <section
-            ref={termsBodyRef}
+            ref={attachTermsBody}
             aria-label="Terms text"
             // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need focus inside the scrollable Terms.
             tabIndex={0}
-            onScroll={handleTermsScroll}
             className="max-h-[60vh] space-y-5 overflow-y-auto px-6 py-5 text-muted-foreground text-sm leading-relaxed focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
           >
             <p className="rounded-lg border bg-muted/40 p-3 text-foreground/80">
@@ -443,9 +463,22 @@ export default function LoginPage() {
           </section>
 
           <DialogFooter className="mx-0 mb-0 flex-col items-stretch gap-2 rounded-b-xl px-6 sm:flex-row sm:items-center sm:justify-between">
-            <p role="status" className="text-xs text-muted-foreground">
-              {readToEnd ? "You have read all the terms" : "Scroll the terms to the bottom to confirm"}
-            </p>
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex items-center gap-2 text-muted-foreground text-xs">
+                <progress
+                  aria-label="Terms scroll progress"
+                  className="h-2 min-w-0 flex-1 accent-primary"
+                  value={termsScrollProgress}
+                  max={100}
+                />
+                <span aria-hidden="true" className="min-w-8 text-right tabular-nums">
+                  {termsScrollProgress}%
+                </span>
+              </div>
+              <p role="status" className="text-muted-foreground text-xs">
+                {readToEnd ? "You have read all the terms" : "Scroll the terms to the bottom to confirm"}
+              </p>
+            </div>
             <DialogClose asChild>
               <Button
                 type="button"
