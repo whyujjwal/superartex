@@ -62,11 +62,12 @@ import { PasteAppearanceJson } from "./paste-appearance-json";
 
 const appearanceKeys = Object.keys(PREFERENCE_DEFAULTS) as PreferenceKey[];
 const SAVED_APPEARANCE_KEY = "superartex-saved-appearance";
+const SAVED_APPEARANCE_METADATA_KEY = "superartex-saved-appearance-meta";
 
 type ImportOrigin = "file" | "paste" | "saved";
 type ImportReview = { settings: ImportedAppearanceSettings } & ({ origin: "file"; name: string } | { origin: "saved" });
 type StoredAppearance =
-  | { status: "saved"; settings: PreferenceValueMap }
+  | { status: "saved"; settings: PreferenceValueMap; savedAt: Date | null }
   | { status: "empty" | "invalid" | "unavailable" };
 type UndoSnapshot = { appearance: PreferenceValueMap; sequence: number } & (
   | { kind: "reset" }
@@ -90,12 +91,49 @@ function parseSavedAppearance(text: string): PreferenceValueMap | null {
   return settings as PreferenceValueMap;
 }
 
+function readSavedAppearanceDate(snapshot: string): Date | null {
+  try {
+    const text = window.localStorage.getItem(SAVED_APPEARANCE_METADATA_KEY);
+    if (text === null) return null;
+    const metadata = JSON.parse(text);
+    if (metadata?.snapshot !== snapshot || typeof metadata.savedAt !== "string") return null;
+
+    const savedAt = new Date(metadata.savedAt);
+    return Number.isFinite(savedAt.getTime()) && savedAt.toISOString() === metadata.savedAt ? savedAt : null;
+  } catch {
+    return null;
+  }
+}
+
+function removeSavedAppearanceDate() {
+  try {
+    window.localStorage.removeItem(SAVED_APPEARANCE_METADATA_KEY);
+  } catch {
+    // Metadata cleanup is best effort.
+  }
+}
+
+function writeSavedAppearanceDate(snapshot: string): Date | null {
+  const savedAt = new Date();
+  try {
+    window.localStorage.setItem(
+      SAVED_APPEARANCE_METADATA_KEY,
+      JSON.stringify({ snapshot, savedAt: savedAt.toISOString() }),
+    );
+    return savedAt;
+  } catch {
+    // An unchanged snapshot may still match older metadata after a failed write.
+    removeSavedAppearanceDate();
+    return null;
+  }
+}
+
 function readSavedAppearance(): StoredAppearance {
   try {
     const text = window.localStorage.getItem(SAVED_APPEARANCE_KEY);
     if (text === null) return { status: "empty" };
     const settings = parseSavedAppearance(text);
-    return settings ? { status: "saved", settings } : { status: "invalid" };
+    return settings ? { status: "saved", settings, savedAt: readSavedAppearanceDate(text) } : { status: "invalid" };
   } catch {
     return { status: "unavailable" };
   }
@@ -215,7 +253,9 @@ export function LayoutControls() {
 
   useEffect(() => {
     function handleStorage(event: StorageEvent) {
-      if (!appearanceOpen.current || (event.key !== SAVED_APPEARANCE_KEY && event.key !== null)) return;
+      if (!appearanceOpen.current) return;
+      const { key } = event;
+      if (key !== SAVED_APPEARANCE_KEY && key !== SAVED_APPEARANCE_METADATA_KEY && key !== null) return;
       try {
         if (event.storageArea !== window.localStorage) return;
       } catch {
@@ -470,7 +510,8 @@ export function LayoutControls() {
   };
 
   const saveCurrentAppearance = () => {
-    const text = serializeAppearanceFile(appearance);
+    // Older tabs include a trailing newline when saving. Keep their writes distinct from dated saves.
+    const text = serializeAppearanceFile(appearance).trimEnd();
     const settings = parseSavedAppearance(text);
     if (!settings) {
       toast.error("Could not save the current appearance.");
@@ -484,7 +525,7 @@ export function LayoutControls() {
       toast.error(unavailableMessage);
       return;
     }
-    setStoredAppearance({ status: "saved", settings });
+    setStoredAppearance({ status: "saved", settings, savedAt: writeSavedAppearanceDate(text) });
     if (importReview?.origin === "saved") {
       setImportReview(null);
       saveAppearanceButton.current?.focus();
@@ -512,6 +553,7 @@ export function LayoutControls() {
       toast.error(unavailableMessage);
       return;
     }
+    removeSavedAppearanceDate();
     setStoredAppearance({ status: "empty" });
     if (importReview?.origin === "saved") setImportReview(null);
     saveAppearanceButton.current?.focus();
@@ -1154,6 +1196,14 @@ export function LayoutControls() {
                 >
                   Remove saved appearance
                 </Button>
+              )}
+              {storedAppearance.status === "saved" && storedAppearance.savedAt && (
+                <p className="basis-full text-muted-foreground text-xs">
+                  Saved on{" "}
+                  <time dateTime={storedAppearance.savedAt.toISOString()}>
+                    {storedAppearance.savedAt.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}
+                  </time>
+                </p>
               )}
               {savedAppearanceStatus === "invalid" && (
                 <p role="status" className="basis-full text-muted-foreground text-xs">
