@@ -16,13 +16,14 @@ const appearanceKeys = Object.keys(appearanceLabels) as PreferenceKey[];
 
 export function useAppearanceReview(appearance: PreferenceValueMap, settings: ImportedAppearanceSettings | null) {
   const [excludedKeys, setExcludedKeys] = useState<PreferenceKey[]>([]);
-  const changes = settings
+  const includedSettings = settings
     ? appearanceKeys.flatMap((key) => {
-        const current = appearance[key];
         const next = settings[key];
-        return next !== undefined && next !== current ? [{ key, current, next }] : [];
+        return next !== undefined ? [{ key, current: appearance[key], next }] : [];
       })
     : [];
+  const changes = includedSettings.filter(({ current, next }) => current !== next);
+  const matchingSettings = includedSettings.filter(({ current, next }) => current === next);
   const changedKeys = changes.map(({ key }) => key);
   const selectedKeys = changedKeys.filter((key) => !excludedKeys.includes(key));
   const canApply: boolean = changes.length === 0 || selectedKeys.length > 0;
@@ -34,6 +35,7 @@ export function useAppearanceReview(appearance: PreferenceValueMap, settings: Im
   };
   return {
     changes,
+    matchingSettings,
     hasSettings: settings !== null,
     selectedKeys,
     canApply,
@@ -47,9 +49,18 @@ export function useAppearanceReview(appearance: PreferenceValueMap, settings: Im
 
 export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof useAppearanceReview> }) {
   const id = useId();
-  const { changes, hasSettings, selectedKeys, canApply, serializeSelectedChanges, setSelected, setAllSelected } =
-    review;
+  const {
+    changes,
+    matchingSettings,
+    hasSettings,
+    selectedKeys,
+    canApply,
+    serializeSelectedChanges,
+    setSelected,
+    setAllSelected,
+  } = review;
   const selectionCount = `${selectedKeys.length} of ${changes.length} ${changes.length === 1 ? "change" : "changes"} selected`;
+  const matchingCount = matchingSettings.length;
   let status = "No appearance changes.";
   if (changes.length) status = canApply ? "Changes on apply" : "Select at least one change to apply.";
   let allChecked: boolean | "indeterminate" = false;
@@ -113,6 +124,23 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
             ))}
           </dl>
         </>
+      )}
+      {matchingCount > 0 && (
+        <details>
+          <summary className="cursor-pointer font-medium">
+            {matchingCount === 1
+              ? "1 included setting already matches"
+              : `${matchingCount} included settings already match`}
+          </summary>
+          <dl className="mt-1 space-y-1">
+            {matchingSettings.map(({ key, next }) => (
+              <div key={key} className="flex flex-wrap items-baseline justify-between gap-x-2">
+                <dt>{appearanceLabels[key]}</dt>
+                <dd className="text-muted-foreground">{appearanceValueLabel(key, next)}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
       )}
       {hasSettings && (
         <div className="flex flex-wrap gap-2">
