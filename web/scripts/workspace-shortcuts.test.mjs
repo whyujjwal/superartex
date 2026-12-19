@@ -20,6 +20,8 @@ function compile(path) {
 
 const storeCode = compile("../src/stores/preferences/preferences-store.ts");
 const providerCode = compile("../src/stores/preferences/preferences-provider.tsx");
+const dialogCode = compile("../src/app/(main)/_components/sidebar/keyboard-shortcuts-dialog.tsx");
+const storageCode = compile("../src/lib/local-storage.client.ts");
 const workspaceKey = "superartex-workspace-shortcuts";
 const singleKey = "superartex-single-key-shortcuts";
 
@@ -28,10 +30,15 @@ function mountPreferences(storage) {
   const document = { documentElement: { getAttribute: () => null, classList: { contains: () => false } } };
   let accessBlocked = false;
   let readsBlocked = false;
+  let writesBlocked = false;
   const storageArea = {
     getItem(key) {
       if (readsBlocked) throw new Error("synthetic storage read failure");
       return storage.get(key) ?? null;
+    },
+    setItem(key, value) {
+      if (writesBlocked) throw new Error("synthetic storage write failure");
+      storage.set(key, value);
     },
   };
   const window = new EventTarget();
@@ -75,9 +82,45 @@ function mountPreferences(storage) {
     showPage(persisted) {
       window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
     },
-    blockStorage({ access = false, reads = false } = {}) {
+    blockStorage({ access = false, reads = false, writes = false } = {}) {
       accessBlocked = access;
       readsBlocked = reads;
+      writesBlocked = writes;
+    },
+    subscribe(listener) {
+      return store.subscribe(listener);
+    },
+    renderDialog() {
+      const dialogExports = {};
+      const storageExports = {};
+      runInNewContext(storageCode, { exports: storageExports, window, process: { env: { NODE_ENV: "production" } } });
+      const react = {
+        useEffect: () => undefined,
+        useId: () => "switch-id",
+        useRef: () => ({}),
+        useState: (initial) => [initial, () => undefined],
+      };
+      const dialogImports = {
+        ...imports,
+        react,
+        "lucide-react": { Keyboard: "svg" },
+        "@/components/ui/button": { Button: "button" },
+        "@/components/ui/dialog": {
+          Dialog: "div",
+          DialogContent: "div",
+          DialogDescription: "p",
+          DialogHeader: "header",
+          DialogTitle: "h2",
+          DialogTrigger: "div",
+        },
+        "@/components/ui/kbd": { Kbd: "kbd" },
+        "@/components/ui/label": { Label: "label" },
+        "@/components/ui/switch": { Switch: "button" },
+        "@/lib/local-storage.client": storageExports,
+        "@/stores/preferences/preferences-provider": { usePreferencesStore: (selector) => selector(store.getState()) },
+      };
+      runInNewContext(dialogCode, { exports: dialogExports, require: (name) => dialogImports[name] });
+      return dialogExports.KeyboardShortcutsDialog({});
     },
     optOut() {
       const preferences = store.getState();
@@ -124,6 +167,61 @@ test("single-key shortcuts are stored separately and synchronize across tabs and
   preferences.emitStorage(null);
   preferences.showPage(true);
   assert.deepEqual(preferences.flags(), [true, false]);
+});
+
+function findButton(element, label) {
+  if (element?.type === "button" && element.props.children === label) return element;
+  const children = element?.props?.children;
+  for (const child of Array.isArray(children) ? children : [children]) {
+    if (!child || typeof child !== "object") continue;
+    const button = findButton(child, label);
+    if (button) return button;
+  }
+}
+
+test("one reset enables both shortcut settings, updates other tabs, and leaves a focusable action at defaults", (t) => {
+  const storage = new Map([
+    [workspaceKey, "off"],
+    [singleKey, "off"],
+  ]);
+  const preferences = mountPreferences(storage);
+  const otherTab = mountPreferences(storage);
+  t.after(() => preferences.unmount());
+  t.after(() => otherTab.unmount());
+  const updates = [];
+  t.after(
+    preferences.subscribe((state) => {
+      updates.push([state.workspaceShortcutsEnabled, state.singleKeyShortcutsEnabled]);
+    }),
+  );
+  const resetButton = () => findButton(preferences.renderDialog(), "Restore shortcut defaults");
+  assert.equal(resetButton()?.props["aria-disabled"], false);
+  resetButton().props.onClick();
+  assert.deepEqual(updates, [[true, true]]);
+  assert.equal(storage.get(workspaceKey), "on");
+  assert.equal(storage.get(singleKey), "on");
+
+  otherTab.emitStorage(singleKey);
+  assert.deepEqual(otherTab.flags(), [true, true]);
+  assert.equal(resetButton()?.props["aria-disabled"], true);
+  assert.equal(resetButton()?.props.disabled, undefined);
+  assert.equal(resetButton()?.props.tabIndex, undefined);
+  resetButton().props.onClick();
+  assert.deepEqual(updates, [[true, true]], "the unavailable action must do nothing");
+});
+
+test("shortcut reset still updates the current tab when persistence fails", (t) => {
+  const storage = new Map([
+    [workspaceKey, "off"],
+    [singleKey, "off"],
+  ]);
+  const preferences = mountPreferences(storage);
+  t.after(() => preferences.unmount());
+  preferences.blockStorage({ writes: true });
+  findButton(preferences.renderDialog(), "Restore shortcut defaults").props.onClick();
+  assert.deepEqual(preferences.flags(), [true, true]);
+  assert.equal(storage.get(workspaceKey), "off");
+  assert.equal(storage.get(singleKey), "off");
 });
 
 test("shortcut sync preserves an in-memory opt-out when browser storage cannot be read", () => {

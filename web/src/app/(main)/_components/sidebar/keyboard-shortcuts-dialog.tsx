@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Keyboard } from "lucide-react";
 
@@ -59,6 +59,8 @@ export function KeyboardShortcutsDialog({
   const setShortcutsEnabled = usePreferencesStore((state) => state.setWorkspaceShortcutsEnabled);
   const singleKeyShortcutsEnabled = usePreferencesStore((state) => state.singleKeyShortcutsEnabled);
   const setSingleKeyShortcutsEnabled = usePreferencesStore((state) => state.setSingleKeyShortcutsEnabled);
+  const restoreShortcutDefaults = usePreferencesStore((state) => state.restoreShortcutDefaults);
+  const [defaultsRestored, setDefaultsRestored] = useState(false);
   const singleKeyShortcutsActive = shortcutsEnabled && singleKeyShortcutsEnabled;
   const availableShortcuts = shortcuts.filter(({ key }) => {
     if (key === SEARCH_PAGES_KEY) return showPageSearch;
@@ -81,6 +83,10 @@ export function KeyboardShortcutsDialog({
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [singleKeyShortcutsActive]);
 
+  useEffect(() => {
+    if (!singleKeyShortcutsActive) setDefaultsRestored(false);
+  }, [singleKeyShortcutsActive]);
+
   function changeShortcutsEnabled(enabled: boolean) {
     setShortcutsEnabled(enabled);
     setLocalStorageValue(WORKSPACE_SHORTCUTS_STORAGE_KEY, enabled ? "on" : "off");
@@ -92,8 +98,20 @@ export function KeyboardShortcutsDialog({
     setLocalStorageValue(SINGLE_KEY_SHORTCUTS_STORAGE_KEY, enabled ? "on" : "off");
   }
 
+  function resetShortcuts() {
+    if (singleKeyShortcutsActive) return;
+    restoreShortcutDefaults();
+    setLocalStorageValue(SINGLE_KEY_SHORTCUTS_STORAGE_KEY, "on");
+    setLocalStorageValue(WORKSPACE_SHORTCUTS_STORAGE_KEY, "on");
+    setDefaultsRestored(true);
+  }
+
   return (
-    <Dialog>
+    <Dialog
+      onOpenChange={(open) => {
+        if (!open) setDefaultsRestored(false);
+      }}
+    >
       <DialogTrigger asChild>
         <Button
           ref={trigger}
@@ -129,6 +147,21 @@ export function KeyboardShortcutsDialog({
             disabled={!shortcutsEnabled}
             onCheckedChange={changeSingleKeyShortcutsEnabled}
           />
+        </div>
+        <div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-disabled={singleKeyShortcutsActive}
+            className="aria-disabled:cursor-default aria-disabled:opacity-50"
+            onClick={resetShortcuts}
+          >
+            Restore shortcut defaults
+          </Button>
+          <p role="status" className="sr-only">
+            {defaultsRestored && singleKeyShortcutsActive && "Shortcut defaults restored."}
+          </p>
         </div>
         {shortcutsEnabled && (
           <dl className="divide-y divide-border">

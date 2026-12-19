@@ -13,6 +13,8 @@ import type {
 import { PREFERENCE_DEFAULTS } from "@/lib/preferences/preferences-config";
 import type { ResolvedThemeMode, ThemeMode, ThemePreset } from "@/lib/preferences/theme";
 
+const shortcutDefaults = { workspaceShortcutsEnabled: true, singleKeyShortcutsEnabled: true };
+
 export type PreferencesState = {
   themeMode: ThemeMode;
   resolvedThemeMode: ResolvedThemeMode;
@@ -40,6 +42,7 @@ export type PreferencesState = {
   setSidebarCollapsible: (mode: SidebarCollapsible) => void;
   setWorkspaceShortcutsEnabled: (enabled: boolean) => void;
   setSingleKeyShortcutsEnabled: (enabled: boolean) => void;
+  restoreShortcutDefaults: () => void;
   isSynced: boolean;
   setIsSynced: (val: boolean) => void;
 };
@@ -57,8 +60,8 @@ export const createPreferencesStore = (init?: Partial<PreferencesState>) =>
     navbarStyle: init?.navbarStyle ?? PREFERENCE_DEFAULTS.navbar_style,
     sidebarVariant: init?.sidebarVariant ?? PREFERENCE_DEFAULTS.sidebar_variant,
     sidebarCollapsible: init?.sidebarCollapsible ?? PREFERENCE_DEFAULTS.sidebar_collapsible,
-    workspaceShortcutsEnabled: init?.workspaceShortcutsEnabled ?? true,
-    singleKeyShortcutsEnabled: init?.singleKeyShortcutsEnabled ?? true,
+    workspaceShortcutsEnabled: init?.workspaceShortcutsEnabled ?? shortcutDefaults.workspaceShortcutsEnabled,
+    singleKeyShortcutsEnabled: init?.singleKeyShortcutsEnabled ?? shortcutDefaults.singleKeyShortcutsEnabled,
     setThemeMode: (mode) => set({ themeMode: mode }),
     setResolvedThemeMode: (mode) => set({ resolvedThemeMode: mode }),
     setThemePreset: (preset) => set({ themePreset: preset }),
@@ -72,6 +75,7 @@ export const createPreferencesStore = (init?: Partial<PreferencesState>) =>
     setSidebarCollapsible: (mode) => set({ sidebarCollapsible: mode }),
     setWorkspaceShortcutsEnabled: (enabled) => set({ workspaceShortcutsEnabled: enabled }),
     setSingleKeyShortcutsEnabled: (enabled) => set({ singleKeyShortcutsEnabled: enabled }),
+    restoreShortcutDefaults: () => set(shortcutDefaults),
     isSynced: init?.isSynced ?? false,
     setIsSynced: (val) => set({ isSynced: val }),
   }));
