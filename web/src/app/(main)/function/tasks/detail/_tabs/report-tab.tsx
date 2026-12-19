@@ -357,9 +357,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
 
   function skipToReportText() {
     const container = preview.current;
-    if (!container) return;
-    container.focus({ preventScroll: true });
-    container.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (container) focusReportPreview(container);
   }
 
   function changeHidePreviewsByDefault(next: boolean) {
@@ -906,11 +904,12 @@ function ReportPreview({
     if (text) onPrintSection(text, selectedIndex + 1);
   }
 
-  function jumpToTop() {
+  function jumpToPreviewEdge(edge: "top" | "end") {
     const container = preview.current;
     if (!container) return;
-    jumpPreviewTo(container, 0);
-    container.focus({ preventScroll: true });
+    const destination = edge === "top" ? 0 : Math.max(0, container.scrollHeight - container.clientHeight);
+    jumpPreviewTo(container, destination);
+    focusReportPreview(container);
   }
 
   function jumpPreviewTo(
@@ -930,7 +929,7 @@ function ReportPreview({
     container.scrollTop = previousPosition.top;
     container.scrollLeft = previousPosition.left;
     setPreviousPosition(null);
-    container.focus({ preventScroll: true });
+    focusReportPreview(container);
   }
 
   function focusFind(event: React.KeyboardEvent<HTMLElement>) {
@@ -1199,8 +1198,23 @@ function ReportPreview({
               Reset reading settings
             </Button>
           </div>
-          <Button type="button" size="sm" variant="outline" aria-controls={previewId} onClick={jumpToTop}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-controls={previewId}
+            onClick={() => jumpToPreviewEdge("top")}
+          >
             Back to top
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-controls={previewId}
+            onClick={() => jumpToPreviewEdge("end")}
+          >
+            Go to end
           </Button>
           <Button
             type="button"
@@ -1345,6 +1359,11 @@ function ReportReadingProgress({
       </label>
     </div>
   );
+}
+
+function focusReportPreview(preview: HTMLElement) {
+  preview.focus({ preventScroll: true });
+  preview.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 function findSectionAtReadingLine(sections: ReportSection[], readingLine: number) {
