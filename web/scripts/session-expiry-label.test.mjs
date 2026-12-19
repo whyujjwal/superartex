@@ -143,15 +143,43 @@ test("the account menu shows time remaining alongside the exact session expiry",
   const expiry = new Date(start + 5 * minute);
   const label = mount(expiry);
   assert.deepEqual(readLabel(label.render()), { exact: expiry.toISOString(), remaining: "5 minutes left" });
-  assert.equal(label.refreshAt(), start + minute);
-  label.advance(minute);
+  assert.equal(label.refreshAt(), start + 30_001);
+  label.advance(30_001);
   assert.equal(readLabel(label.render()).remaining, "4 minutes left");
-  label.advance(3 * minute + 45_000);
-  assert.equal(readLabel(label.render()).remaining, "Less than a minute left");
+  label.advance(3 * minute + 15_000);
+  assert.equal(readLabel(label.render()).remaining, "1 minute left");
+  assert.equal(label.refreshAt(), expiry.getTime() - minute);
+  label.advance(14_999);
+  assert.equal(readLabel(label.render()).remaining, "60 seconds left");
+  assert.equal(label.refreshAt(), expiry.getTime() - 59_000);
+
+  label.advance(59_500);
+  assert.equal(readLabel(label.render()).remaining, "1 second left");
   assert.equal(label.refreshAt(), expiry.getTime());
-  label.advance(15_000);
+  label.advance(500);
   assert.deepEqual(readLabel(label.render()), { exact: expiry.toISOString(), remaining: "Expired" });
   assert.equal(label.refreshAt(), undefined);
+});
+
+test("the menu rounds up partial seconds and schedules from the actual clock after a late tick", () => {
+  const expiry = new Date(start + 10_250);
+  const label = mount(expiry);
+  assert.equal(readLabel(label.render()).remaining, "11 seconds left");
+  assert.equal(label.refreshAt(), start + 250);
+  label.advance(4_500);
+  assert.equal(readLabel(label.render()).remaining, "6 seconds left");
+  assert.equal(label.refreshAt(), start + 5_250);
+});
+
+test("long sessions keep the days and hours display current with at least one check per minute", () => {
+  const expiry = new Date(start + (25 * 60 + 15) * minute);
+  const label = mount(expiry);
+  assert.equal(readLabel(label.render()).remaining, "1 day 1 hour left");
+  assert.equal(label.refreshAt(), start + minute);
+  label.advance(15 * minute);
+  assert.equal(label.refreshAt(), start + 15 * minute + 30_001);
+  label.advance(30_001);
+  assert.equal(readLabel(label.render()).remaining, "1 day left");
 });
 
 test("expiry copy uses the displayed UTC value and preserves the selected menu item", async () => {
@@ -212,9 +240,11 @@ test("missing expiry, session replacement, hidden tabs, and menu cleanup leave n
   const first = new Date(start + 5 * minute);
   label.replace(first);
   assert.equal(readLabel(label.render()).exact, first.toISOString());
+  label.advance(4 * minute);
+  assert.equal(label.refreshAt(), first.getTime() - 59_000);
   label.visibility("hidden");
   assert.equal(label.refreshAt(), undefined);
-  label.advance(5 * minute);
+  label.advance(minute);
   label.visibility("visible");
   assert.equal(readLabel(label.render()).remaining, "Expired");
 
