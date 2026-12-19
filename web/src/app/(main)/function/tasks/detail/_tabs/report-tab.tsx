@@ -54,6 +54,7 @@ const reportCopySuccess = {
 const HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY = "superartex_hide_report_previews_by_default";
 const HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY = "superartex_hide_report_previews_in_background";
 const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
+const REPORT_READING_CONTROLS_EXPANDED_KEY = "superartex_report_reading_controls_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
 const REPORT_TEXT_SIZE_KEY = "superartex_report_text_size";
 const REPORT_LIMIT_LINE_WIDTH_KEY = "superartex_report_limit_line_width";
@@ -589,13 +590,16 @@ function useReportReaderChoice<Value extends string | boolean>(
   key: string,
   defaultValue: Value,
   choices: readonly Value[],
+  beforeChange?: (next: Value) => void,
 ) {
   const [choice, setChoice] = React.useState(defaultValue);
 
   React.useLayoutEffect(() => {
     function syncChoice() {
       const saved = getLocalStorageValue(key);
-      setChoice(choices.find((value) => String(value) === saved) ?? defaultValue);
+      const next = choices.find((value) => String(value) === saved) ?? defaultValue;
+      beforeChange?.(next);
+      setChoice(next);
     }
 
     function handleStorage(event: StorageEvent) {
@@ -610,9 +614,10 @@ function useReportReaderChoice<Value extends string | boolean>(
     syncChoice();
     window.addEventListener("storage", handleStorage);
     return () => window.removeEventListener("storage", handleStorage);
-  }, [key, defaultValue, choices]);
+  }, [key, defaultValue, choices, beforeChange]);
 
   function update(next: Value) {
+    beforeChange?.(next);
     setChoice(next);
     setLocalStorageValue(key, String(next));
   }
@@ -652,6 +657,7 @@ function ReportPreview({
   const findShortcutDescriptionId = React.useId();
   const queryInput = React.useRef<HTMLInputElement>(null);
   const readingControls = React.useRef<HTMLDivElement>(null);
+  const readingControlsDisclosure = React.useRef<HTMLButtonElement>(null);
   const shortcutsEnabled = usePreferencesStore(
     (state) => state.workspaceShortcutsEnabled && state.singleKeyShortcutsEnabled,
   );
@@ -669,8 +675,19 @@ function ReportPreview({
     false,
     reportToggleChoices,
   );
+  const focusBeforeCollapsingControls = React.useCallback((nextExpanded: boolean) => {
+    const trigger = readingControlsDisclosure.current;
+    if (!nextExpanded && trigger && readingControls.current?.contains(trigger.ownerDocument.activeElement)) {
+      trigger.focus({ preventScroll: true });
+    }
+  }, []);
+  const [readingControlsExpanded, setReadingControlsExpanded] = useReportReaderChoice(
+    REPORT_READING_CONTROLS_EXPANDED_KEY,
+    true,
+    reportToggleChoices,
+    focusBeforeCollapsingControls,
+  );
   const [hasCodeBlocks, setHasCodeBlocks] = React.useState(false);
-  const [readingControlsExpanded, setReadingControlsExpanded] = React.useState(true);
   const [outline, setOutline] = React.useState<ReportSection[] | null>(null);
   const sections = outline ?? [];
   const [sectionFilter, setSectionFilter] = React.useState("");
@@ -859,14 +876,6 @@ function ReportPreview({
     setExtraLineSpacing(false);
   }
 
-  function toggleReadingControls(event: React.MouseEvent<HTMLButtonElement>) {
-    const trigger = event.currentTarget;
-    if (readingControlsExpanded && readingControls.current?.contains(trigger.ownerDocument.activeElement)) {
-      trigger.focus({ preventScroll: true });
-    }
-    setReadingControlsExpanded((current) => !current);
-  }
-
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -980,12 +989,13 @@ function ReportPreview({
         )}
         <div className="ms-auto flex flex-wrap items-center gap-2">
           <Button
+            ref={readingControlsDisclosure}
             type="button"
             size="sm"
             variant="outline"
             aria-expanded={readingControlsExpanded}
             aria-controls={readingControlsId}
-            onClick={toggleReadingControls}
+            onClick={() => setReadingControlsExpanded(!readingControlsExpanded)}
           >
             Reading controls
             <ChevronDownIcon aria-hidden="true" className={readingControlsExpanded ? "rotate-180" : undefined} />
