@@ -107,6 +107,7 @@ function fixture({
       },
     },
     "react/jsx-runtime": jsxRuntime,
+    "react-dom": { flushSync: (callback) => callback() },
     "next/navigation": { useRouter: () => router },
     "lucide-react": { AlertTriangle: "svg", ArrowRight: "svg", Eye: "svg", EyeOff: "svg", ShieldCheck: "svg" },
     sonner: { toast: { success: (message) => toasts.push(message), error: (message) => toasts.push(message) } },
@@ -365,6 +366,56 @@ test("confirmation feedback clears when passwords match and only two values are 
   await setImmediate();
   assert.deepEqual(dialog.calls, [["legacy", "a new password"]]);
   assert.deepEqual(dialog.openChanges, [false]);
+});
+
+test("clear password fields wipes all fields and feedback, remasks and refocuses without submitting", async () => {
+  const request = Promise.withResolvers();
+  const dialog = fixture({
+    changePassword: () => request.promise,
+    crypto: { getRandomValues: (bytes) => bytes.fill(0) },
+  });
+  const button = (label) => findElement(dialog.render(), (element) => element.props.children === label)?.props;
+  const clear = () => button("Clear password fields");
+  const ids = ["cp-old", "cp-new", "cp-confirm"];
+  const keys = () => ids.map((id) => findElement(dialog.render(), (element) => element.props.id === id).key);
+  assert.equal(clear()?.type, "button");
+  assert.equal(clear().disabled, true);
+
+  dialog.input("cp-old", "synthetic current password");
+  button("Generate password").onClick({ currentTarget: { focus: () => undefined } });
+  assert.equal(clear().disabled, false);
+  assert.equal(button("Generated and filled both password fields.").role, "status");
+  assert.equal(dialog.byId("cp-confirm-feedback").children, "Passwords match.");
+
+  const originalKeys = keys();
+  const submission = dialog.submit();
+  assert.equal(clear().disabled, true);
+  clear().onClick();
+  assert.equal(dialog.byId("cp-old").value, "synthetic current password");
+  assert.deepEqual(keys(), originalKeys);
+  request.reject(new Error("Current password is wrong"));
+  await submission;
+  assert.equal(dialog.alert().children, "Current password is wrong");
+
+  const focusOptions = [];
+  dialog.byId("cp-old").ref.current = { focus: (options) => focusOptions.push(options) };
+  clear().onClick();
+  assert.deepEqual(
+    ids.map((id) => dialog.byId(id).value),
+    ["", "", ""],
+  );
+  assert.ok(keys().every((key, index) => key !== originalKeys[index]));
+  assert.equal(focusOptions.length, 1);
+  assert.equal(focusOptions[0].preventScroll, true);
+  assert.equal(dialog.alert(), undefined);
+  assert.equal(dialog.byId("cp-old")["aria-invalid"], undefined);
+  assert.equal(dialog.byId("cp-new-feedback").children, "");
+  assert.equal(dialog.byId("cp-confirm-feedback").children, "");
+  assert.equal(button("Generated and filled both password fields."), undefined);
+  assert.equal(clear().disabled, true);
+  assert.equal(dialog.submitDisabled(), true);
+  assert.equal(dialog.calls.length, 1);
+  assert.deepEqual(dialog.openChanges, []);
 });
 
 test("change-password autofocus enters the current field and returns only when focus is unclaimed", () => {

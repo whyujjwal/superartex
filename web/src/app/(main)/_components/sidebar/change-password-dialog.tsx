@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -70,7 +71,8 @@ export function ChangePasswordDialog({
   const [oldPassword, setOldPassword] = React.useState("");
   const [newPassword, setNewPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
-  const [generation, setGeneration] = React.useState(0);
+  const [currentPasswordVersion, setCurrentPasswordVersion] = React.useState(0);
+  const [newPasswordVersion, setNewPasswordVersion] = React.useState(0);
   const [generationMessage, setGenerationMessage] = React.useState("");
   const [saving, setSaving] = React.useState(false);
   const [submissionError, setSubmissionError] = React.useState("");
@@ -80,6 +82,7 @@ export function ChangePasswordDialog({
   const { isValid, lengthInvalid, confirmationMismatch, lengthMessage, lengthAnnouncement, confirmationMessage } =
     getNewPasswordFeedback(newPassword, confirmPassword);
   const canSubmit = Boolean(oldPassword) && isValid;
+  const canClear = !saving && Boolean(oldPassword || newPassword || confirmPassword);
   const wrongPassword = submissionError === WRONG_CURRENT_PASSWORD;
   const submitLabel = submissionError ? "Retry change" : "Confirm change";
 
@@ -118,9 +121,25 @@ export function ChangePasswordDialog({
     event.currentTarget.focus({ preventScroll: true });
     setNewPassword(generated);
     setConfirmPassword(generated);
-    setGeneration((previous) => previous + 1);
+    setNewPasswordVersion((previous) => previous + 1);
     setGenerationMessage(PASSWORD_GENERATED);
     if (!wrongPassword) setSubmissionError("");
+  }
+
+  function clearPasswords() {
+    if (!canClear) return;
+
+    // Commit the cleared, masked inputs before focusing the replacement field.
+    flushSync(() => {
+      setOldPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setGenerationMessage("");
+      setSubmissionError("");
+      setCurrentPasswordVersion((previous) => previous + 1);
+      setNewPasswordVersion((previous) => previous + 1);
+    });
+    currentPasswordInput.current?.focus({ preventScroll: true });
   }
 
   async function submit(e: React.FormEvent) {
@@ -177,6 +196,7 @@ export function ChangePasswordDialog({
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="cp-old">Current password</Label>
               <PasswordInput
+                key={currentPasswordVersion}
                 ref={currentPasswordInput}
                 id="cp-old"
                 passwordLabel="current password"
@@ -200,7 +220,7 @@ export function ChangePasswordDialog({
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="cp-new">New password</Label>
               <PasswordInput
-                key={generation}
+                key={newPasswordVersion}
                 id="cp-new"
                 passwordLabel="new password"
                 autoComplete="new-password"
@@ -245,7 +265,7 @@ export function ChangePasswordDialog({
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="cp-confirm">Confirm new password</Label>
               <PasswordInput
-                key={generation}
+                key={newPasswordVersion}
                 id="cp-confirm"
                 passwordLabel="new password confirmation"
                 autoComplete="new-password"
@@ -275,6 +295,9 @@ export function ChangePasswordDialog({
             </p>
           )}
           <DialogFooter>
+            <Button type="button" variant="ghost" className="sm:mr-auto" onClick={clearPasswords} disabled={!canClear}>
+              Clear password fields
+            </Button>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               Cancel
             </Button>
