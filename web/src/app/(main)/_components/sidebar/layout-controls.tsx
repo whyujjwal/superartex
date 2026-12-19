@@ -1,6 +1,6 @@
 "use client";
 
-import { type DragEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type DragEvent, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { Settings, X } from "lucide-react";
 import { toast } from "sonner";
@@ -100,6 +100,20 @@ function readSavedAppearance(): StoredAppearance {
   }
 }
 
+function sameAppearance(left: PreferenceValueMap, right: ImportedAppearanceSettings) {
+  return appearanceKeys.every((key) => left[key] === right[key]);
+}
+
+function getSavedReviewNotice(review: ImportReview | null, stored: StoredAppearance) {
+  if (review?.origin !== "saved") return "";
+  if (stored.status !== "saved")
+    return "Saved appearance is no longer available. This review still shows the earlier snapshot.";
+  if (!sameAppearance(stored.settings, review.settings)) {
+    return "Saved appearance has changed. This review still shows the earlier snapshot.";
+  }
+  return "";
+}
+
 export function LayoutControls() {
   const appearance = usePreferencesStore(
     useShallow((state) => ({
@@ -160,7 +174,9 @@ export function LayoutControls() {
   const [isImportDragOver, setIsImportDragOver] = useState(false);
   const [isReadingImport, setIsReadingImport] = useState(false);
   const [importReview, setImportReview] = useState<ImportReview | null>(null);
-  const [savedAppearanceStatus, setSavedAppearanceStatus] = useState<StoredAppearance["status"]>("empty");
+  const [storedAppearance, setStoredAppearance] = useState<StoredAppearance>({ status: "empty" });
+  const { status: savedAppearanceStatus } = storedAppearance;
+  const savedReviewNotice = getSavedReviewNotice(importReview, storedAppearance);
   const appearanceReview = useAppearanceReview(appearance, importReview?.settings ?? null);
   const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
   const [settingResetSnapshot, setSettingResetSnapshot] = useState<SettingResetSnapshot | null>(null);
@@ -180,6 +196,35 @@ export function LayoutControls() {
   if (showChangedOnly) {
     emptyMessage = filter ? "No changed appearance settings match." : "All appearance settings are at their defaults.";
   }
+
+  const refreshSavedAppearance = useCallback(() => {
+    const stored = readSavedAppearance();
+    const saveButton = saveAppearanceButton.current;
+    const focused = saveButton?.ownerDocument.activeElement;
+    if (saveButton?.parentElement?.contains(focused ?? null)) {
+      const action = focused?.getAttribute("data-saved-appearance-action");
+      if (stored.status !== "saved" && (action === "saved" || (action === "stored" && stored.status !== "invalid"))) {
+        saveButton.focus({ preventScroll: true });
+      }
+    }
+    setStoredAppearance(stored);
+    return stored;
+  }, []);
+
+  useEffect(() => {
+    function handleStorage(event: StorageEvent) {
+      if (!appearanceOpen.current || (event.key !== SAVED_APPEARANCE_KEY && event.key !== null)) return;
+      try {
+        if (event.storageArea !== window.localStorage) return;
+      } catch {
+        return;
+      }
+      refreshSavedAppearance();
+    }
+
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, [refreshSavedAppearance]);
 
   useEffect(() => {
     setUndoSnapshot((snapshot) => {
@@ -404,31 +449,40 @@ export function LayoutControls() {
     toast.success(origin === "saved" ? "Saved appearance applied." : "Appearance imported.");
   };
 
-  const refreshSavedAppearance = () => {
-    const stored = readSavedAppearance();
-    setSavedAppearanceStatus(stored.status);
-    return stored;
+  const canWriteSavedAppearance = (unavailableMessage: string) => {
+    const latest = refreshSavedAppearance();
+    if (latest.status === "unavailable") {
+      toast.error(unavailableMessage);
+      return false;
+    }
+    if (
+      latest.status !== storedAppearance.status ||
+      (latest.status === "saved" &&
+        storedAppearance.status === "saved" &&
+        !sameAppearance(latest.settings, storedAppearance.settings))
+    ) {
+      toast.error("Saved appearance changed. Try again.");
+      return false;
+    }
+    return true;
   };
 
   const saveCurrentAppearance = () => {
     const text = serializeAppearanceFile(appearance);
-    if (!parseSavedAppearance(text)) {
+    const settings = parseSavedAppearance(text);
+    if (!settings) {
       toast.error("Could not save the current appearance.");
       return;
     }
-    const stored = readSavedAppearance();
-    if (stored.status === "saved" && savedAppearanceStatus !== "saved") {
-      setSavedAppearanceStatus("saved");
-      toast.error("A saved appearance already exists. Choose Update saved appearance.");
-      return;
-    }
+    const unavailableMessage = "Could not save appearance in this browser.";
+    if (!canWriteSavedAppearance(unavailableMessage)) return;
     try {
       window.localStorage.setItem(SAVED_APPEARANCE_KEY, text);
     } catch {
-      toast.error("Could not save appearance in this browser.");
+      toast.error(unavailableMessage);
       return;
     }
-    setSavedAppearanceStatus("saved");
+    setStoredAppearance({ status: "saved", settings });
     if (importReview?.origin === "saved") {
       setImportReview(null);
       saveAppearanceButton.current?.focus();
@@ -439,8 +493,6 @@ export function LayoutControls() {
   const reviewSavedAppearance = () => {
     const stored = refreshSavedAppearance();
     if (stored.status !== "saved") {
-      if (importReview?.origin === "saved") setImportReview(null);
-      saveAppearanceButton.current?.focus();
       toast.error("Could not read saved appearance.");
       return;
     }
@@ -450,13 +502,15 @@ export function LayoutControls() {
   };
 
   const removeSavedAppearance = () => {
+    const unavailableMessage = "Could not remove saved appearance.";
+    if (!canWriteSavedAppearance(unavailableMessage)) return;
     try {
       window.localStorage.removeItem(SAVED_APPEARANCE_KEY);
     } catch {
-      toast.error("Could not remove saved appearance.");
+      toast.error(unavailableMessage);
       return;
     }
-    setSavedAppearanceStatus("empty");
+    setStoredAppearance({ status: "empty" });
     if (importReview?.origin === "saved") setImportReview(null);
     saveAppearanceButton.current?.focus();
     toast.success("Saved appearance removed.");
@@ -476,14 +530,12 @@ export function LayoutControls() {
     }
   };
 
-  const exportSavedAppearance = (trigger: HTMLButtonElement) => {
-    const hadFocus = trigger.ownerDocument.activeElement === trigger;
+  const exportSavedAppearance = () => {
     const stored = refreshSavedAppearance();
     if (stored.status === "saved") {
       downloadSettings(serializeAppearanceFile(stored.settings), "superartex-saved-appearance.json");
       return;
     }
-    if (hadFocus) saveAppearanceButton.current?.focus();
     const readErrors = {
       empty: "No saved appearance to export.",
       invalid: "Saved appearance data is invalid.",
@@ -1060,6 +1112,7 @@ export function LayoutControls() {
                     size="sm"
                     variant="outline"
                     className="grow"
+                    data-saved-appearance-action="saved"
                     onClick={reviewSavedAppearance}
                   >
                     Review saved appearance
@@ -1069,14 +1122,21 @@ export function LayoutControls() {
                     size="sm"
                     variant="outline"
                     className="grow"
-                    onClick={(event) => exportSavedAppearance(event.currentTarget)}
+                    data-saved-appearance-action="saved"
+                    onClick={exportSavedAppearance}
                   >
                     Export saved appearance JSON
                   </Button>
                 </>
               )}
               {(savedAppearanceStatus === "saved" || savedAppearanceStatus === "invalid") && (
-                <Button type="button" size="sm" variant="ghost" onClick={removeSavedAppearance}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  data-saved-appearance-action="stored"
+                  onClick={removeSavedAppearance}
+                >
                   Remove saved appearance
                 </Button>
               )}
@@ -1102,6 +1162,11 @@ export function LayoutControls() {
                 </h5>
                 {importReview.origin === "file" && (
                   <p className="wrap-anywhere text-muted-foreground text-xs">{importReview.name}</p>
+                )}
+                {importReview.origin === "saved" && (
+                  <p role="status" className={savedReviewNotice ? "text-muted-foreground text-xs" : "sr-only"}>
+                    {savedReviewNotice}
+                  </p>
                 )}
                 <AppearanceChangesPreview review={appearanceReview} />
                 <div className="flex flex-wrap justify-end gap-2">
