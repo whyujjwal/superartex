@@ -17,6 +17,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { setLocalStorageValue } from "@/lib/local-storage.client";
+import { copyText } from "@/lib/utils";
 import {
   matchesShortcutHelpKey,
   OPEN_SHORTCUTS_HELP_KEY,
@@ -44,6 +45,38 @@ const shortcuts = [
     description: "Focus the report preview in the Report tab first.",
   },
 ];
+
+function shortcutKeys(key: string): [string, string?] {
+  if (key === OPEN_SHORTCUTS_HELP_KEY || key === REPORT_FIND_SHORTCUT_KEY) return [key];
+  return [`Ctrl + ${key.toUpperCase()}`, `Command + ${key.toUpperCase()}`];
+}
+
+function CopyAvailableShortcuts({ items }: { items: typeof shortcuts }) {
+  const [message, setMessage] = useState("");
+
+  async function copyShortcuts(button: HTMLButtonElement) {
+    setMessage("");
+    const text = items
+      .flatMap(({ label, key, description }) => {
+        const line = `${label}: ${shortcutKeys(key).join(" or ")}`;
+        return description ? [line, description] : [line];
+      })
+      .join("\n");
+    const copied = await copyText(text, button).catch(() => false);
+    if (button.isConnected) setMessage(copied ? "Available shortcuts copied." : "Could not copy available shortcuts.");
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button type="button" size="sm" variant="outline" onClick={(event) => void copyShortcuts(event.currentTarget)}>
+        Copy available shortcuts
+      </Button>
+      <p role="status" className="text-muted-foreground text-xs">
+        {message}
+      </p>
+    </div>
+  );
+}
 
 export function KeyboardShortcutsDialog({
   showPageSearch = true,
@@ -165,25 +198,27 @@ export function KeyboardShortcutsDialog({
         </div>
         {shortcutsEnabled && (
           <dl className="divide-y divide-border">
-            {availableShortcuts.map(({ label, key, description }) => (
-              <div key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
-                <dt className="font-medium">{label}</dt>
-                <dd className="flex items-center gap-1.5">
-                  {key === OPEN_SHORTCUTS_HELP_KEY || key === REPORT_FIND_SHORTCUT_KEY ? (
-                    <Kbd>{key}</Kbd>
-                  ) : (
-                    <>
-                      <Kbd>Ctrl + {key.toUpperCase()}</Kbd>
-                      <span className="text-muted-foreground text-xs">or</span>
-                      <Kbd>Command + {key.toUpperCase()}</Kbd>
-                    </>
-                  )}
-                </dd>
-                {description && <dd className="basis-full text-muted-foreground text-xs">{description}</dd>}
-              </div>
-            ))}
+            {availableShortcuts.map(({ label, key, description }) => {
+              const [primary, alternative] = shortcutKeys(key);
+              return (
+                <div key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
+                  <dt className="font-medium">{label}</dt>
+                  <dd className="flex items-center gap-1.5">
+                    <Kbd>{primary}</Kbd>
+                    {alternative && (
+                      <>
+                        <span className="text-muted-foreground text-xs">or</span>
+                        <Kbd>{alternative}</Kbd>
+                      </>
+                    )}
+                  </dd>
+                  {description && <dd className="basis-full text-muted-foreground text-xs">{description}</dd>}
+                </div>
+              );
+            })}
           </dl>
         )}
+        {shortcutsEnabled && <CopyAvailableShortcuts items={availableShortcuts} />}
       </DialogContent>
     </Dialog>
   );
