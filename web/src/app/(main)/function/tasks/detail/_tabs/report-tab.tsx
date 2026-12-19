@@ -506,6 +506,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
                 onSectionLinkConsumed={onSectionLinkConsumed}
                 onCopySection={(text, trigger) => void copyReportText(text, "section text", trigger)}
                 onCopyOutline={(text, trigger) => void copyReportText(text, "outline", trigger)}
+                onDownloadOutline={(text) => downloadReportText(text, "plain text", `${reportFileStem}-outline`)}
                 onPrintOutline={(text) => printText(text, `${reportFileStem}-outline`)}
                 onCopySectionLink={(number, trigger) => void copyReportLink({ number, trigger })}
                 onDownloadSection={(text, sectionNumber) =>
@@ -689,6 +690,7 @@ function ReportPreview({
   onSectionLinkConsumed,
   onCopySection,
   onCopyOutline,
+  onDownloadOutline,
   onPrintOutline,
   onCopySectionLink,
   onDownloadSection,
@@ -702,6 +704,7 @@ function ReportPreview({
   onSectionLinkConsumed?: () => void;
   onCopySection: (text: string, trigger: HTMLButtonElement) => void;
   onCopyOutline: (text: string, trigger: HTMLButtonElement) => void;
+  onDownloadOutline: (text: string) => void;
   onPrintOutline: (text: string) => void;
   onCopySectionLink: (number: number, trigger: HTMLButtonElement) => void;
   onDownloadSection: (text: string, sectionNumber: number) => void;
@@ -1096,6 +1099,9 @@ function ReportPreview({
               onClick={(event) => onCopyOutline(getOutlineText(), event.currentTarget)}
             >
               Copy report outline
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => onDownloadOutline(getOutlineText())}>
+              Download report outline
             </Button>
             <Button type="button" size="sm" variant="outline" onClick={() => onPrintOutline(getOutlineText())}>
               Print report outline
