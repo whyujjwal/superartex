@@ -190,9 +190,10 @@ export function LayoutControls() {
   const undoableSettingReset =
     settingResetSnapshot && !isChanged(settingResetSnapshot.key) ? settingResetSnapshot : null;
   const filter = normalizeAppearanceFilter(settingsFilter);
+  const filtersActive = Boolean(filter) || showChangedOnly;
   const matchesFilter = (key: PreferenceKey) =>
     matchesAppearanceFilter(key, filter) && (!showChangedOnly || isChanged(key));
-  const hasMatchingSettings = appearanceKeys.some(matchesFilter);
+  const matchingSettingsCount = appearanceKeys.filter(matchesFilter).length;
   let emptyMessage = "No appearance settings match.";
   if (showChangedOnly) {
     emptyMessage = filter ? "No changed appearance settings match." : "All appearance settings are at their defaults.";
@@ -753,14 +754,38 @@ export function LayoutControls() {
                 Show changed settings only
               </Label>
             </div>
+            <div className={filtersActive ? "flex flex-wrap items-center justify-between gap-1" : "sr-only"}>
+              <p role="status" className="text-muted-foreground text-xs">
+                {filtersActive && (
+                  <>
+                    {matchingSettingsCount} of {appearanceKeys.length} settings
+                    {matchingSettingsCount === 0 && (
+                      <>
+                        . <span>{emptyMessage}</span>
+                      </>
+                    )}
+                  </>
+                )}
+              </p>
+              {filter && showChangedOnly && (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => {
+                    clearSettingsFilter();
+                    setShowChangedOnly(false);
+                  }}
+                >
+                  Clear filters
+                </Button>
+              )}
+            </div>
           </div>
           <div
             ref={settingsRows}
             className="space-y-3 **:data-[slot=toggle-group]:w-full **:data-[slot=toggle-group-item]:flex-1 **:data-[slot=toggle-group-item]:text-xs"
           >
-            <p role="status" className={hasMatchingSettings ? "sr-only" : "text-muted-foreground text-sm"}>
-              {!hasMatchingSettings && emptyMessage}
-            </p>
             <div className="space-y-1" data-appearance-setting="theme_preset" hidden={!matchesFilter("theme_preset")}>
               {renderSettingHeading(
                 "theme_preset",
