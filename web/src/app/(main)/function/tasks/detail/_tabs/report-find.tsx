@@ -14,7 +14,7 @@ const blockSelector = `p, li, pre, blockquote, th, td, ${headingSelector}`;
 const hiddenSelector = '[hidden], [aria-hidden="true"], .sr-only';
 const wordCharacterClass = String.raw`[\p{L}\p{N}\p{M}_]`;
 
-type TextBlock = { element: Element; text: string; segments: { node: Text; start: number }[] };
+type TextBlock = { element: Element; isCodeBlock: boolean; text: string; segments: { node: Text; start: number }[] };
 type Match = { block: TextBlock; start: number; end: number };
 
 function indexPreview(preview: HTMLElement) {
@@ -26,7 +26,7 @@ function indexPreview(preview: HTMLElement) {
     const element = parent.closest(blockSelector) ?? preview.firstElementChild ?? preview;
     let block = blocks.at(-1);
     if (!block || block.element !== element) {
-      block = { element, text: "", segments: [] };
+      block = { element, isCodeBlock: element.closest("pre") !== null, text: "", segments: [] };
       blocks.push(block);
     }
     block.segments.push({ node, start: block.text.length });
@@ -44,7 +44,17 @@ function getSectionBlocks(blocks: TextBlock[], heading: HTMLHeadingElement, next
 function findMatches(
   blocks: TextBlock[],
   query: string,
-  { matchCase, wholeWords, headingsOnly }: { matchCase: boolean; wholeWords: boolean; headingsOnly: boolean },
+  {
+    matchCase,
+    wholeWords,
+    headingsOnly,
+    skipCodeBlocks,
+  }: {
+    matchCase: boolean;
+    wholeWords: boolean;
+    headingsOnly: boolean;
+    skipCodeBlocks: boolean;
+  },
 ) {
   const words = query.split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const phrase = words.join("\\s+");
@@ -52,6 +62,7 @@ function findMatches(
   const pattern = new RegExp(source, matchCase ? "gu" : "giu");
   const matches: Match[] = [];
   for (const block of blocks) {
+    if (skipCodeBlocks && block.isCodeBlock) continue;
     if (headingsOnly && !block.element.matches(headingSelector)) continue;
     for (const match of block.text.matchAll(pattern)) {
       matches.push({ block, start: match.index, end: match.index + match[0].length });
@@ -172,6 +183,7 @@ export function ReportFind({
   const [matchCase, setMatchCase] = React.useState(false);
   const [wholeWords, setWholeWords] = React.useState(false);
   const [headingsOnly, setHeadingsOnly] = React.useState(false);
+  const [skipCodeBlocks, setSkipCodeBlocks] = React.useState(false);
   const [selectedSectionOnly, setSelectedSectionOnly] = React.useState(false);
   const [highlightAll, setHighlightAll] = React.useState(false);
   const [matches, setMatches] = React.useState<Match[]>([]);
@@ -195,10 +207,10 @@ export function ReportFind({
       const blocks = sectionStart
         ? getSectionBlocks(indexed.current.blocks, sectionStart, sectionEnd)
         : indexed.current.blocks;
-      setMatches(findMatches(blocks, term, { matchCase, wholeWords, headingsOnly }));
+      setMatches(findMatches(blocks, term, { matchCase, wholeWords, headingsOnly, skipCodeBlocks }));
     }
     setIndex(0);
-  }, [preview, report, term, matchCase, wholeWords, headingsOnly, sectionStart, sectionEnd]);
+  }, [preview, report, term, matchCase, wholeWords, headingsOnly, skipCodeBlocks, sectionStart, sectionEnd]);
 
   const match = matches[index];
   React.useLayoutEffect(() => {
@@ -287,6 +299,15 @@ export function ReportFind({
         onPressedChange={setHeadingsOnly}
       >
         Headings only
+      </Toggle>
+      <Toggle
+        size="sm"
+        variant="outline"
+        aria-controls={previewId}
+        pressed={skipCodeBlocks}
+        onPressedChange={setSkipCodeBlocks}
+      >
+        Skip code blocks
       </Toggle>
       <Toggle
         size="sm"
