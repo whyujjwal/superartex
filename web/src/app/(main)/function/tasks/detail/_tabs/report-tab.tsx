@@ -356,6 +356,11 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     else if (!reportPrivacy.hideInBackground || document.visibilityState !== "hidden") setPreviewHidden(false);
   }
 
+  function hidePreviewFromShortcut() {
+    flushSync(hidePreview);
+    previewDisclosure.current?.focus();
+  }
+
   function skipToReportText() {
     const container = preview.current;
     if (container) focusReportPreview(container);
@@ -503,6 +508,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
                 previewId={previewId}
                 sectionNumber={sectionNumber}
                 onSectionLinkConsumed={onSectionLinkConsumed}
+                onHidePreview={hidePreviewFromShortcut}
                 onCopySection={(text, trigger) => void copyReportText(text, "section text", trigger)}
                 onCopyOutline={(text, trigger) => void copyReportText(text, "outline", trigger)}
                 onDownloadOutline={(text) => downloadReportText(text, "plain text", `${reportFileStem}-outline`)}
@@ -687,6 +693,7 @@ function ReportPreview({
   previewId,
   sectionNumber,
   onSectionLinkConsumed,
+  onHidePreview,
   onCopySection,
   onCopyOutline,
   onDownloadOutline,
@@ -701,6 +708,7 @@ function ReportPreview({
   previewId: string;
   sectionNumber?: number;
   onSectionLinkConsumed?: () => void;
+  onHidePreview: () => void;
   onCopySection: (text: string, trigger: HTMLButtonElement) => void;
   onCopyOutline: (text: string, trigger: HTMLButtonElement) => void;
   onDownloadOutline: (text: string) => void;
@@ -714,14 +722,17 @@ function ReportPreview({
   const textSizeId = React.useId();
   const readingControlsId = React.useId();
   const findShortcutDescriptionId = React.useId();
+  const hideShortcutDescriptionId = React.useId();
   const sectionFilterInput = React.useRef<HTMLInputElement>(null);
   const queryInput = React.useRef<HTMLInputElement>(null);
   const readingControls = React.useRef<HTMLDivElement>(null);
   const readingControlsDisclosure = React.useRef<HTMLButtonElement>(null);
-  const shortcutsEnabled = usePreferencesStore(
-    (state) => state.workspaceShortcutsEnabled && state.singleKeyShortcutsEnabled,
-  );
-  const shortcutHintId = shortcutsEnabled ? findShortcutDescriptionId : undefined;
+  const workspaceShortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
+  const singleKeyShortcutsEnabled = usePreferencesStore((state) => state.singleKeyShortcutsEnabled);
+  const shortcutHintId = workspaceShortcutsEnabled && singleKeyShortcutsEnabled ? findShortcutDescriptionId : undefined;
+  const previewShortcutHints = workspaceShortcutsEnabled
+    ? [shortcutHintId, hideShortcutDescriptionId].filter(Boolean).join(" ")
+    : undefined;
   const [expanded, setExpanded] = useReportReaderChoice(REPORT_PREVIEW_EXPANDED_KEY, false, reportToggleChoices);
   const [wrapCode, setWrapCode] = useReportReaderChoice(REPORT_WRAP_CODE_LINES_KEY, false, reportToggleChoices);
   const [textSize, setTextSize] = useReportReaderChoice(REPORT_TEXT_SIZE_KEY, "standard", reportTextSizeValues);
@@ -948,10 +959,9 @@ function ReportPreview({
     focusReportPreview(container);
   }
 
-  function focusFind(event: React.KeyboardEvent<HTMLElement>) {
+  function handlePreviewShortcut(event: React.KeyboardEvent<HTMLElement>) {
     const container = event.currentTarget;
     if (
-      event.key !== REPORT_FIND_SHORTCUT_KEY ||
       event.defaultPrevented ||
       event.nativeEvent.isComposing ||
       event.nativeEvent.keyCode === 229 ||
@@ -966,8 +976,15 @@ function ReportPreview({
       return;
     }
 
+    if (event.key === "Escape" && !event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      onHidePreview();
+      return;
+    }
+
     const input = queryInput.current;
-    if (!input) return;
+    if (event.key !== REPORT_FIND_SHORTCUT_KEY || !shortcutHintId || !input) return;
     event.preventDefault();
     input.focus();
   }
@@ -1271,12 +1288,18 @@ function ReportPreview({
         sections={outline}
         onNavigateToSection={navigateToSection}
       />
+      {workspaceShortcutsEnabled && (
+        <p id={hideShortcutDescriptionId} className="sr-only">
+          Press Escape to hide the report preview.
+        </p>
+      )}
       <section
         id={previewId}
         ref={preview}
         aria-labelledby={titleId}
-        aria-describedby={shortcutHintId}
-        onKeyDown={shortcutsEnabled ? focusFind : undefined}
+        aria-describedby={previewShortcutHints}
+        aria-keyshortcuts={workspaceShortcutsEnabled ? "Escape" : undefined}
+        onKeyDown={workspaceShortcutsEnabled ? handlePreviewShortcut : undefined}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: The independently scrollable preview needs keyboard focus for scrolling.
         tabIndex={0}
         className={cn(
