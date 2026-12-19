@@ -16,6 +16,8 @@ const wordCharacterClass = String.raw`[\p{L}\p{N}\p{M}_]`;
 
 type TextBlock = { element: Element; isCodeBlock: boolean; text: string; segments: { node: Text; start: number }[] };
 type Match = { block: TextBlock; start: number; end: number };
+const initialSelection = { index: 0 };
+const emptyResults = { matches: [] as Match[], matchNumber: "", invalidMatchNumber: false };
 
 function indexPreview(preview: HTMLElement) {
   const blocks: TextBlock[] = [];
@@ -179,6 +181,9 @@ export function ReportFind({
   nextHeading?: HTMLHeadingElement;
 }) {
   const queryId = React.useId();
+  const matchNumberId = React.useId();
+  const matchNumberErrorId = React.useId();
+  const matchJump = React.useRef<HTMLDivElement>(null);
   const [query, setQuery] = React.useState("");
   const [matchCase, setMatchCase] = React.useState(false);
   const [wholeWords, setWholeWords] = React.useState(false);
@@ -186,8 +191,9 @@ export function ReportFind({
   const [skipCodeBlocks, setSkipCodeBlocks] = React.useState(false);
   const [selectedSectionOnly, setSelectedSectionOnly] = React.useState(false);
   const [highlightAll, setHighlightAll] = React.useState(false);
-  const [matches, setMatches] = React.useState<Match[]>([]);
-  const [index, setIndex] = React.useState(0);
+  const [{ matches, matchNumber, invalidMatchNumber }, setResults] = React.useState(emptyResults);
+  const [selection, selectMatch] = React.useState(initialSelection);
+  const { index } = selection;
   const indexed = React.useRef<{ report: string; blocks: TextBlock[] } | null>(null);
   const term = query.trim();
   const sectionStart = selectedSectionOnly ? selectedHeading : undefined;
@@ -202,23 +208,43 @@ export function ReportFind({
   React.useLayoutEffect(() => {
     if (indexed.current?.report !== report) indexed.current = null;
     const container = preview.current;
-    if (!term || !container) {
-      setMatches((current) => (current.length ? [] : current));
-    } else {
+    let nextMatches: Match[] = [];
+    if (term && container) {
       indexed.current ??= { report, blocks: indexPreview(container) };
       const blocks = sectionStart
         ? getSectionBlocks(indexed.current.blocks, sectionStart, sectionEnd)
         : indexed.current.blocks;
-      setMatches(findMatches(blocks, term, { matchCase, wholeWords, headingsOnly, skipCodeBlocks }));
+      nextMatches = findMatches(blocks, term, { matchCase, wholeWords, headingsOnly, skipCodeBlocks });
     }
-    setIndex(0);
-  }, [preview, report, term, matchCase, wholeWords, headingsOnly, skipCodeBlocks, sectionStart, sectionEnd]);
 
-  const match = matches[index];
+    const jump = matchJump.current;
+    if (nextMatches.length < 2 && jump?.contains(jump.ownerDocument.activeElement)) {
+      queryInput.current?.focus({ preventScroll: true });
+    }
+
+    setResults((current) => {
+      if (nextMatches.length) return { ...emptyResults, matches: nextMatches };
+      return current.matches.length ? emptyResults : current;
+    });
+    selectMatch(initialSelection);
+  }, [
+    preview,
+    queryInput,
+    report,
+    term,
+    matchCase,
+    wholeWords,
+    headingsOnly,
+    skipCodeBlocks,
+    sectionStart,
+    sectionEnd,
+  ]);
+
   React.useLayoutEffect(() => {
     const container = preview.current;
+    const match = matches[selection.index];
     if (container && match) return revealMatch(container, match);
-  }, [match, preview]);
+  }, [matches, preview, selection]);
 
   React.useLayoutEffect(() => {
     const container = preview.current;
@@ -227,7 +253,18 @@ export function ReportFind({
 
   function moveMatch(step: number) {
     if (matches.length < 2) return;
-    setIndex((current) => (current + step + matches.length) % matches.length);
+    selectMatch(({ index }) => ({ index: (index + step + matches.length) % matches.length }));
+  }
+
+  function goToMatch() {
+    const value = matchNumber.trim();
+    const number = /^\d+$/.test(value) ? Number(value) : 0;
+    if (number < 1 || number > matches.length) {
+      setResults((current) => ({ ...current, invalidMatchNumber: true }));
+      return;
+    }
+    setResults((current) => ({ ...current, invalidMatchNumber: false }));
+    selectMatch({ index: number - 1 });
   }
 
   function clearSearch() {
@@ -363,6 +400,51 @@ export function ReportFind({
           matches.length > allMatchesLimit &&
           ` · First ${allMatchesLimit.toLocaleString("en-US")} highlighted`}
       </output>
+      {matches.length > 1 && (
+        <div ref={matchJump} className="flex flex-wrap items-center gap-2">
+          <label htmlFor={matchNumberId} className="font-medium text-sm">
+            Match number
+          </label>
+          <Input
+            id={matchNumberId}
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            value={matchNumber}
+            aria-controls={previewId}
+            aria-invalid={invalidMatchNumber || undefined}
+            aria-describedby={invalidMatchNumber ? matchNumberErrorId : undefined}
+            className="w-20"
+            onChange={(event) => {
+              const next = event.currentTarget.value;
+              setResults((current) => ({ ...current, matchNumber: next, invalidMatchNumber: false }));
+            }}
+            onKeyDown={(event) => {
+              if (
+                event.key !== "Enter" ||
+                event.defaultPrevented ||
+                event.nativeEvent.isComposing ||
+                event.nativeEvent.keyCode === 229
+              ) {
+                return;
+              }
+              event.preventDefault();
+              event.stopPropagation();
+              goToMatch();
+            }}
+          />
+          <Button type="button" size="sm" variant="outline" aria-controls={previewId} onClick={goToMatch}>
+            Go to match
+          </Button>
+          <p
+            id={matchNumberErrorId}
+            role="status"
+            className={invalidMatchNumber ? "basis-full text-destructive text-sm" : "sr-only"}
+          >
+            {invalidMatchNumber ? `Enter a whole number from 1 to ${matches.length}.` : ""}
+          </p>
+        </div>
+      )}
     </search>
   );
 }
