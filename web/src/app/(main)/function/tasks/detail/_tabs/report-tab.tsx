@@ -46,6 +46,7 @@ type ReportSection = {
   level: number;
 };
 type ReportScrollPosition = { top: number; left: number };
+type ReportPrivacy = { hideByDefault: boolean; hideInBackground: boolean };
 const reportCopySuccess = {
   markdown: "Markdown copied",
   "plain text": "Plain text copied",
@@ -54,6 +55,7 @@ const reportCopySuccess = {
 };
 const HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY = "superartex_hide_report_previews_by_default";
 const HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY = "superartex_hide_report_previews_in_background";
+const defaultReportPrivacy: ReportPrivacy = { hideByDefault: false, hideInBackground: false };
 const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
 const REPORT_READING_CONTROLS_EXPANDED_KEY = "superartex_report_reading_controls_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
@@ -82,11 +84,25 @@ export function ReportTab({ taskId, ...entry }: ReportTabProps) {
   return <TaskReport key={taskId} taskId={taskId} {...entry} />;
 }
 
+function readReportPrivacy(expectedStorage?: Storage): ReportPrivacy | undefined {
+  try {
+    const storage = window.localStorage;
+    if (expectedStorage && storage !== expectedStorage) return;
+    return {
+      hideByDefault: storage.getItem(HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY) === "true",
+      hideInBackground: storage.getItem(HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY) === "true",
+    };
+  } catch {
+    // Keep the current choices when browser storage is unavailable.
+    return undefined;
+  }
+}
+
 function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabProps) {
   const [state, setState] = React.useState<ReportState>({ status: "loading" });
   const [copiedReport, setCopiedReport] = React.useState<string>();
-  const [hidePreviewsByDefault, setHidePreviewsByDefault] = React.useState(false);
-  const [hidePreviewInBackground, setHidePreviewInBackground] = React.useState(false);
+  const [reportPrivacy, setReportPrivacy] = React.useState(defaultReportPrivacy);
+  const currentReportPrivacy = React.useRef(reportPrivacy);
   const [previewHidden, setPreviewHidden] = React.useState<boolean | null>(null);
   const mounted = React.useRef(false);
   const reportCard = React.useRef<HTMLDivElement>(null);
@@ -141,11 +157,6 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   }, [sectionNumber, state.status, report, onSectionLinkConsumed]);
 
   React.useLayoutEffect(() => {
-    const hideByDefault = getLocalStorageValue(HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY) === "true";
-    const hideInBackground = getLocalStorageValue(HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY) === "true";
-    setHidePreviewsByDefault(hideByDefault);
-    setHidePreviewInBackground(hideInBackground);
-    setPreviewHidden(hideByDefault || (hideInBackground && document.visibilityState === "hidden"));
     mounted.current = true;
     return () => {
       mounted.current = false;
@@ -266,21 +277,21 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     setPreviewHidden(true);
   }, []);
 
+  const updateReportPrivacy = React.useCallback((next: ReportPrivacy) => {
+    const previous = currentReportPrivacy.current;
+    if (previous.hideByDefault === next.hideByDefault && previous.hideInBackground === next.hideInBackground) return;
+    currentReportPrivacy.current = next;
+    setReportPrivacy(next);
+  }, []);
+
   React.useLayoutEffect(() => {
-    if (!hidePreviewInBackground) return;
+    const initial = readReportPrivacy() ?? currentReportPrivacy.current;
+    updateReportPrivacy(initial);
+    setPreviewHidden(initial.hideByDefault || (initial.hideInBackground && document.visibilityState === "hidden"));
     let restoreDisclosureFocus = false;
 
-    function onVisibilityChange() {
-      if (document.visibilityState === "hidden") {
-        const card = reportCard.current;
-        const active = card?.ownerDocument.activeElement;
-        const focusedInCard = active && card?.contains(active);
-        flushSync(hidePreview);
-        if (focusedInCard && !active.isConnected) restoreDisclosureFocus = true;
-        return;
-      }
+    function restoreFocusWhenVisible() {
       if (document.visibilityState !== "visible" || !restoreDisclosureFocus) return;
-
       restoreDisclosureFocus = false;
       const button = previewDisclosure.current;
       if (button?.getAttribute("aria-expanded") !== "false") return;
@@ -288,17 +299,60 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
       if (ownerDocument.activeElement === ownerDocument.body) button.focus({ preventScroll: true });
     }
 
+    function concealPreview() {
+      const card = reportCard.current;
+      const active = card?.ownerDocument.activeElement;
+      const focusedInCard = active && card?.contains(active);
+      flushSync(hidePreview);
+      if (focusedInCard && !active.isConnected) restoreDisclosureFocus = true;
+      restoreFocusWhenVisible();
+    }
+
+    function syncPrivacy(expectedStorage?: Storage, restoredFromCache = false) {
+      const previous = currentReportPrivacy.current;
+      const next = readReportPrivacy(expectedStorage) ?? previous;
+      const enabledDefault = next.hideByDefault && !previous.hideByDefault;
+      const enabledWhileHidden = !previous.hideInBackground && document.visibilityState === "hidden";
+      if (enabledDefault || (next.hideInBackground && (restoredFromCache || enabledWhileHidden))) concealPreview();
+      updateReportPrivacy(next);
+    }
+
+    function onStorage({ key, storageArea }: StorageEvent) {
+      if (
+        key !== null &&
+        key !== HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY &&
+        key !== HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY
+      ) {
+        return;
+      }
+      if (storageArea) syncPrivacy(storageArea);
+    }
+
+    function onPageShow(event: PageTransitionEvent) {
+      if (!event.persisted) return;
+      // A restored page has been in the background, even if it is visible now.
+      syncPrivacy(undefined, true);
+      restoreFocusWhenVisible();
+    }
+
+    function onVisibilityChange() {
+      if (document.visibilityState === "hidden" && currentReportPrivacy.current.hideInBackground) concealPreview();
+      else restoreFocusWhenVisible();
+    }
+
     document.addEventListener("visibilitychange", onVisibilityChange);
-    if (document.visibilityState === "hidden") hidePreview();
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", onPageShow);
     return () => {
-      restoreDisclosureFocus = false;
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", onPageShow);
     };
-  }, [hidePreviewInBackground, hidePreview]);
+  }, [hidePreview, updateReportPrivacy]);
 
   function togglePreview() {
     if (reportVisible) hidePreview();
-    else if (!hidePreviewInBackground || document.visibilityState !== "hidden") setPreviewHidden(false);
+    else if (!reportPrivacy.hideInBackground || document.visibilityState !== "hidden") setPreviewHidden(false);
   }
 
   function skipToReportText() {
@@ -309,14 +363,15 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   }
 
   function changeHidePreviewsByDefault(next: boolean) {
-    setHidePreviewsByDefault(next);
+    updateReportPrivacy({ ...currentReportPrivacy.current, hideByDefault: next });
     setLocalStorageValue(HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY, String(next));
     if (next) hidePreview();
   }
 
   function changeHidePreviewInBackground(next: boolean) {
-    setHidePreviewInBackground(next);
+    updateReportPrivacy({ ...currentReportPrivacy.current, hideInBackground: next });
     setLocalStorageValue(HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY, String(next));
+    if (next && document.visibilityState === "hidden") hidePreview();
   }
 
   return (
@@ -405,7 +460,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
           <div className="flex items-center gap-2">
             <Switch
               id={previewPrivacyId}
-              checked={hidePreviewsByDefault}
+              checked={reportPrivacy.hideByDefault}
               onCheckedChange={changeHidePreviewsByDefault}
             />
             <label htmlFor={previewPrivacyId} className="font-medium text-sm">
@@ -415,7 +470,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
           <div className="flex items-center gap-2">
             <Switch
               id={backgroundPrivacyId}
-              checked={hidePreviewInBackground}
+              checked={reportPrivacy.hideInBackground}
               onCheckedChange={changeHidePreviewInBackground}
             />
             <label htmlFor={backgroundPrivacyId} className="font-medium text-sm">
