@@ -1,6 +1,15 @@
 "use client";
 
-import { type DragEvent, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type DragEvent,
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { Settings, X } from "lucide-react";
 import { toast } from "sonner";
@@ -63,12 +72,14 @@ import { PasteAppearanceJson } from "./paste-appearance-json";
 const appearanceKeys = Object.keys(PREFERENCE_DEFAULTS) as PreferenceKey[];
 const SAVED_APPEARANCE_KEY = "superartex-saved-appearance";
 const SAVED_APPEARANCE_METADATA_KEY = "superartex-saved-appearance-meta";
+const MAX_SAVED_APPEARANCE_NAME_LENGTH = 60;
 
 type ImportOrigin = "file" | "paste" | "saved";
 type ImportReview = { settings: ImportedAppearanceSettings } & ({ origin: "file"; name: string } | { origin: "saved" });
-type StoredAppearance =
-  | { status: "saved"; settings: PreferenceValueMap; savedAt: Date | null }
-  | { status: "empty" | "invalid" | "unavailable" };
+type SavedAppearanceMetadata = { savedAt: Date | null; name: string };
+type SavedAppearance = SavedAppearanceMetadata & { status: "saved"; text: string; settings: PreferenceValueMap };
+type StoredAppearance = SavedAppearance | { status: "empty" | "invalid" | "unavailable" };
+type SavedAppearanceNameEdit = { original: SavedAppearance; draft: string };
 type UndoSnapshot = { appearance: PreferenceValueMap; sequence: number } & (
   | { kind: "reset" }
   | { kind: "import"; applied: ImportedAppearanceSettings; keys: PreferenceKey[]; origin: ImportOrigin }
@@ -91,21 +102,28 @@ function parseSavedAppearance(text: string): PreferenceValueMap | null {
   return settings as PreferenceValueMap;
 }
 
-function readSavedAppearanceDate(snapshot: string): Date | null {
+const emptySavedAppearanceMetadata: SavedAppearanceMetadata = { savedAt: null, name: "" };
+
+function readSavedAppearanceMetadata(snapshot: string): SavedAppearanceMetadata {
   try {
     const text = window.localStorage.getItem(SAVED_APPEARANCE_METADATA_KEY);
-    if (text === null) return null;
+    if (text === null) return emptySavedAppearanceMetadata;
     const metadata = JSON.parse(text);
-    if (metadata?.snapshot !== snapshot || typeof metadata.savedAt !== "string") return null;
+    if (metadata?.snapshot !== snapshot) return emptySavedAppearanceMetadata;
 
-    const savedAt = new Date(metadata.savedAt);
-    return Number.isFinite(savedAt.getTime()) && savedAt.toISOString() === metadata.savedAt ? savedAt : null;
+    const date = typeof metadata.savedAt === "string" ? new Date(metadata.savedAt) : null;
+    const savedAt = date && Number.isFinite(date.getTime()) && date.toISOString() === metadata.savedAt ? date : null;
+    const name =
+      typeof metadata.name === "string" && metadata.name.length <= MAX_SAVED_APPEARANCE_NAME_LENGTH
+        ? metadata.name.trim()
+        : "";
+    return { savedAt, name };
   } catch {
-    return null;
+    return emptySavedAppearanceMetadata;
   }
 }
 
-function removeSavedAppearanceDate() {
+function removeSavedAppearanceMetadata() {
   try {
     window.localStorage.removeItem(SAVED_APPEARANCE_METADATA_KEY);
   } catch {
@@ -113,19 +131,11 @@ function removeSavedAppearanceDate() {
   }
 }
 
-function writeSavedAppearanceDate(snapshot: string): Date | null {
-  const savedAt = new Date();
-  try {
-    window.localStorage.setItem(
-      SAVED_APPEARANCE_METADATA_KEY,
-      JSON.stringify({ snapshot, savedAt: savedAt.toISOString() }),
-    );
-    return savedAt;
-  } catch {
-    // An unchanged snapshot may still match older metadata after a failed write.
-    removeSavedAppearanceDate();
-    return null;
-  }
+function writeSavedAppearanceMetadata(snapshot: string, { savedAt, name }: SavedAppearanceMetadata) {
+  window.localStorage.setItem(
+    SAVED_APPEARANCE_METADATA_KEY,
+    JSON.stringify({ snapshot, savedAt: savedAt?.toISOString() ?? null, ...(name ? { name } : {}) }),
+  );
 }
 
 function readSavedAppearance(): StoredAppearance {
@@ -133,7 +143,7 @@ function readSavedAppearance(): StoredAppearance {
     const text = window.localStorage.getItem(SAVED_APPEARANCE_KEY);
     if (text === null) return { status: "empty" };
     const settings = parseSavedAppearance(text);
-    return settings ? { status: "saved", settings, savedAt: readSavedAppearanceDate(text) } : { status: "invalid" };
+    return settings ? { status: "saved", text, settings, ...readSavedAppearanceMetadata(text) } : { status: "invalid" };
   } catch {
     return { status: "unavailable" };
   }
@@ -141,6 +151,10 @@ function readSavedAppearance(): StoredAppearance {
 
 function sameAppearance(left: PreferenceValueMap, right: ImportedAppearanceSettings) {
   return appearanceKeys.every((key) => left[key] === right[key]);
+}
+
+function sameSavedAppearanceRevision(left: SavedAppearance, right: SavedAppearance) {
+  return left.text === right.text && left.name === right.name && left.savedAt?.getTime() === right.savedAt?.getTime();
 }
 
 function getSavedReviewNotice(review: ImportReview | null, stored: StoredAppearance) {
@@ -197,6 +211,8 @@ export function LayoutControls() {
   const importButton = useRef<HTMLButtonElement>(null);
   const saveAppearanceButton = useRef<HTMLButtonElement>(null);
   const reviewSavedButton = useRef<HTMLButtonElement>(null);
+  const editSavedAppearanceNameButton = useRef<HTMLButtonElement>(null);
+  const savedAppearanceNameInput = useRef<HTMLInputElement>(null);
   const cancelFileImportButton = useRef<HTMLButtonElement>(null);
   const importReviewSection = useRef<HTMLElement>(null);
   const importReviewHeading = useRef<HTMLHeadingElement>(null);
@@ -214,6 +230,8 @@ export function LayoutControls() {
   const [isReadingImport, setIsReadingImport] = useState(false);
   const [importReview, setImportReview] = useState<ImportReview | null>(null);
   const [storedAppearance, setStoredAppearance] = useState<StoredAppearance>({ status: "empty" });
+  const [savedAppearanceNameEdit, setSavedAppearanceNameEdit] = useState<SavedAppearanceNameEdit | null>(null);
+  const isEditingSavedAppearanceName = savedAppearanceNameEdit !== null;
   const { status: savedAppearanceStatus } = storedAppearance;
   const savedReviewNotice = getSavedReviewNotice(importReview, storedAppearance);
   const appearanceReview = useAppearanceReview(appearance, importReview?.settings ?? null);
@@ -248,8 +266,13 @@ export function LayoutControls() {
       }
     }
     setStoredAppearance(stored);
+    if (stored.status !== "saved") setSavedAppearanceNameEdit(null);
     return stored;
   }, []);
+
+  useEffect(() => {
+    if (isEditingSavedAppearanceName) savedAppearanceNameInput.current?.focus();
+  }, [isEditingSavedAppearanceName]);
 
   useEffect(() => {
     function handleStorage(event: StorageEvent) {
@@ -491,11 +514,11 @@ export function LayoutControls() {
     toast.success(origin === "saved" ? "Saved appearance applied." : "Appearance imported.");
   };
 
-  const canWriteSavedAppearance = (unavailableMessage: string) => {
+  const getSavedAppearanceForWrite = (unavailableMessage: string) => {
     const latest = refreshSavedAppearance();
     if (latest.status === "unavailable") {
       toast.error(unavailableMessage);
-      return false;
+      return null;
     }
     if (
       latest.status !== storedAppearance.status ||
@@ -504,9 +527,66 @@ export function LayoutControls() {
         !sameAppearance(latest.settings, storedAppearance.settings))
     ) {
       toast.error("Saved appearance changed. Try again.");
-      return false;
+      return null;
     }
-    return true;
+    return latest;
+  };
+
+  const closeSavedAppearanceNameEdit = () => {
+    setSavedAppearanceNameEdit(null);
+    editSavedAppearanceNameButton.current?.focus({ preventScroll: true });
+  };
+
+  const openSavedAppearanceNameEdit = () => {
+    if (savedAppearanceNameEdit) {
+      closeSavedAppearanceNameEdit();
+      return;
+    }
+    const stored = refreshSavedAppearance();
+    if (stored.status === "saved") setSavedAppearanceNameEdit({ original: stored, draft: stored.name });
+  };
+
+  const saveSavedAppearanceName = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!savedAppearanceNameEdit) return;
+    const { original, draft } = savedAppearanceNameEdit;
+    const name = draft.trim();
+    if (name.length > MAX_SAVED_APPEARANCE_NAME_LENGTH) return;
+
+    const latest = refreshSavedAppearance();
+    if (latest.status !== "saved" || !sameSavedAppearanceRevision(latest, original)) {
+      if (latest.status === "saved") closeSavedAppearanceNameEdit();
+      toast.error("Saved appearance changed. Reopen the name editor to try again.");
+      return;
+    }
+    if (name !== latest.name) {
+      // Older clients include trailing whitespace. Keep their later writes distinct from this named snapshot.
+      const text = name ? latest.text.trimEnd() : latest.text;
+      let normalized = false;
+      try {
+        if (text !== latest.text) {
+          window.localStorage.setItem(SAVED_APPEARANCE_KEY, text);
+          normalized = true;
+        }
+        writeSavedAppearanceMetadata(text, { savedAt: latest.savedAt, name });
+      } catch {
+        if (normalized) {
+          try {
+            if (window.localStorage.getItem(SAVED_APPEARANCE_KEY) === text) {
+              window.localStorage.setItem(SAVED_APPEARANCE_KEY, latest.text);
+            }
+          } catch {
+            // The normalized snapshot still contains the same preferences.
+          }
+          refreshSavedAppearance();
+        }
+        toast.error("Could not save the appearance name in this browser.");
+        return;
+      }
+      setStoredAppearance({ ...latest, text, name });
+      toast.success(name ? "Saved appearance named." : "Saved appearance name removed.");
+    }
+    closeSavedAppearanceNameEdit();
   };
 
   const saveCurrentAppearance = () => {
@@ -518,14 +598,29 @@ export function LayoutControls() {
       return;
     }
     const unavailableMessage = "Could not save appearance in this browser.";
-    if (!canWriteSavedAppearance(unavailableMessage)) return;
+    const latest = getSavedAppearanceForWrite(unavailableMessage);
+    if (!latest) return;
     try {
       window.localStorage.setItem(SAVED_APPEARANCE_KEY, text);
     } catch {
       toast.error(unavailableMessage);
       return;
     }
-    setStoredAppearance({ status: "saved", settings, savedAt: writeSavedAppearanceDate(text) });
+    let metadata: SavedAppearanceMetadata = { savedAt: new Date(), name: latest.status === "saved" ? latest.name : "" };
+    try {
+      writeSavedAppearanceMetadata(text, metadata);
+    } catch {
+      // An unchanged snapshot may still match older metadata after a failed write.
+      removeSavedAppearanceMetadata();
+      metadata = emptySavedAppearanceMetadata;
+    }
+    const saved: SavedAppearance = { status: "saved", text, settings, ...metadata };
+    setStoredAppearance(saved);
+    if (latest.status === "saved") {
+      setSavedAppearanceNameEdit((edit) =>
+        edit && sameSavedAppearanceRevision(edit.original, latest) ? { ...edit, original: saved } : edit,
+      );
+    }
     if (importReview?.origin === "saved") {
       setImportReview(null);
       saveAppearanceButton.current?.focus();
@@ -546,15 +641,16 @@ export function LayoutControls() {
 
   const removeSavedAppearance = () => {
     const unavailableMessage = "Could not remove saved appearance.";
-    if (!canWriteSavedAppearance(unavailableMessage)) return;
+    if (!getSavedAppearanceForWrite(unavailableMessage)) return;
     try {
       window.localStorage.removeItem(SAVED_APPEARANCE_KEY);
     } catch {
       toast.error(unavailableMessage);
       return;
     }
-    removeSavedAppearanceDate();
+    removeSavedAppearanceMetadata();
     setStoredAppearance({ status: "empty" });
+    setSavedAppearanceNameEdit(null);
     if (importReview?.origin === "saved") setImportReview(null);
     saveAppearanceButton.current?.focus();
     toast.success("Saved appearance removed.");
@@ -722,6 +818,7 @@ export function LayoutControls() {
         } else {
           invalidateFileRead();
           setImportReview(null);
+          setSavedAppearanceNameEdit(null);
           setIsImportDragOver(false);
           setSettingsFilter("");
           setShowChangedOnly(false);
@@ -1184,6 +1281,18 @@ export function LayoutControls() {
                   >
                     Export saved appearance JSON
                   </Button>
+                  <Button
+                    ref={editSavedAppearanceNameButton}
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-expanded={isEditingSavedAppearanceName}
+                    aria-controls={isEditingSavedAppearanceName ? `${appearanceId}-saved-name-editor` : undefined}
+                    data-saved-appearance-action="saved"
+                    onClick={openSavedAppearanceNameEdit}
+                  >
+                    {storedAppearance.name ? "Edit saved appearance name" : "Name saved appearance"}
+                  </Button>
                 </>
               )}
               {(savedAppearanceStatus === "saved" || savedAppearanceStatus === "invalid") && (
@@ -1196,6 +1305,43 @@ export function LayoutControls() {
                 >
                   Remove saved appearance
                 </Button>
+              )}
+              {storedAppearance.status === "saved" && storedAppearance.name && (
+                <p className="wrap-anywhere basis-full font-medium text-sm">{storedAppearance.name}</p>
+              )}
+              {storedAppearance.status === "saved" && savedAppearanceNameEdit && (
+                <form
+                  id={`${appearanceId}-saved-name-editor`}
+                  className="basis-full space-y-2"
+                  onSubmit={saveSavedAppearanceName}
+                >
+                  <Label htmlFor={`${appearanceId}-saved-name`}>Saved appearance name</Label>
+                  <Input
+                    ref={savedAppearanceNameInput}
+                    id={`${appearanceId}-saved-name`}
+                    autoComplete="off"
+                    maxLength={MAX_SAVED_APPEARANCE_NAME_LENGTH}
+                    value={savedAppearanceNameEdit.draft}
+                    data-saved-appearance-action="saved"
+                    onChange={(event) =>
+                      setSavedAppearanceNameEdit({ ...savedAppearanceNameEdit, draft: event.currentTarget.value })
+                    }
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="submit" size="sm" data-saved-appearance-action="saved">
+                      Save name
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      data-saved-appearance-action="saved"
+                      onClick={closeSavedAppearanceNameEdit}
+                    >
+                      Cancel name edit
+                    </Button>
+                  </div>
+                </form>
               )}
               {storedAppearance.status === "saved" && storedAppearance.savedAt && (
                 <p className="basis-full text-muted-foreground text-xs">
