@@ -57,6 +57,7 @@ import {
   matchesAppearanceFilter,
   normalizeAppearanceFilter,
 } from "./appearance-labels";
+import { downloadAppearanceJson } from "./download-appearance-json";
 import { PasteAppearanceJson } from "./paste-appearance-json";
 
 const appearanceKeys = Object.keys(PREFERENCE_DEFAULTS) as PreferenceKey[];
@@ -516,24 +517,10 @@ export function LayoutControls() {
     toast.success("Saved appearance removed.");
   };
 
-  const downloadSettings = (text: string, filename: string) => {
-    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    try {
-      document.body.appendChild(link);
-      link.click();
-    } finally {
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
-  };
-
   const exportSavedAppearance = () => {
     const stored = refreshSavedAppearance();
     if (stored.status === "saved") {
-      downloadSettings(serializeAppearanceFile(stored.settings), "superartex-saved-appearance.json");
+      downloadAppearanceJson(serializeAppearanceFile(stored.settings), "superartex-saved-appearance.json");
       return;
     }
     const readErrors = {
@@ -1010,7 +997,9 @@ export function LayoutControls() {
                 size="sm"
                 variant="outline"
                 className="grow"
-                onClick={() => downloadSettings(serializeAppearanceFile(appearance), "superartex-appearance.json")}
+                onClick={() =>
+                  downloadAppearanceJson(serializeAppearanceFile(appearance), "superartex-appearance.json")
+                }
               >
                 Export JSON
               </Button>
@@ -1030,7 +1019,8 @@ export function LayoutControls() {
                 className="grow"
                 disabled={!changedSettingsJson}
                 onClick={() => {
-                  if (changedSettingsJson) downloadSettings(changedSettingsJson, "superartex-appearance-changes.json");
+                  if (changedSettingsJson)
+                    downloadAppearanceJson(changedSettingsJson, "superartex-appearance-changes.json");
                 }}
               >
                 Export changed JSON

@@ -10,6 +10,7 @@ import type { PreferenceKey, PreferenceValueMap } from "@/lib/preferences/prefer
 import { copyText } from "@/lib/utils";
 
 import { appearanceLabels, appearanceValueLabel } from "./appearance-labels";
+import { downloadAppearanceJson } from "./download-appearance-json";
 
 const appearanceKeys = Object.keys(appearanceLabels) as PreferenceKey[];
 
@@ -64,6 +65,11 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
     }
   }
 
+  function downloadSelectedChanges() {
+    const text = serializeSelectedChanges();
+    if (text) downloadAppearanceJson(text, "superartex-appearance-selection.json");
+  }
+
   return (
     <div className={hasSettings ? "space-y-2 rounded-md border border-border p-2 text-xs" : "sr-only"}>
       <div role="status">
@@ -109,16 +115,28 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
         </>
       )}
       {hasSettings && (
-        <Button
-          type="button"
-          size="xs"
-          variant="outline"
-          className="h-auto min-h-6 max-w-full whitespace-normal py-1"
-          disabled={selectedKeys.length === 0}
-          onClick={(event) => void copySelectedChanges(event.currentTarget)}
-        >
-          Copy selected changes as JSON
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            className="h-auto min-h-6 max-w-full whitespace-normal py-1"
+            disabled={selectedKeys.length === 0}
+            onClick={(event) => void copySelectedChanges(event.currentTarget)}
+          >
+            Copy selected changes as JSON
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            className="h-auto min-h-6 max-w-full whitespace-normal py-1"
+            disabled={selectedKeys.length === 0}
+            onClick={downloadSelectedChanges}
+          >
+            Download selected changes as JSON
+          </Button>
+        </div>
       )}
     </div>
   );
