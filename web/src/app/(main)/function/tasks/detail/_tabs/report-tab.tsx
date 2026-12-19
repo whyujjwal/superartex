@@ -1111,7 +1111,12 @@ function ReportPreview({
         selectedHeading={selectedHeading}
         nextHeading={nextHeading}
       />
-      <ReportReadingProgress preview={preview} sections={outline} />
+      <ReportReadingProgress
+        preview={preview}
+        previewId={previewId}
+        sections={outline}
+        onNavigateToSection={navigateToSection}
+      />
       <section
         id={previewId}
         ref={preview}
@@ -1140,23 +1145,35 @@ function ReportPreview({
 
 function ReportReadingProgress({
   preview,
+  previewId,
   sections,
+  onNavigateToSection,
 }: {
   preview: React.RefObject<HTMLElement | null>;
+  previewId: string;
   sections: ReportSection[] | null;
+  onNavigateToSection: (section: ReportSection) => void;
 }) {
   const [percent, setPercent] = React.useState<number | null>(null);
-  const [currentSection, setCurrentSection] = React.useState<string | null>(null);
+  const [currentSection, setCurrentSection] = React.useState<ReportSection | null>(null);
+  const sectionStartButton = React.useRef<HTMLButtonElement>(null);
 
-  React.useEffect(() => {
+  // Resolve refreshed headings before the button can use a stale outline index.
+  React.useLayoutEffect(() => {
     const container = preview.current;
     if (!container) return;
+
+    const updateReadingSection = (section: ReportSection | null) => {
+      const button = sectionStartButton.current;
+      if (!section && button && button.ownerDocument.activeElement === button) container.focus({ preventScroll: true });
+      setCurrentSection(section);
+    };
 
     const updateProgress = () => {
       const scrollRange = container.scrollHeight - container.clientHeight;
       if (scrollRange <= 0) {
         setPercent(null);
-        setCurrentSection(null);
+        updateReadingSection(null);
         return;
       }
       const fraction = Math.min(1, Math.max(0, container.scrollTop / scrollRange));
@@ -1168,7 +1185,7 @@ function ReportReadingProgress({
         const readingLine = container.getBoundingClientRect().top + container.clientTop + paddingTop;
         section = findSectionAtReadingLine(sections, readingLine);
       }
-      setCurrentSection(section && container.contains(section.heading) ? section.label : null);
+      updateReadingSection(section && container.contains(section.heading) ? section : null);
     };
 
     const observer = new ResizeObserver(updateProgress);
@@ -1185,14 +1202,26 @@ function ReportReadingProgress({
   if (percent === null) return null;
 
   return (
-    <div className="mb-2 flex items-center gap-x-2 text-muted-foreground text-xs sm:gap-x-4">
+    <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-xs sm:flex-nowrap">
       {currentSection && (
-        <p className="flex min-w-0 items-center gap-1 whitespace-nowrap">
-          <span className="shrink-0">Current section</span>{" "}
-          <span className="min-w-0 truncate font-medium text-foreground" title={currentSection}>
-            {currentSection}
-          </span>
-        </p>
+        <div className="flex min-w-0 basis-full items-center gap-2 sm:flex-1">
+          <p className="flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap">
+            <span className="shrink-0">Current section</span>{" "}
+            <span className="min-w-0 truncate font-medium text-foreground" title={currentSection.label}>
+              {currentSection.label}
+            </span>
+          </p>
+          <Button
+            ref={sectionStartButton}
+            type="button"
+            size="xs"
+            variant="outline"
+            aria-controls={previewId}
+            onClick={() => onNavigateToSection(currentSection)}
+          >
+            Go to section start
+          </Button>
+        </div>
       )}
       <label className="ms-auto flex shrink-0 items-center gap-2 whitespace-nowrap">
         Reading progress
