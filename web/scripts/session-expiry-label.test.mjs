@@ -15,22 +15,29 @@ const compiled = ts.transpileModule(readFileSync(source, "utf8"), {
 }).outputText;
 const start = 1_800_000_000_000;
 const minute = 60_000;
+const zoneKey = "superartex-session-expiry-time-zone";
 
-function mount(initialExpiry, copied = true) {
+function mount(initialExpiry, copied = true, stored = new Map()) {
   const exports = {};
   let expiry = initialExpiry;
   let expiryReadBlocked = false;
-  let state;
-  let started = false;
+  const state = [];
+  const effects = [];
+  let stateIndex = 0;
+  let effectIndex = 0;
   let now = start;
   let scheduled;
   let onSessionChange;
-  let cleanup;
   const writes = [];
   const feedback = [];
   class HTMLElement {}
   const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
-  const window = {
+  const localStorage = {
+    getItem: (key) => stored.get(key) ?? null,
+    setItem: (key, value) => stored.set(key, value),
+  };
+  const window = Object.assign(new EventTarget(), {
+    localStorage,
     setTimeout(callback, delay) {
       scheduled = { callback, at: now + delay };
       return scheduled;
@@ -38,22 +45,26 @@ function mount(initialExpiry, copied = true) {
     clearTimeout(timer) {
       if (scheduled === timer) scheduled = undefined;
     },
-  };
+  });
   const imports = {
     "date-fns": { formatDuration },
     react: {
       useState(initial) {
-        if (state === undefined) state = initial;
-        return [state, (value) => (state = value)];
+        const index = stateIndex++;
+        if (state[index] === undefined) state[index] = initial;
+        return [state[index], (value) => (state[index] = value)];
       },
       useEffect(effect) {
-        if (started) return;
-        started = true;
-        cleanup = effect();
+        const index = effectIndex++;
+        if (!effects[index]) effects[index] = { cleanup: effect() };
       },
     },
     "react/jsx-runtime": jsxRuntime,
-    "@/components/ui/dropdown-menu": { DropdownMenuItem: "menuitem", DropdownMenuLabel: "div" },
+    "@/components/ui/dropdown-menu": {
+      DropdownMenuCheckboxItem: "menuitemcheckbox",
+      DropdownMenuItem: "menuitem",
+      DropdownMenuLabel: "div",
+    },
     "@/lib/auth": {
       auth: {
         getSessionExpiry() {
@@ -67,6 +78,10 @@ function mount(initialExpiry, copied = true) {
           };
         },
       },
+    },
+    "@/lib/local-storage.client": {
+      getLocalStorageValue: (key) => localStorage.getItem(key),
+      setLocalStorageValue: (key, value) => localStorage.setItem(key, value),
     },
     "@/lib/utils": {
       async copyText(...args) {
@@ -89,13 +104,22 @@ function mount(initialExpiry, copied = true) {
     document,
     HTMLElement,
   });
-  exports.SessionExpiryLabel();
+  function render() {
+    stateIndex = 0;
+    effectIndex = 0;
+    return exports.SessionExpiryLabel();
+  }
+  render();
   return {
-    render: exports.SessionExpiryLabel,
+    render,
     writes,
     feedback,
+    timeZoneCheckbox: () => render().props.children.find((child) => child.type === "menuitemcheckbox")?.props,
+    storageChanged(key, storageArea = localStorage) {
+      window.dispatchEvent(Object.assign(new Event("storage"), { key, storageArea }));
+    },
     async activateCopy() {
-      const action = exports.SessionExpiryLabel().props.children.find((child) => child.type === "menuitem");
+      const action = render().props.children.find((child) => child.type === "menuitem");
       assert.ok(action, "a known expiry should expose a copy menu item");
       assert.equal(action.props.children, "Copy sign-in expiry (UTC)");
       const trigger = new HTMLElement();
@@ -125,7 +149,9 @@ function mount(initialExpiry, copied = true) {
       document.visibilityState = value;
       document.dispatchEvent(new Event("visibilitychange"));
     },
-    unmount: () => cleanup?.(),
+    unmount() {
+      for (const { cleanup } of effects) cleanup?.();
+    },
   };
 }
 
@@ -138,6 +164,54 @@ function readLabel(view) {
   assert.equal(remaining.props["aria-live"], undefined);
   return { exact: time.props.dateTime, remaining: remaining.props.children };
 }
+
+test("the UTC preference stays in the account menu, persists on reopen, and syncs other local tabs", async () => {
+  const expiry = new Date(start + 5 * minute);
+  const labels = [];
+  expiry.toLocaleString = (_locale, options) => {
+    labels.push(options.timeZone);
+    assert.equal(options.timeZoneName, "short");
+    return "synthetic formatted time";
+  };
+  const stored = new Map();
+  const first = mount(expiry, true, stored);
+  const second = mount(expiry, true, stored);
+  const checkbox = first.timeZoneCheckbox();
+  assert.equal(checkbox?.children, "Show sign-in expiry in UTC");
+  assert.equal(checkbox.checked, false);
+  assert.equal(labels.at(-1), undefined);
+
+  const selection = new Event("menu.itemSelect", { cancelable: true });
+  checkbox.onSelect(selection);
+  assert.equal(selection.defaultPrevented, true);
+  checkbox.onCheckedChange(true);
+  assert.equal(stored.get(zoneKey), "utc");
+  assert.equal(first.timeZoneCheckbox().checked, true);
+  assert.equal(labels.at(-1), "UTC");
+  assert.deepEqual(readLabel(first.render()), { exact: expiry.toISOString(), remaining: "5 minutes left" });
+  const copyTrigger = await first.activateCopy();
+  assert.deepEqual(first.writes, [[expiry.toISOString(), copyTrigger]]);
+
+  second.storageChanged(zoneKey, {});
+  second.storageChanged("unrelated-key");
+  assert.equal(second.timeZoneCheckbox().checked, false);
+  second.storageChanged(zoneKey);
+  assert.equal(second.timeZoneCheckbox().checked, true);
+  assert.equal(mount(expiry, true, stored).timeZoneCheckbox().checked, true);
+
+  stored.clear();
+  second.storageChanged(null);
+  assert.equal(second.timeZoneCheckbox().checked, false);
+  assert.equal(labels.at(-1), undefined);
+  first.timeZoneCheckbox().onCheckedChange(false);
+  assert.equal(stored.get(zoneKey), "local");
+  assert.equal(first.timeZoneCheckbox().checked, false);
+
+  second.unmount();
+  stored.set(zoneKey, "utc");
+  second.storageChanged(zoneKey);
+  assert.equal(second.timeZoneCheckbox().checked, false);
+});
 
 test("the account menu shows time remaining alongside the exact session expiry", () => {
   const expiry = new Date(start + 5 * minute);

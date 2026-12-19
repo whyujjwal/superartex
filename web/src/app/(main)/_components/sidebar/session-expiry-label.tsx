@@ -3,12 +3,14 @@ import { useEffect, useState } from "react";
 import { formatDuration } from "date-fns";
 import { toast } from "sonner";
 
-import { DropdownMenuItem, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
+import { DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
 import { auth } from "@/lib/auth";
+import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { copyText } from "@/lib/utils";
 
 const SECOND_MS = 1_000;
 const MINUTE_MS = 60_000;
+const TIME_ZONE_STORAGE_KEY = "superartex-session-expiry-time-zone";
 
 function getTimeLeft(milliseconds: number): { text: string; nextUpdateIn?: number } {
   if (milliseconds <= 0) return { text: "Expired" };
@@ -33,6 +35,27 @@ function getTimeLeft(milliseconds: number): { text: string; nextUpdateIn?: numbe
 
 export function SessionExpiryLabel() {
   const [session, setSession] = useState<{ expiry: Date; timeLeft: string } | null>(null);
+  const [showUtc, setShowUtc] = useState(false);
+
+  useEffect(() => {
+    function refreshTimeZone() {
+      setShowUtc(getLocalStorageValue(TIME_ZONE_STORAGE_KEY) === "utc");
+    }
+
+    function handleStorage(event: StorageEvent) {
+      if (event.key !== TIME_ZONE_STORAGE_KEY && event.key !== null) return;
+      try {
+        if (event.storageArea !== window.localStorage) return;
+      } catch {
+        return;
+      }
+      refreshTimeZone();
+    }
+
+    refreshTimeZone();
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, []);
 
   useEffect(() => {
     let timer: number | undefined;
@@ -67,6 +90,11 @@ export function SessionExpiryLabel() {
   const { expiry, timeLeft } = session;
   const timestamp = expiry.toISOString();
 
+  function changeTimeZone(checked: boolean) {
+    setShowUtc(checked);
+    setLocalStorageValue(TIME_ZONE_STORAGE_KEY, checked ? "utc" : "local");
+  }
+
   async function copyExpiry(event: Event) {
     event.preventDefault();
     const trigger = event.currentTarget;
@@ -95,11 +123,19 @@ export function SessionExpiryLabel() {
             day: "numeric",
             hour: "numeric",
             minute: "2-digit",
+            timeZone: showUtc ? "UTC" : undefined,
             timeZoneName: "short",
           })}
         </time>
         <span className="font-normal text-muted-foreground">{timeLeft}</span>
       </DropdownMenuLabel>
+      <DropdownMenuCheckboxItem
+        checked={showUtc}
+        onCheckedChange={changeTimeZone}
+        onSelect={(event) => event.preventDefault()}
+      >
+        Show sign-in expiry in UTC
+      </DropdownMenuCheckboxItem>
       <DropdownMenuItem onSelect={(event) => void copyExpiry(event)}>Copy sign-in expiry (UTC)</DropdownMenuItem>
     </>
   );
