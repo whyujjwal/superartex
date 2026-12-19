@@ -35,6 +35,9 @@ const OPEN_KEYBOARD_LAYER_SELECTOR = [
   ':is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"])[data-state="open"]',
 ].join(", ");
 
+const REPORT_HIDE_SHORTCUT_KEY = "Escape";
+const reportShortcutScope = "Focus the report preview in the Report tab first.";
+
 const shortcuts = [
   { label: "Search pages", key: SEARCH_PAGES_KEY },
   { label: "Toggle sidebar", key: TOGGLE_SIDEBAR_KEY },
@@ -42,12 +45,13 @@ const shortcuts = [
   {
     label: "Find in report",
     key: REPORT_FIND_SHORTCUT_KEY,
-    description: "Focus the report preview in the Report tab first.",
+    requiresReportPreview: true,
   },
+  { label: "Hide report preview", key: REPORT_HIDE_SHORTCUT_KEY, requiresReportPreview: true },
 ];
 
 function shortcutKeys(key: string): [string, string?] {
-  if (key === OPEN_SHORTCUTS_HELP_KEY || key === REPORT_FIND_SHORTCUT_KEY) return [key];
+  if ([OPEN_SHORTCUTS_HELP_KEY, REPORT_FIND_SHORTCUT_KEY, REPORT_HIDE_SHORTCUT_KEY].includes(key)) return [key];
   return [`Ctrl + ${key.toUpperCase()}`, `Command + ${key.toUpperCase()}`];
 }
 
@@ -56,12 +60,9 @@ function CopyAvailableShortcuts({ items }: { items: typeof shortcuts }) {
 
   async function copyShortcuts(button: HTMLButtonElement) {
     setMessage("");
-    const text = items
-      .flatMap(({ label, key, description }) => {
-        const line = `${label}: ${shortcutKeys(key).join(" or ")}`;
-        return description ? [line, description] : [line];
-      })
-      .join("\n");
+    const lines = items.map(({ label, key }) => `${label}: ${shortcutKeys(key).join(" or ")}`);
+    if (items.some(({ requiresReportPreview }) => requiresReportPreview)) lines.push(reportShortcutScope);
+    const text = lines.join("\n");
     const copied = await copyText(text, button).catch(() => false);
     if (button.isConnected) setMessage(copied ? "Available shortcuts copied." : "Could not copy available shortcuts.");
   }
@@ -87,6 +88,7 @@ export function KeyboardShortcutsDialog({
 }) {
   const switchId = useId();
   const singleKeySwitchId = useId();
+  const reportShortcutScopeId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const shortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
   const setShortcutsEnabled = usePreferencesStore((state) => state.setWorkspaceShortcutsEnabled);
@@ -99,6 +101,7 @@ export function KeyboardShortcutsDialog({
     if (key === SEARCH_PAGES_KEY) return showPageSearch;
     if (key === OPEN_SHORTCUTS_HELP_KEY) return singleKeyShortcutsActive;
     if (key === REPORT_FIND_SHORTCUT_KEY) return showReportFind && singleKeyShortcutsActive;
+    if (key === REPORT_HIDE_SHORTCUT_KEY) return showReportFind;
     return true;
   });
 
@@ -197,26 +200,35 @@ export function KeyboardShortcutsDialog({
           </p>
         </div>
         {shortcutsEnabled && (
-          <dl className="divide-y divide-border">
-            {availableShortcuts.map(({ label, key, description }) => {
-              const [primary, alternative] = shortcutKeys(key);
-              return (
-                <div key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
-                  <dt className="font-medium">{label}</dt>
-                  <dd className="flex items-center gap-1.5">
-                    <Kbd>{primary}</Kbd>
-                    {alternative && (
-                      <>
-                        <span className="text-muted-foreground text-xs">or</span>
-                        <Kbd>{alternative}</Kbd>
-                      </>
-                    )}
-                  </dd>
-                  {description && <dd className="basis-full text-muted-foreground text-xs">{description}</dd>}
-                </div>
-              );
-            })}
-          </dl>
+          <div>
+            <dl className="divide-y divide-border">
+              {availableShortcuts.map(({ label, key, requiresReportPreview }) => {
+                const [primary, alternative] = shortcutKeys(key);
+                return (
+                  <div key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
+                    <dt className="font-medium">{label}</dt>
+                    <dd
+                      aria-describedby={requiresReportPreview ? reportShortcutScopeId : undefined}
+                      className="flex items-center gap-1.5"
+                    >
+                      <Kbd>{primary}</Kbd>
+                      {alternative && (
+                        <>
+                          <span className="text-muted-foreground text-xs">or</span>
+                          <Kbd>{alternative}</Kbd>
+                        </>
+                      )}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+            {showReportFind && (
+              <p id={reportShortcutScopeId} className="text-muted-foreground text-xs">
+                {reportShortcutScope}
+              </p>
+            )}
+          </div>
         )}
         {shortcutsEnabled && <CopyAvailableShortcuts items={availableShortcuts} />}
       </DialogContent>
