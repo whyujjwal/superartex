@@ -48,6 +48,7 @@ function fixture({
   copyText = async () => false,
   crypto,
   localPreferences = new Map(),
+  printBrowser,
 } = {}) {
   const exports = {};
   const passwordInput = {};
@@ -81,6 +82,7 @@ function fixture({
     removeEventListener(event, listener) {
       if (event === "focusin") focusListeners.delete(listener);
     },
+    ...printBrowser?.document,
   };
   const router = { replace: (path) => redirects.push(path) };
   const imports = {
@@ -179,6 +181,7 @@ function fixture({
   runInNewContext(setup ? setupForm : login ? loginForm : changePasswordForm, {
     exports,
     document,
+    window: printBrowser?.window,
     TextEncoder,
     Error,
     NodeFilter: { SHOW_TEXT: 4 },
@@ -1448,6 +1451,72 @@ test("copying the Terms includes its title and version and preserves sign-in and
   assert.equal(form.byId("password").value, "synthetic password draft");
   assert.deepEqual(form.calls, []);
   unmountTerms();
+});
+
+test("printing the Terms isolates its text and restores the unread reader after print layout removes it", async () => {
+  const browserWindow = new EventTarget();
+  const sheets = [];
+  const printBrowser = {
+    window: browserWindow,
+    document: {
+      title: "Sign in",
+      readyState: "complete",
+      body: { appendChild: (sheet) => sheets.push(sheet) },
+      createElement: () => ({
+        dataset: {},
+        remove() {
+          sheets.splice(sheets.indexOf(this), 1);
+        },
+      }),
+    },
+  };
+  const form = fixture({ login: true, authStatus: async () => ({ initialized: true }), printBrowser });
+  form.render();
+  await setImmediate();
+  form.input("password", "synthetic draft");
+  form.byId("agree-terms-link").onClick();
+
+  const terms = Object.assign(new EventTarget(), {
+    children: [],
+    clientHeight: 200,
+    scrollHeight: 1_000,
+    scrollTop: 125,
+    innerText: "  Synthetic terms text.  ",
+    isConnected: true,
+  });
+  const cleanupTerms = form.byId("login-terms-text").ref(terms);
+  const control = (label) => findElement(form.render(), (element) => element.props.children === label).props;
+  const agree = () => control("I have read and agree to all the terms");
+  let printCalls = 0;
+  browserWindow.print = () => {
+    printCalls++;
+    browserWindow.dispatchEvent(new Event("beforeprint"));
+    terms.clientHeight = terms.scrollHeight = terms.scrollTop = 0;
+    form.resize();
+  };
+  control("Print terms").onClick();
+  control("Print terms").onClick();
+  assert.equal(printCalls, 1);
+  assert.equal(agree().disabled, true);
+  assert.deepEqual(
+    sheets.map(({ dataset, textContent }) => ({ printRoot: dataset.printRoot, text: textContent })),
+    [
+      {
+        printRoot: "sign-in-terms",
+        text: "SUPERARTEX Terms of Use and Disclaimer\nVersion v1.1 · Effective 2026-10-11\n\nSynthetic terms text.\n",
+      },
+    ],
+  );
+
+  terms.clientHeight = 200;
+  terms.scrollHeight = 1_000;
+  browserWindow.dispatchEvent(new Event("afterprint"));
+  assert.equal(sheets.length, 0);
+  assert.equal(terms.scrollTop, 125);
+  assert.equal(agree().disabled, true);
+  assert.equal(form.byId("password").value, "synthetic draft");
+  assert.deepEqual(form.calls, []);
+  cleanupTerms();
 });
 
 test("login can retry the status check without clearing the password or terms choice", async () => {

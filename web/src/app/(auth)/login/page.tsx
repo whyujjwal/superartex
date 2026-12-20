@@ -150,7 +150,7 @@ export default function LoginPage() {
   const [readToEnd, setReadToEnd] = useState(false);
   const [termsScrollProgress, setTermsScrollProgress] = useState(0);
   const [selectedTermsArticle, setSelectedTermsArticle] = useState(0);
-  const [termsCopyStatus, setTermsCopyStatus] = useState("");
+  const [termsActionStatus, setTermsActionStatus] = useState("");
   const [termsFindOpen, setTermsFindOpen] = useState(false);
   const [termsQuery, setTermsQuery] = useState("");
   const [termsMatches, setTermsMatches] = useState<Range[]>([]);
@@ -158,6 +158,7 @@ export default function LoginPage() {
   const termsBodyRef = useRef<HTMLElement>(null);
   const termsFindInputRef = useRef<HTMLInputElement>(null);
   const termsCopyRequest = useRef(0);
+  const termsPrintCleanup = useRef<(() => void) | null>(null);
   const termsTriggerRef = useRef<HTMLButtonElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const submitButtonRef = useRef<HTMLButtonElement>(null);
@@ -186,6 +187,7 @@ export default function LoginPage() {
     if (!terms) return;
 
     const updateProgress = () => {
+      if (termsPrintCleanup.current) return;
       const range = terms.scrollHeight - terms.clientHeight;
       const top = Math.max(0, terms.scrollTop);
       // A zoomed scroll offset can be fractional even though the height measurements are rounded.
@@ -301,10 +303,10 @@ export default function LoginPage() {
   async function copyTerms(trigger: HTMLButtonElement) {
     const request = ++termsCopyRequest.current;
     const documentText = getTermsText();
-    setTermsCopyStatus("");
+    setTermsActionStatus("");
     const copied = documentText ? await copyText(documentText, trigger) : false;
     if (request === termsCopyRequest.current && trigger.isConnected) {
-      setTermsCopyStatus(copied ? "Terms copied." : "Could not copy the terms.");
+      setTermsActionStatus(copied ? "Terms copied." : "Could not copy the terms.");
     }
   }
 
@@ -323,6 +325,57 @@ export default function LoginPage() {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
   }
+
+  function printTerms() {
+    const documentText = getTermsText();
+    if (!documentText || termsPrintCleanup.current) return;
+
+    termsCopyRequest.current++;
+    if (document.readyState !== "complete") {
+      setTermsActionStatus("Wait for the page to finish loading before printing.");
+      return;
+    }
+    setTermsActionStatus("");
+
+    const terms = termsBodyRef.current;
+    const readingPosition = terms?.scrollTop ?? 0;
+    const article = document.createElement("article");
+    article.dataset.printRoot = "sign-in-terms";
+    article.textContent = documentText;
+    const originalTitle = document.title;
+    let printStarted = false;
+
+    function beforePrint() {
+      printStarted = true;
+    }
+
+    function finishPrint() {
+      window.removeEventListener("beforeprint", beforePrint);
+      window.removeEventListener("afterprint", finishPrint);
+      article.remove();
+      if (document.title === TERMS_TITLE) document.title = originalTitle;
+      termsPrintCleanup.current = null;
+      if (terms?.isConnected && termsBodyRef.current === terms) {
+        scrollTermsTo(terms, readingPosition, readToEnd);
+      }
+    }
+
+    termsPrintCleanup.current = finishPrint;
+    window.addEventListener("beforeprint", beforePrint);
+    window.addEventListener("afterprint", finishPrint);
+    document.body.appendChild(article);
+    document.title = TERMS_TITLE;
+    try {
+      window.print();
+    } catch {
+      finishPrint();
+      setTermsActionStatus("Could not print the terms.");
+      return;
+    }
+    if (!printStarted) finishPrint();
+  }
+
+  useEffect(() => () => termsPrintCleanup.current?.(), []);
 
   useEffect(() => {
     if (status !== "checking" && status !== "retrying") return;
@@ -571,7 +624,7 @@ export default function LoginPage() {
         onOpenChange={(open) => {
           if (!open) {
             termsCopyRequest.current++;
-            setTermsCopyStatus("");
+            setTermsActionStatus("");
             setTermsFindOpen(false);
             changeTermsQuery("");
           }
@@ -856,8 +909,8 @@ export default function LoginPage() {
               <p role="status" className="text-muted-foreground text-xs">
                 {readToEnd ? "You have read all the terms" : "Scroll the terms to the bottom to confirm"}
               </p>
-              <p role="status" className={termsCopyStatus ? "text-muted-foreground text-xs" : "sr-only"}>
-                {termsCopyStatus}
+              <p role="status" className={termsActionStatus ? "text-muted-foreground text-xs" : "sr-only"}>
+                {termsActionStatus}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -866,6 +919,9 @@ export default function LoginPage() {
               </Button>
               <Button type="button" size="sm" variant="outline" onClick={downloadTerms}>
                 Download terms as text
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={printTerms}>
+                Print terms
               </Button>
             </div>
             <DialogClose asChild>

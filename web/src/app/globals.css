@@ -298,7 +298,7 @@ html[data-focus-outline="strong"] [data-sidebar="sidebar"] {
   }
 }
 
-[data-print-root="task-report"] {
+:is([data-print-root="task-report"], [data-print-root="sign-in-terms"]) {
   display: none;
 }
 
@@ -307,14 +307,19 @@ html[data-focus-outline="strong"] [data-sidebar="sidebar"] {
     margin: 0.6in;
   }
 
-  html:has(> body > [data-print-root="task-report"]),
-  body:has(> [data-print-root="task-report"]) {
+  @page sign-in-terms {
+    margin: 0.6in;
+  }
+
+  html:has(> body > :is([data-print-root="task-report"], [data-print-root="sign-in-terms"])),
+  body:has(> :is([data-print-root="task-report"], [data-print-root="sign-in-terms"])) {
     margin: 0;
     overflow: visible;
     background: white;
   }
 
-  body:has(> [data-print-root="task-report"]) > :not([data-print-root="task-report"]) {
+  body:has(> :is([data-print-root="task-report"], [data-print-root="sign-in-terms"]))
+    > :not([data-print-root="task-report"], [data-print-root="sign-in-terms"]) {
     display: none !important;
   }
 
@@ -339,5 +344,16 @@ html[data-focus-outline="strong"] [data-sidebar="sidebar"] {
 
   [data-print-root="task-report"] .overflow-x-auto {
     overflow: visible;
+  }
+
+  [data-print-root="sign-in-terms"] {
+    page: sign-in-terms;
+    display: block;
+    color-scheme: light;
+    color: black;
+    font-size: 11pt;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
 }
