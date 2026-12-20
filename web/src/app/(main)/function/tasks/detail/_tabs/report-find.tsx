@@ -12,6 +12,8 @@ import { REPORT_FIND_SHORTCUT_KEY, REPORT_READ_MATCH_SHORTCUT } from "@/lib/work
 const highlightName = "superartex-report-match";
 const allMatchesHighlightName = "superartex-report-matches";
 const allMatchesLimit = 2000;
+const matchContextLength = 44;
+const excerptMatchLength = 96;
 const findOptionsStorageKey = "superartex_report_find_options";
 const headingSelector = "h1, h2, h3, h4, h5, h6";
 const blockSelector = `p, li, pre, blockquote, th, td, ${headingSelector}`;
@@ -125,6 +127,26 @@ function findMatches(
     }
   }
   return matches;
+}
+
+function startOfCodePoint(text: string, offset: number) {
+  // Indexed match offsets use UTF-16, so a context cut can fall within a surrogate pair.
+  return offset > 0 && (text.codePointAt(offset - 1) ?? 0) > 0xffff ? offset - 1 : offset;
+}
+
+function getMatchContext({ block: { text }, start, end }: Match) {
+  const contextStart = startOfCodePoint(text, Math.max(0, start - matchContextLength));
+  const contextEnd = startOfCodePoint(text, Math.min(text.length, end + matchContextLength));
+  const before = text.slice(contextStart, start).replace(/\s+/g, " ").trimStart();
+  const matched = text.slice(start, end).replace(/\s+/g, " ");
+  const after = text.slice(end, contextEnd).replace(/\s+/g, " ").trimEnd();
+  const matchEnd = startOfCodePoint(matched, Math.min(matched.length, excerptMatchLength));
+
+  return {
+    before: contextStart > 0 ? `…${before}` : before,
+    matched: matchEnd < matched.length ? `${matched.slice(0, matchEnd)}…` : matched,
+    after: contextEnd < text.length ? `${after}…` : after,
+  };
 }
 
 function findSegment(segments: TextBlock["segments"], offset: number) {
@@ -265,7 +287,9 @@ export function ReportFind({
   const indexed = React.useRef<{ report: string; blocks: TextBlock[] } | null>(null);
   const term = query.trim();
   const canReturnToPreview = !query && previewShortcutsEnabled;
-  const canReadMatch = Boolean(matches[index]);
+  const activeMatch = matches[index];
+  const canReadMatch = Boolean(activeMatch);
+  const matchContext = expanded && term && activeMatch ? getMatchContext(activeMatch) : null;
   const canNavigateMatches = matches.length > 1;
   const readMatchShortcut = canReadMatch && previewShortcutsEnabled ? REPORT_READ_MATCH_SHORTCUT : undefined;
   const queryHintId =
@@ -688,6 +712,17 @@ export function ReportFind({
               {invalidMatchNumber ? `Enter a whole number from 1 to ${matches.length}.` : ""}
             </p>
           </div>
+        )}
+        {matchContext && (
+          <p
+            data-report-find-context
+            className="wrap-anywhere min-w-0 basis-full rounded-md border bg-muted/50 px-3 py-2 text-muted-foreground text-sm"
+          >
+            <span className="sr-only">Current match context. </span>
+            {matchContext.before}
+            <mark className="rounded-sm bg-primary/20 font-medium text-foreground">{matchContext.matched}</mark>
+            {matchContext.after}
+          </p>
         )}
       </div>
     </search>
