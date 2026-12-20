@@ -30,6 +30,8 @@ type StatusCheck = "checking" | "retrying" | "unavailable" | "ready";
 type LoginCooldown = { deadline: number; seconds: number };
 type CredentialError = { message: string; focusRevision: number | null };
 const PASSWORD_ERROR_ID = "login-password-error";
+const TERMS_TITLE = "SUPERARTEX Terms of Use and Disclaimer";
+const TERMS_VERSION = "Version v1.1 · Effective 2026-10-11";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -80,6 +82,24 @@ export default function LoginPage() {
       termsBodyRef.current = null;
     };
   }, []);
+
+  function downloadTerms() {
+    const text = termsBodyRef.current?.innerText.trim();
+    if (!text) return;
+
+    const documentText = [TERMS_TITLE, TERMS_VERSION, "", text, ""].join("\n");
+    const url = URL.createObjectURL(new Blob([documentText], { type: "text/plain;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "superartex-terms-of-use.txt";
+    try {
+      document.body.appendChild(link);
+      link.click();
+    } finally {
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  }
 
   useEffect(() => {
     if (status !== "checking" && status !== "retrying") return;
@@ -328,9 +348,9 @@ export default function LoginPage() {
               <ShieldCheck className="size-5" />
             </div>
             <div className="space-y-0.5">
-              <DialogTitle className="text-base">SUPERARTEX Terms of Use and Disclaimer</DialogTitle>
+              <DialogTitle className="text-base">{TERMS_TITLE}</DialogTitle>
               <DialogDescription className="text-xs">
-                Version v1.1 · Effective 2026-10-11 · Please read all the following terms in full before signing in
+                {TERMS_VERSION} · Please read all the following terms in full before signing in
               </DialogDescription>
             </div>
           </DialogHeader>
@@ -479,6 +499,9 @@ export default function LoginPage() {
                 {readToEnd ? "You have read all the terms" : "Scroll the terms to the bottom to confirm"}
               </p>
             </div>
+            <Button type="button" variant="outline" onClick={downloadTerms}>
+              Download terms as text
+            </Button>
             <DialogClose asChild>
               <Button
                 type="button"
