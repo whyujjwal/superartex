@@ -3,9 +3,26 @@ import { useEffect, useState } from "react";
 import { formatDuration } from "date-fns";
 import { toast } from "sonner";
 
-import { DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenuCheckboxItem,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuPortal,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+} from "@/components/ui/dropdown-menu";
 import { auth } from "@/lib/auth";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
+import {
+  DEFAULT_SESSION_EXPIRY_REMINDER_MINUTES,
+  getSessionExpiryReminderMinutes,
+  onSessionExpiryReminderMinutesChange,
+  SESSION_EXPIRY_REMINDER_MINUTES,
+  setSessionExpiryReminderMinutes,
+} from "@/lib/session-expiry-reminder.client";
 import { copyText } from "@/lib/utils";
 
 const SECOND_MS = 1_000;
@@ -36,6 +53,17 @@ function getTimeLeft(milliseconds: number): { text: string; nextUpdateIn?: numbe
 export function SessionExpiryLabel() {
   const [session, setSession] = useState<{ expiry: Date; timeLeft: string } | null>(null);
   const [showUtc, setShowUtc] = useState(false);
+  const [reminderMinutes, setReminderMinutes] = useState<string>(DEFAULT_SESSION_EXPIRY_REMINDER_MINUTES);
+
+  useEffect(() => {
+    function refreshReminderMinutes() {
+      setReminderMinutes(getSessionExpiryReminderMinutes());
+    }
+
+    const unsubscribe = onSessionExpiryReminderMinutesChange(refreshReminderMinutes);
+    refreshReminderMinutes();
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
     function refreshTimeZone() {
@@ -137,6 +165,20 @@ export function SessionExpiryLabel() {
         Show sign-in expiry in UTC
       </DropdownMenuCheckboxItem>
       <DropdownMenuItem onSelect={(event) => void copyExpiry(event)}>Copy sign-in expiry (UTC)</DropdownMenuItem>
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger>Sign-in reminder</DropdownMenuSubTrigger>
+        <DropdownMenuPortal>
+          <DropdownMenuSubContent>
+            <DropdownMenuRadioGroup value={reminderMinutes} onValueChange={setSessionExpiryReminderMinutes}>
+              {SESSION_EXPIRY_REMINDER_MINUTES.map((minutes) => (
+                <DropdownMenuRadioItem key={minutes} value={minutes}>
+                  {minutes} {minutes === "1" ? "minute" : "minutes"} before
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuPortal>
+      </DropdownMenuSub>
     </>
   );
 }

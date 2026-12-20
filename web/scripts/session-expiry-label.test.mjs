@@ -10,12 +10,17 @@ import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 
 const source = new URL("../src/app/(main)/_components/sidebar/session-expiry-label.tsx", import.meta.url);
+const reminderSource = new URL("../src/lib/session-expiry-reminder.client.ts", import.meta.url);
+const compiledReminder = ts.transpileModule(readFileSync(reminderSource, "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText;
 const compiled = ts.transpileModule(readFileSync(source, "utf8"), {
   compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const start = 1_800_000_000_000;
 const minute = 60_000;
 const zoneKey = "superartex-session-expiry-time-zone";
+const reminderKey = "superartex-session-expiry-reminder-minutes";
 
 function mount(initialExpiry, copied = true, stored = new Map()) {
   const exports = {};
@@ -46,7 +51,15 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
       if (scheduled === timer) scheduled = undefined;
     },
   });
+  const reminder = {};
+  runInNewContext(compiledReminder, {
+    exports: reminder,
+    require: () => ({ getLocalStorageValue: localStorage.getItem }),
+    Event,
+    window,
+  });
   const imports = {
+    "@/lib/session-expiry-reminder.client": reminder,
     "date-fns": { formatDuration },
     react: {
       useState(initial) {
@@ -64,6 +77,12 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
       DropdownMenuCheckboxItem: "menuitemcheckbox",
       DropdownMenuItem: "menuitem",
       DropdownMenuLabel: "div",
+      DropdownMenuPortal: "portal",
+      DropdownMenuRadioGroup: "radiogroup",
+      DropdownMenuRadioItem: "menuitemradio",
+      DropdownMenuSub: "submenu",
+      DropdownMenuSubContent: "menu",
+      DropdownMenuSubTrigger: "submenu-trigger",
     },
     "@/lib/auth": {
       auth: {
@@ -115,6 +134,9 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     writes,
     feedback,
     timeZoneCheckbox: () => render().props.children.find((child) => child.type === "menuitemcheckbox")?.props,
+    reminderMenu() {
+      return render().props.children.find((child) => child.type === "submenu")?.props;
+    },
     storageChanged(key, storageArea = localStorage) {
       window.dispatchEvent(Object.assign(new Event("storage"), { key, storageArea }));
     },
@@ -211,6 +233,35 @@ test("the UTC preference stays in the account menu, persists on reopen, and sync
   stored.set(zoneKey, "utc");
   second.storageChanged(zoneKey);
   assert.equal(second.timeZoneCheckbox().checked, false);
+});
+
+test("the reminder menu offers three lead times and follows another tab's choice", () => {
+  const expiry = new Date(start + 20 * minute);
+  const stored = new Map();
+  const first = mount(expiry, true, stored);
+  const second = mount(expiry, true, stored);
+  const group = (label) => label.reminderMenu()?.children[1].props.children.props.children.props;
+
+  assert.equal(first.reminderMenu()?.children[0].props.children, "Sign-in reminder");
+  assert.deepEqual(
+    Array.from(group(first).children, (child) => child.props.value),
+    ["1", "5", "15"],
+  );
+  assert.equal(group(first).value, "5");
+  group(first).onValueChange("15");
+  assert.equal(stored.get(reminderKey), "15");
+  assert.equal(group(first).value, "15");
+  assert.equal(group(second).value, "5");
+
+  second.storageChanged(reminderKey, {});
+  assert.equal(group(second).value, "5");
+  second.storageChanged(reminderKey);
+  assert.equal(group(second).value, "15");
+  assert.equal(group(mount(expiry, true, stored)).value, "15");
+
+  stored.set(reminderKey, "invalid");
+  second.storageChanged(reminderKey);
+  assert.equal(group(second).value, "5");
 });
 
 test("the account menu shows time remaining alongside the exact session expiry", () => {

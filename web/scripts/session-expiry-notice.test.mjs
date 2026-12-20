@@ -6,13 +6,18 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 
 const noticeSource = new URL("../src/app/(main)/_components/session-expiry-notice.tsx", import.meta.url);
+const reminderSource = new URL("../src/lib/session-expiry-reminder.client.ts", import.meta.url);
+const compiledReminder = ts.transpileModule(readFileSync(reminderSource, "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText;
 const compiled = ts.transpileModule(readFileSync(noticeSource, "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const now = 1_800_000_000_000;
 const minute = 60_000;
+const reminderKey = "superartex-session-expiry-reminder-minutes";
 
-function mount({ expiry, hidden = false, start = true }) {
+function mount({ expiry, hidden = false, start = true, reminderMinutes = null }) {
   let currentTime = now;
   let current = expiry == null ? null : "synthetic-original";
   let nextId = 0;
@@ -21,8 +26,15 @@ function mount({ expiry, hidden = false, start = true }) {
   const timers = new Map();
   const notices = [];
   const dismissals = [];
+  const localStorage = {
+    getItem: (key) => (key === reminderKey ? reminderMinutes : null),
+    setItem(key, value) {
+      if (key === reminderKey) reminderMinutes = value;
+    },
+  };
   const document = Object.assign(new EventTarget(), { visibilityState: hidden ? "hidden" : "visible" });
   const window = Object.assign(new EventTarget(), {
+    localStorage,
     clearTimeout: (id) => timers.delete(id),
     setTimeout(callback, delay) {
       const id = ++nextId;
@@ -30,7 +42,15 @@ function mount({ expiry, hidden = false, start = true }) {
       return id;
     },
   });
+  const reminder = {};
+  runInNewContext(compiledReminder, {
+    exports: reminder,
+    require: () => ({ getLocalStorageValue: localStorage.getItem }),
+    Event,
+    window,
+  });
   const imports = {
+    "@/lib/session-expiry-reminder.client": reminder,
     react: {
       useEffect(effect) {
         cleanup = effect();
@@ -79,6 +99,13 @@ function mount({ expiry, hidden = false, start = true }) {
     notices,
     dismissals,
     timers,
+    changeReminder: reminder.setSessionExpiryReminderMinutes,
+    updateStoredReminder(value) {
+      reminderMinutes = value;
+    },
+    storageChanged(key = reminderKey, storageArea = localStorage) {
+      window.dispatchEvent(Object.assign(new Event("storage"), { key, storageArea }));
+    },
     clickSnooze(index = notices.length - 1) {
       const event = new Event("click", { cancelable: true });
       notices[index].options.action.onClick(event);
@@ -127,6 +154,38 @@ test("warns once at five minutes and removes the warning when the session expire
   assert.equal(fixture.timers.size, 0);
 });
 
+test("a saved 15-minute lead schedules the warning at the earlier boundary", () => {
+  const fixture = mount({ expiry: now + 20 * minute, reminderMinutes: "15" });
+  fixture.advance(now + 5 * minute - 1);
+  assert.equal(fixture.notices.length, 0);
+  fixture.advance(now + 5 * minute);
+  assert.equal(fixture.notices.length, 1);
+});
+
+test("lead changes reschedule immediately and rearm a reminder moved later", () => {
+  const fixture = mount({ expiry: now + 20 * minute });
+  fixture.advance(now + 6 * minute);
+  assert.equal(fixture.notices.length, 0);
+  fixture.changeReminder("15");
+  assert.equal(fixture.notices.length, 1);
+
+  fixture.updateStoredReminder("1");
+  fixture.storageChanged("unrelated");
+  fixture.storageChanged(reminderKey, {});
+  assert.deepEqual(fixture.dismissals, []);
+  fixture.storageChanged();
+  assert.deepEqual(fixture.dismissals, [1]);
+
+  fixture.advance(now + 19 * minute - 1);
+  assert.equal(fixture.notices.length, 1);
+  fixture.advance(now + 19 * minute);
+  assert.equal(fixture.notices.length, 2);
+  assert.equal(fixture.notices[1].options.action, undefined);
+  fixture.closeWarning();
+  fixture.changeReminder("15");
+  assert.equal(fixture.notices.length, 2);
+});
+
 test("warns when the tab returns during the warning window, but omits expired and invalid sessions", () => {
   const fixture = mount({ expiry: now + 4 * minute, hidden: true });
   assert.equal(fixture.notices.length, 0);
@@ -160,6 +219,8 @@ test("unmount dismisses the warning and removes all scheduled work and subscript
   assert.deepEqual(fixture.dismissals, [1]);
   assert.equal(fixture.timers.size, 0);
   fixture.replace("synthetic-next", now + 4 * minute);
+  fixture.changeReminder("15");
+  fixture.storageChanged();
   fixture.restore();
   fixture.visibility(true);
   fixture.visibility(false);
