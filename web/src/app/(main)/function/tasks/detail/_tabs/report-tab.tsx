@@ -1963,6 +1963,7 @@ function ReportPreview({
               </label>
               <NativeSelect
                 id={blockSelectId}
+                title="Choose a table or code block to jump to it or limit Find results."
                 size="sm"
                 className="w-36 min-w-0 max-w-full"
                 value={selectedBlockIndex}
@@ -2049,6 +2050,7 @@ function ReportPreview({
         onFocusPreview={onFocusPreview}
         selectedHeading={selectedHeading}
         nextHeading={sectionEndHeading}
+        selectedBlock={selectedBlock?.element}
       />
       <ReportReadingProgress
         preview={preview}

@@ -45,6 +45,7 @@ const defaultFindOptions = {
   keepReadingPosition: false,
 };
 type FindOptions = typeof defaultFindOptions;
+type FindScope = "report" | "section" | "block";
 
 function readRememberedFindOptions(): FindOptions | null {
   const text = getLocalStorageValue(findOptionsStorageKey);
@@ -324,6 +325,7 @@ export function ReportFind({
   onFocusPreview,
   selectedHeading,
   nextHeading,
+  selectedBlock,
 }: {
   preview: React.RefObject<HTMLElement | null>;
   previewId: string;
@@ -336,6 +338,7 @@ export function ReportFind({
   onFocusPreview: () => void;
   selectedHeading?: HTMLHeadingElement;
   nextHeading?: HTMLHeadingElement;
+  selectedBlock?: HTMLElement;
 }) {
   const controlsId = React.useId();
   const queryId = React.useId();
@@ -348,7 +351,7 @@ export function ReportFind({
   const [query, setQuery] = React.useState("");
   const [findOptions, setFindOptions] = React.useState(defaultFindOptions);
   const [rememberFindOptions, setRememberFindOptions] = React.useState(false);
-  const [selectedSectionOnly, setSelectedSectionOnly] = React.useState(false);
+  const [findScope, setFindScope] = React.useState<FindScope>("report");
   const [{ matches, matchNumber, invalidMatchNumber }, setResults] = React.useState(emptyResults);
   const [selection, selectMatch] = React.useState(initialSelection);
   const { index } = selection;
@@ -376,15 +379,16 @@ export function ReportFind({
   const queryShortcuts = [shortcutHintId ? REPORT_FIND_SHORTCUT_KEY : undefined, readMatchShortcut]
     .filter(Boolean)
     .join(" ");
-  const sectionStart = selectedSectionOnly ? selectedHeading : undefined;
+  const sectionStart = findScope === "section" ? selectedHeading : undefined;
   const sectionEnd = sectionStart ? nextHeading : undefined;
+  const blockStart = findScope === "block" ? selectedBlock : undefined;
   const hasCustomOptions =
     matchCase ||
     ignoreAccents ||
     wholeWords ||
     headingsOnly ||
     skipCodeBlocks ||
-    selectedSectionOnly ||
+    findScope !== "report" ||
     highlightAll ||
     !wrapNavigation ||
     keepReadingPosition;
@@ -412,8 +416,10 @@ export function ReportFind({
   }, []);
 
   React.useLayoutEffect(() => {
-    if (!selectedHeading) setSelectedSectionOnly(false);
-  }, [selectedHeading]);
+    if ((findScope === "section" && !selectedHeading) || (findScope === "block" && !selectedBlock)) {
+      setFindScope("report");
+    }
+  }, [findScope, selectedHeading, selectedBlock]);
 
   React.useLayoutEffect(() => {
     if (indexed.current?.report !== report) indexed.current = null;
@@ -421,9 +427,9 @@ export function ReportFind({
     let nextMatches: Match[] = [];
     if (term && container) {
       indexed.current ??= { report, blocks: indexPreview(container) };
-      const blocks = sectionStart
-        ? getSectionBlocks(indexed.current.blocks, sectionStart, sectionEnd)
-        : indexed.current.blocks;
+      let blocks = indexed.current.blocks;
+      if (sectionStart) blocks = getSectionBlocks(blocks, sectionStart, sectionEnd);
+      else if (blockStart) blocks = blocks.filter(({ element }) => blockStart.contains(element));
       nextMatches = findMatches(blocks, term, { matchCase, ignoreAccents, wholeWords, headingsOnly, skipCodeBlocks });
     }
 
@@ -449,6 +455,7 @@ export function ReportFind({
     skipCodeBlocks,
     sectionStart,
     sectionEnd,
+    blockStart,
   ]);
 
   React.useLayoutEffect(() => {
@@ -520,7 +527,7 @@ export function ReportFind({
   function resetFindOptions() {
     if (!hasCustomOptions) return;
     changeFindOptions(defaultFindOptions);
-    setSelectedSectionOnly(false);
+    setFindScope("report");
   }
 
   const status = term
@@ -679,10 +686,21 @@ export function ReportFind({
           aria-controls={previewId}
           pressed={sectionStart !== undefined}
           disabled={!selectedHeading}
-          onPressedChange={(next) => setSelectedSectionOnly(next && Boolean(selectedHeading))}
+          onPressedChange={(next) => setFindScope(next && selectedHeading ? "section" : "report")}
         >
           Selected section only
         </Toggle>
+        {selectedBlock && (
+          <Toggle
+            size="sm"
+            variant="outline"
+            aria-controls={previewId}
+            pressed={blockStart !== undefined}
+            onPressedChange={(next) => setFindScope(next ? "block" : "report")}
+          >
+            Selected block only
+          </Toggle>
+        )}
         <Toggle
           size="sm"
           variant="outline"
