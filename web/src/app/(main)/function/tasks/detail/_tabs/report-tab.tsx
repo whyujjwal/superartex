@@ -94,6 +94,7 @@ const REPORT_READING_CONTROLS_EXPANDED_KEY = "superartex_report_reading_controls
 const REPORT_OUTLINE_EXPANDED_KEY = "superartex_report_outline_expanded";
 const REPORT_PRIVACY_CONTROLS_EXPANDED_KEY = "superartex_report_privacy_controls_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
+const REPORT_LIMIT_CODE_HEIGHT_KEY = "superartex_report_limit_code_height";
 const REPORT_WRAP_LONG_TEXT_KEY = "superartex_report_wrap_long_text";
 const REPORT_TEXT_SIZE_KEY = "superartex_report_text_size";
 const REPORT_LIMIT_LINE_WIDTH_KEY = "superartex_report_limit_line_width";
@@ -121,6 +122,7 @@ const reportTextSizeValues = reportTextSizes.map(({ value }) => value);
 type ReportReadingSettings = {
   expanded: boolean;
   wrapCode: boolean;
+  limitCodeHeight: boolean;
   wrapLongText: boolean;
   textSize: (typeof reportTextSizeValues)[number];
   limitLineWidth: boolean;
@@ -131,6 +133,7 @@ type ReportReadingSettings = {
 const defaultReportReadingSettings: ReportReadingSettings = {
   expanded: false,
   wrapCode: false,
+  limitCodeHeight: false,
   wrapLongText: false,
   textSize: "standard",
   limitLineWidth: false,
@@ -141,6 +144,7 @@ const defaultReportReadingSettings: ReportReadingSettings = {
 const reportReadingStorageKeys = [
   REPORT_PREVIEW_EXPANDED_KEY,
   REPORT_WRAP_CODE_LINES_KEY,
+  REPORT_LIMIT_CODE_HEIGHT_KEY,
   REPORT_WRAP_LONG_TEXT_KEY,
   REPORT_TEXT_SIZE_KEY,
   REPORT_LIMIT_LINE_WIDTH_KEY,
@@ -1148,6 +1152,11 @@ function ReportPreview({
   const [findExpanded, setFindExpanded] = React.useState(true);
   const [expanded, setExpanded] = useReportReaderChoice(REPORT_PREVIEW_EXPANDED_KEY, false, reportToggleChoices);
   const [wrapCode, setWrapCode] = useReportReaderChoice(REPORT_WRAP_CODE_LINES_KEY, false, reportToggleChoices);
+  const [limitCodeHeight, setLimitCodeHeight] = useReportReaderChoice(
+    REPORT_LIMIT_CODE_HEIGHT_KEY,
+    false,
+    reportToggleChoices,
+  );
   const [wrapLongText, setWrapLongText] = useReportReaderChoice(REPORT_WRAP_LONG_TEXT_KEY, false, reportToggleChoices);
   const [textSize, setTextSize] = useReportReaderChoice(REPORT_TEXT_SIZE_KEY, "standard", reportTextSizeValues);
   const [limitLineWidth, setLimitLineWidth] = useReportReaderChoice(
@@ -1216,6 +1225,7 @@ function ReportPreview({
   const hasCustomReadingSettings =
     expanded ||
     wrapCode ||
+    limitCodeHeight ||
     wrapLongText ||
     textSize !== "standard" ||
     limitLineWidth ||
@@ -1292,8 +1302,13 @@ function ReportPreview({
     setIncludeSubsections(false);
     setJumpHistory(emptyReportJumpHistory);
     setReadingMarkStatus("");
-    return observeReportTables(container);
   }, [preview, report]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: The rendered scroll regions can change when the report does.
+  React.useLayoutEffect(() => {
+    const container = preview.current;
+    if (container) return observeReportScrollRegions(container, limitCodeHeight);
+  }, [preview, report, limitCodeHeight]);
 
   function chooseSection(next: string) {
     if (next !== selectedSection) setIncludeSubsections(false);
@@ -1515,6 +1530,7 @@ function ReportPreview({
   function applyReadingSettings(settings: ReportReadingSettings) {
     setExpanded(settings.expanded);
     setWrapCode(settings.wrapCode);
+    setLimitCodeHeight(settings.limitCodeHeight);
     setWrapLongText(settings.wrapLongText);
     setTextSize(settings.textSize);
     setLimitLineWidth(settings.limitLineWidth);
@@ -1528,6 +1544,7 @@ function ReportPreview({
     const settings = {
       expanded,
       wrapCode,
+      limitCodeHeight,
       wrapLongText,
       textSize,
       limitLineWidth,
@@ -1801,15 +1818,26 @@ function ReportPreview({
               Wrap long report text
             </Toggle>
             {hasCodeBlocks && (
-              <Toggle
-                size="sm"
-                variant="outline"
-                aria-controls={previewId}
-                pressed={wrapCode}
-                onPressedChange={setWrapCode}
-              >
-                Wrap code lines
-              </Toggle>
+              <>
+                <Toggle
+                  size="sm"
+                  variant="outline"
+                  aria-controls={previewId}
+                  pressed={wrapCode}
+                  onPressedChange={setWrapCode}
+                >
+                  Wrap code lines
+                </Toggle>
+                <Toggle
+                  size="sm"
+                  variant="outline"
+                  aria-controls={previewId}
+                  pressed={limitCodeHeight}
+                  onPressedChange={setLimitCodeHeight}
+                >
+                  Limit code block height
+                </Toggle>
+              </>
             )}
             <Button
               type="button"
@@ -1965,6 +1993,11 @@ function ReportPreview({
               : "[&_:where(li_:is(pre,[data-report-table-scroll]))]:wrap-normal",
           ],
           wrapCode && "[&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere",
+          limitCodeHeight && [
+            "[&_pre]:max-h-[min(15rem,45dvh)]",
+            "[&_pre:focus-visible]:outline-2",
+            "[&_pre:focus-visible]:outline-ring",
+          ],
           extraLineSpacing && "[&_:is(p,li,pre,code,th,td)]:leading-[1.9]",
           extraLetterSpacing && [
             "[&_:is(h1,h2,h3,h4,h5,h6,p,li,th,td)]:tracking-[0.08em]",
@@ -2217,12 +2250,21 @@ function readSectionText(container: HTMLElement, heading: HTMLHeadingElement, ne
   return chunks.join("").trim();
 }
 
-function observeReportTables(preview: HTMLElement) {
-  const regions = preview.querySelectorAll<HTMLElement>("[data-report-table-scroll]");
-  if (!regions.length) return;
+function observeReportScrollRegions(preview: HTMLElement, limitCodeHeight: boolean) {
+  const tables = preview.querySelectorAll<HTMLElement>("[data-report-table-scroll]");
+  const codeBlocks = limitCodeHeight ? preview.querySelectorAll<HTMLElement>("pre") : [];
+  if (!tables.length && !codeBlocks.length) return;
+
+  function clearCodeRegion(region: HTMLElement) {
+    if (!region.hasAttribute("role")) return;
+    if (region === preview.ownerDocument.activeElement && preview.isConnected) preview.focus({ preventScroll: true });
+    region.removeAttribute("tabindex");
+    region.removeAttribute("role");
+    region.removeAttribute("aria-label");
+  }
 
   function updateRegions() {
-    regions.forEach((region, index) => {
+    tables.forEach((region, index) => {
       if (region.scrollWidth > region.clientWidth) {
         region.tabIndex = 0;
         region.setAttribute("aria-label", `Scrollable report table ${index + 1}`);
@@ -2231,13 +2273,25 @@ function observeReportTables(preview: HTMLElement) {
         region.removeAttribute("aria-label");
       }
     });
+    codeBlocks.forEach((region, index) => {
+      if (region.scrollHeight > region.clientHeight) {
+        region.tabIndex = 0;
+        region.setAttribute("role", "region");
+        region.setAttribute("aria-label", `Scrollable report code block ${index + 1}`);
+      } else {
+        clearCodeRegion(region);
+      }
+    });
   }
 
   updateRegions();
   const observer = new ResizeObserver(updateRegions);
-  for (const region of regions) {
+  for (const region of [...tables, ...codeBlocks]) {
     observer.observe(region);
     if (region.firstElementChild) observer.observe(region.firstElementChild);
   }
-  return () => observer.disconnect();
+  return () => {
+    observer.disconnect();
+    codeBlocks.forEach(clearCodeRegion);
+  };
 }
