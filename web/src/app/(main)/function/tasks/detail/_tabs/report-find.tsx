@@ -1,5 +1,7 @@
 import * as React from "react";
 
+import { ChevronDownIcon } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
@@ -204,6 +206,8 @@ export function ReportFind({
   previewId,
   report,
   queryInput,
+  expanded,
+  onExpandedChange,
   shortcutHintId,
   previewShortcutsEnabled,
   onFocusPreview,
@@ -214,12 +218,15 @@ export function ReportFind({
   previewId: string;
   report: string;
   queryInput: React.RefObject<HTMLInputElement | null>;
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
   shortcutHintId?: string;
   previewShortcutsEnabled: boolean;
   onFocusPreview: () => void;
   selectedHeading?: HTMLHeadingElement;
   nextHeading?: HTMLHeadingElement;
 }) {
+  const controlsId = React.useId();
   const queryId = React.useId();
   const returnToPreviewHintId = React.useId();
   const readMatchHintId = React.useId();
@@ -239,7 +246,8 @@ export function ReportFind({
   const canReturnToPreview = !query && previewShortcutsEnabled;
   const canReadMatch = Boolean(matches[index]);
   const readMatchShortcut = canReadMatch && previewShortcutsEnabled ? REPORT_READ_MATCH_SHORTCUT : undefined;
-  const queryHintId = (canReturnToPreview && returnToPreviewHintId) || (readMatchShortcut && readMatchHintId) || undefined;
+  const queryHintId =
+    (canReturnToPreview && returnToPreviewHintId) || (readMatchShortcut && readMatchHintId) || undefined;
   const queryShortcuts = [shortcutHintId ? REPORT_FIND_SHORTCUT_KEY : undefined, readMatchShortcut]
     .filter(Boolean)
     .join(" ");
@@ -383,211 +391,229 @@ export function ReportFind({
     : "";
 
   return (
-    <search aria-label="Report preview" className="mb-3 flex flex-wrap items-center gap-2">
-      <label htmlFor={queryId} className="font-medium text-sm">
-        Find in report
-      </label>
-      {shortcutHintId && (
-        <span id={shortcutHintId} title="Press / when the report text has focus">
-          <Kbd aria-hidden="true">{REPORT_FIND_SHORTCUT_KEY}</Kbd>
-          <span className="sr-only">Press slash to focus Find in report.</span>
-        </span>
-      )}
-      {canReturnToPreview && (
-        <span id={returnToPreviewHintId} className="sr-only">
-          Press Escape to return to the report preview.
-        </span>
-      )}
-      {readMatchShortcut && (
-        <span id={readMatchHintId} className="sr-only">
-          Press Alt+Enter to read the current match in the preview.
-        </span>
-      )}
-      <Input
-        id={queryId}
-        ref={queryInput}
-        type="search"
-        autoComplete="off"
-        autoCorrect="off"
-        maxLength={256}
-        spellCheck={false}
-        value={query}
-        onChange={(event) => setQuery(event.currentTarget.value)}
-        onKeyDown={(event) => {
-          if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-          if (event.key === "Escape") {
-            if (
-              event.repeat ||
-              event.altKey ||
-              event.ctrlKey ||
-              event.metaKey ||
-              event.shiftKey ||
-              (!query && !canReturnToPreview)
-            ) {
-              return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            if (query) clearSearch();
-            else onFocusPreview();
-            return;
-          }
-          if (event.key !== "Enter") return;
-          if (event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
-            if (!readMatchShortcut || event.repeat) return;
-            event.preventDefault();
-            event.stopPropagation();
-            readCurrentMatch();
-            return;
-          }
-          event.preventDefault();
-          moveMatch(event.shiftKey ? -1 : 1);
-        }}
-        className="w-56 min-w-0 max-w-full appearance-none [&::-webkit-search-cancel-button]:hidden"
-        aria-controls={previewId}
-        aria-describedby={queryHintId}
-        aria-keyshortcuts={queryShortcuts || undefined}
-      />
-      <Button type="button" size="sm" variant="outline" disabled={!query} onClick={clearSearch}>
-        Clear search
-      </Button>
-      <Toggle
-        size="sm"
-        variant="outline"
-        aria-controls={previewId}
-        pressed={matchCase}
-        onPressedChange={(next) => changeFindOptions({ matchCase: next })}
-      >
-        Match case
-      </Toggle>
-      <Toggle
-        size="sm"
-        variant="outline"
-        aria-controls={previewId}
-        pressed={wholeWords}
-        onPressedChange={(next) => changeFindOptions({ wholeWords: next })}
-      >
-        Whole words
-      </Toggle>
-      <Toggle
-        size="sm"
-        variant="outline"
-        aria-controls={previewId}
-        pressed={headingsOnly}
-        onPressedChange={(next) => changeFindOptions({ headingsOnly: next })}
-      >
-        Headings only
-      </Toggle>
-      <Toggle
-        size="sm"
-        variant="outline"
-        aria-controls={previewId}
-        pressed={skipCodeBlocks}
-        onPressedChange={(next) => changeFindOptions({ skipCodeBlocks: next })}
-      >
-        Skip code blocks
-      </Toggle>
-      <Toggle
-        size="sm"
-        variant="outline"
-        aria-controls={previewId}
-        pressed={sectionStart !== undefined}
-        disabled={!selectedHeading}
-        onPressedChange={(next) => setSelectedSectionOnly(next && Boolean(selectedHeading))}
-      >
-        Selected section only
-      </Toggle>
-      <Toggle
-        size="sm"
-        variant="outline"
-        aria-controls={previewId}
-        pressed={highlightAll}
-        onPressedChange={(next) => changeFindOptions({ highlightAll: next })}
-      >
-        Highlight all matches
-      </Toggle>
-      <Toggle size="sm" variant="outline" pressed={rememberFindOptions} onPressedChange={changeRememberFindOptions}>
-        Remember Find options
-      </Toggle>
-      <Button
-        type="button"
-        size="sm"
-        variant="ghost"
-        className="aria-disabled:opacity-50"
-        aria-controls={previewId}
-        aria-disabled={!hasCustomOptions}
-        onClick={resetFindOptions}
-      >
-        Reset Find options
-      </Button>
-      <Button type="button" size="sm" variant="outline" disabled={matches.length < 2} onClick={() => moveMatch(-1)}>
-        Previous match
-      </Button>
-      <Button type="button" size="sm" variant="outline" disabled={matches.length < 2} onClick={() => moveMatch(1)}>
-        Next match
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        aria-controls={previewId}
-        disabled={!canReadMatch}
-        title={readMatchShortcut}
-        onClick={readCurrentMatch}
-      >
-        Read current match
-      </Button>
-      <output className="text-muted-foreground text-sm" aria-live="polite">
-        {status}
-        {highlightAll &&
-          matches.length > allMatchesLimit &&
-          ` · First ${allMatchesLimit.toLocaleString("en-US")} highlighted`}
-      </output>
-      {matches.length > 1 && (
-        <div ref={matchJump} className="flex flex-wrap items-center gap-2">
-          <label htmlFor={matchNumberId} className="font-medium text-sm">
-            Match number
-          </label>
-          <Input
-            id={matchNumberId}
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
-            value={matchNumber}
-            aria-controls={previewId}
-            aria-invalid={invalidMatchNumber || undefined}
-            aria-describedby={invalidMatchNumber ? matchNumberErrorId : undefined}
-            className="w-20"
-            onChange={(event) => {
-              const next = event.currentTarget.value;
-              setResults((current) => ({ ...current, matchNumber: next, invalidMatchNumber: false }));
-            }}
-            onKeyDown={(event) => {
+    <search aria-label="Report preview" className="mb-3 flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-expanded={expanded}
+          aria-controls={controlsId}
+          onClick={(event) => {
+            if (expanded) event.currentTarget.focus({ preventScroll: true });
+            onExpandedChange(!expanded);
+          }}
+        >
+          Find in report
+          <ChevronDownIcon aria-hidden="true" className={expanded ? "rotate-180" : undefined} />
+        </Button>
+        {shortcutHintId && (
+          <span id={shortcutHintId} title="Press / when the report text has focus">
+            <Kbd aria-hidden="true">{REPORT_FIND_SHORTCUT_KEY}</Kbd>
+            <span className="sr-only">Press slash to open and focus Find in report.</span>
+          </span>
+        )}
+        <output className="text-muted-foreground text-sm" aria-live="polite">
+          {status}
+          {highlightAll &&
+            matches.length > allMatchesLimit &&
+            ` · First ${allMatchesLimit.toLocaleString("en-US")} highlighted`}
+        </output>
+      </div>
+      <div id={controlsId} hidden={!expanded} className={expanded ? "flex flex-wrap items-center gap-2" : undefined}>
+        <label htmlFor={queryId} className="sr-only">
+          Find in report
+        </label>
+        {canReturnToPreview && (
+          <span id={returnToPreviewHintId} className="sr-only">
+            Press Escape to return to the report preview.
+          </span>
+        )}
+        {readMatchShortcut && (
+          <span id={readMatchHintId} className="sr-only">
+            Press Alt+Enter to read the current match in the preview.
+          </span>
+        )}
+        <Input
+          id={queryId}
+          ref={queryInput}
+          type="search"
+          autoComplete="off"
+          autoCorrect="off"
+          maxLength={256}
+          spellCheck={false}
+          value={query}
+          onChange={(event) => setQuery(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+            if (event.key === "Escape") {
               if (
-                event.key !== "Enter" ||
-                event.defaultPrevented ||
-                event.nativeEvent.isComposing ||
-                event.nativeEvent.keyCode === 229
+                event.repeat ||
+                event.altKey ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.shiftKey ||
+                (!query && !canReturnToPreview)
               ) {
                 return;
               }
               event.preventDefault();
               event.stopPropagation();
-              goToMatch();
-            }}
-          />
-          <Button type="button" size="sm" variant="outline" aria-controls={previewId} onClick={goToMatch}>
-            Go to match
-          </Button>
-          <p
-            id={matchNumberErrorId}
-            role="status"
-            className={invalidMatchNumber ? "basis-full text-destructive text-sm" : "sr-only"}
-          >
-            {invalidMatchNumber ? `Enter a whole number from 1 to ${matches.length}.` : ""}
-          </p>
-        </div>
-      )}
+              if (query) clearSearch();
+              else onFocusPreview();
+              return;
+            }
+            if (event.key !== "Enter") return;
+            if (event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+              if (!readMatchShortcut || event.repeat) return;
+              event.preventDefault();
+              event.stopPropagation();
+              readCurrentMatch();
+              return;
+            }
+            event.preventDefault();
+            moveMatch(event.shiftKey ? -1 : 1);
+          }}
+          className="w-56 min-w-0 max-w-full appearance-none [&::-webkit-search-cancel-button]:hidden"
+          aria-controls={previewId}
+          aria-describedby={queryHintId}
+          aria-keyshortcuts={queryShortcuts || undefined}
+        />
+        <Button type="button" size="sm" variant="outline" disabled={!query} onClick={clearSearch}>
+          Clear search
+        </Button>
+        <Toggle
+          size="sm"
+          variant="outline"
+          aria-controls={previewId}
+          pressed={matchCase}
+          onPressedChange={(next) => changeFindOptions({ matchCase: next })}
+        >
+          Match case
+        </Toggle>
+        <Toggle
+          size="sm"
+          variant="outline"
+          aria-controls={previewId}
+          pressed={wholeWords}
+          onPressedChange={(next) => changeFindOptions({ wholeWords: next })}
+        >
+          Whole words
+        </Toggle>
+        <Toggle
+          size="sm"
+          variant="outline"
+          aria-controls={previewId}
+          pressed={headingsOnly}
+          onPressedChange={(next) => changeFindOptions({ headingsOnly: next })}
+        >
+          Headings only
+        </Toggle>
+        <Toggle
+          size="sm"
+          variant="outline"
+          aria-controls={previewId}
+          pressed={skipCodeBlocks}
+          onPressedChange={(next) => changeFindOptions({ skipCodeBlocks: next })}
+        >
+          Skip code blocks
+        </Toggle>
+        <Toggle
+          size="sm"
+          variant="outline"
+          aria-controls={previewId}
+          pressed={sectionStart !== undefined}
+          disabled={!selectedHeading}
+          onPressedChange={(next) => setSelectedSectionOnly(next && Boolean(selectedHeading))}
+        >
+          Selected section only
+        </Toggle>
+        <Toggle
+          size="sm"
+          variant="outline"
+          aria-controls={previewId}
+          pressed={highlightAll}
+          onPressedChange={(next) => changeFindOptions({ highlightAll: next })}
+        >
+          Highlight all matches
+        </Toggle>
+        <Toggle size="sm" variant="outline" pressed={rememberFindOptions} onPressedChange={changeRememberFindOptions}>
+          Remember Find options
+        </Toggle>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="aria-disabled:opacity-50"
+          aria-controls={previewId}
+          aria-disabled={!hasCustomOptions}
+          onClick={resetFindOptions}
+        >
+          Reset Find options
+        </Button>
+        <Button type="button" size="sm" variant="outline" disabled={matches.length < 2} onClick={() => moveMatch(-1)}>
+          Previous match
+        </Button>
+        <Button type="button" size="sm" variant="outline" disabled={matches.length < 2} onClick={() => moveMatch(1)}>
+          Next match
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-controls={previewId}
+          disabled={!canReadMatch}
+          title={readMatchShortcut}
+          onClick={readCurrentMatch}
+        >
+          Read current match
+        </Button>
+        {matches.length > 1 && (
+          <div ref={matchJump} className="flex flex-wrap items-center gap-2">
+            <label htmlFor={matchNumberId} className="font-medium text-sm">
+              Match number
+            </label>
+            <Input
+              id={matchNumberId}
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              value={matchNumber}
+              aria-controls={previewId}
+              aria-invalid={invalidMatchNumber || undefined}
+              aria-describedby={invalidMatchNumber ? matchNumberErrorId : undefined}
+              className="w-20"
+              onChange={(event) => {
+                const next = event.currentTarget.value;
+                setResults((current) => ({ ...current, matchNumber: next, invalidMatchNumber: false }));
+              }}
+              onKeyDown={(event) => {
+                if (
+                  event.key !== "Enter" ||
+                  event.defaultPrevented ||
+                  event.nativeEvent.isComposing ||
+                  event.nativeEvent.keyCode === 229
+                ) {
+                  return;
+                }
+                event.preventDefault();
+                event.stopPropagation();
+                goToMatch();
+              }}
+            />
+            <Button type="button" size="sm" variant="outline" aria-controls={previewId} onClick={goToMatch}>
+              Go to match
+            </Button>
+            <p
+              id={matchNumberErrorId}
+              role="status"
+              className={invalidMatchNumber ? "basis-full text-destructive text-sm" : "sr-only"}
+            >
+              {invalidMatchNumber ? `Enter a whole number from 1 to ${matches.length}.` : ""}
+            </p>
+          </div>
+        )}
+      </div>
     </search>
   );
 }

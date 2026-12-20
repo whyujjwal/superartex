@@ -938,6 +938,7 @@ function ReportPreview({
   const previewShortcutHints = workspaceShortcutsEnabled
     ? [shortcutHintId, hideShortcutDescriptionId].filter(Boolean).join(" ")
     : undefined;
+  const [findExpanded, setFindExpanded] = React.useState(true);
   const [expanded, setExpanded] = useReportReaderChoice(REPORT_PREVIEW_EXPANDED_KEY, false, reportToggleChoices);
   const [wrapCode, setWrapCode] = useReportReaderChoice(REPORT_WRAP_CODE_LINES_KEY, false, reportToggleChoices);
   const [wrapLongText, setWrapLongText] = useReportReaderChoice(REPORT_WRAP_LONG_TEXT_KEY, false, reportToggleChoices);
@@ -1260,6 +1261,7 @@ function ReportPreview({
     const input = queryInput.current;
     if (event.key !== REPORT_FIND_SHORTCUT_KEY || !shortcutHintId || !input) return;
     event.preventDefault();
+    if (!findExpanded) flushSync(() => setFindExpanded(true));
     input.focus();
   }
 
@@ -1635,6 +1637,8 @@ function ReportPreview({
         previewId={previewId}
         report={report}
         queryInput={queryInput}
+        expanded={findExpanded}
+        onExpandedChange={setFindExpanded}
         shortcutHintId={shortcutHintId}
         previewShortcutsEnabled={workspaceShortcutsEnabled}
         onFocusPreview={onFocusPreview}
