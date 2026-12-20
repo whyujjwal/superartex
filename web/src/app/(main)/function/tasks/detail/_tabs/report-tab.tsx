@@ -55,6 +55,7 @@ type ReportPrivacy = {
   hideOnWindowBlur: boolean;
   hideWhenIdle: boolean;
   idleMinutes: ReportIdleMinutes;
+  plainTextLinks: boolean;
 };
 type ReportPreviewHiddenReason = keyof typeof reportPreviewHiddenMessages | { idleMinutes: ReportIdleMinutes };
 const reportPreviewHiddenMessages = {
@@ -74,6 +75,7 @@ const HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY = "superartex_hide_report_previews_
 const HIDE_REPORT_PREVIEWS_ON_WINDOW_BLUR_KEY = "superartex_hide_report_previews_on_window_blur";
 const HIDE_REPORT_PREVIEWS_WHEN_IDLE_KEY = "superartex_hide_report_previews_when_idle";
 const REPORT_IDLE_TIMEOUT_MINUTES_KEY = "superartex_report_idle_timeout_minutes";
+const REPORT_PLAIN_TEXT_LINKS_KEY = "superartex_report_plain_text_links";
 const reportActivityEvents = ["keydown", "pointerdown", "pointermove", "wheel"] as const;
 const defaultReportPrivacy: ReportPrivacy = {
   hideByDefault: false,
@@ -81,6 +83,7 @@ const defaultReportPrivacy: ReportPrivacy = {
   hideOnWindowBlur: false,
   hideWhenIdle: false,
   idleMinutes: 5,
+  plainTextLinks: false,
 };
 const REPORT_PREVIEW_FIRST_HEADING_LEVEL = 3;
 const REPORT_JUMP_HISTORY_LIMIT = 20;
@@ -175,6 +178,7 @@ function readReportPrivacy(expectedStorage?: Storage): ReportPrivacy | undefined
       hideWhenIdle: storage.getItem(HIDE_REPORT_PREVIEWS_WHEN_IDLE_KEY) === "true",
       idleMinutes:
         getReportIdleMinutes(storage.getItem(REPORT_IDLE_TIMEOUT_MINUTES_KEY)) ?? defaultReportPrivacy.idleMinutes,
+      plainTextLinks: storage.getItem(REPORT_PLAIN_TEXT_LINKS_KEY) === "true",
     };
   } catch {
     // Keep the current choices when browser storage is unavailable.
@@ -229,6 +233,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   const windowBlurPrivacyId = React.useId();
   const idlePrivacyId = React.useId();
   const idleTimeoutId = React.useId();
+  const plainTextLinksId = React.useId();
   const { snapshot } = state;
   const loading = state.status === "loading";
   const hasLoaded = snapshot !== undefined;
@@ -407,13 +412,22 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
       previous.hideInBackground === next.hideInBackground &&
       previous.hideOnWindowBlur === next.hideOnWindowBlur &&
       previous.hideWhenIdle === next.hideWhenIdle &&
-      previous.idleMinutes === next.idleMinutes
+      previous.idleMinutes === next.idleMinutes &&
+      previous.plainTextLinks === next.plainTextLinks
     ) {
       return;
     }
     const timeout = idleTimeout.current;
     if (!next.hideWhenIdle && timeout && timeout === timeout.ownerDocument.activeElement) {
       idleSwitch.current?.focus({ preventScroll: true });
+    }
+    const container = preview.current;
+    if (
+      next.plainTextLinks &&
+      !previous.plainTextLinks &&
+      container?.contains(container.ownerDocument.activeElement?.closest("a[href]") ?? null)
+    ) {
+      container.focus({ preventScroll: true });
     }
     currentReportPrivacy.current = next;
     setReportPrivacy(next);
@@ -482,7 +496,8 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
         key !== HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY &&
         key !== HIDE_REPORT_PREVIEWS_ON_WINDOW_BLUR_KEY &&
         key !== HIDE_REPORT_PREVIEWS_WHEN_IDLE_KEY &&
-        key !== REPORT_IDLE_TIMEOUT_MINUTES_KEY
+        key !== REPORT_IDLE_TIMEOUT_MINUTES_KEY &&
+        key !== REPORT_PLAIN_TEXT_LINKS_KEY
       ) {
         return;
       }
@@ -629,7 +644,16 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     setLocalStorageValue(REPORT_IDLE_TIMEOUT_MINUTES_KEY, value);
   }
 
-  const enabledPrivacySettings = Object.values(reportPrivacy).filter((setting) => setting === true).length;
+  function changePlainTextLinks(next: boolean) {
+    updateReportPrivacy({ ...currentReportPrivacy.current, plainTextLinks: next });
+    setLocalStorageValue(REPORT_PLAIN_TEXT_LINKS_KEY, String(next));
+  }
+
+  const { hideByDefault, hideInBackground, hideOnWindowBlur, hideWhenIdle, plainTextLinks } = reportPrivacy;
+  const enabledPrivacySettings = [hideByDefault, hideInBackground, hideOnWindowBlur, hideWhenIdle].filter(
+    Boolean,
+  ).length;
+  const hideSettingsSummary = `${enabledPrivacySettings} automatic hide ${enabledPrivacySettings === 1 ? "setting" : "settings"} on`;
 
   return (
     <Card ref={reportCard}>
@@ -718,7 +742,9 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
           <ReportControlsDisclosure
             storageKey={REPORT_PRIVACY_CONTROLS_EXPANDED_KEY}
             label="Report preview privacy"
-            collapsedSummary={`${enabledPrivacySettings} automatic hide ${enabledPrivacySettings === 1 ? "setting" : "settings"} on`}
+            collapsedSummary={
+              plainTextLinks ? `${hideSettingsSummary} · Links shown as plain text` : hideSettingsSummary
+            }
           >
             <div className="flex items-center gap-2">
               <Switch
@@ -781,6 +807,12 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
                 </NativeSelect>
               </div>
             )}
+            <div className="flex items-center gap-2">
+              <Switch id={plainTextLinksId} checked={plainTextLinks} onCheckedChange={changePlainTextLinks} />
+              <label htmlFor={plainTextLinksId} className="font-medium text-sm">
+                Show report links as plain text
+              </label>
+            </div>
           </ReportControlsDisclosure>
         </div>
         {snapshot && (
@@ -804,6 +836,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
             {reportVisible ? (
               <ReportPreview
                 report={report}
+                allowLinks={!plainTextLinks}
                 titleId={titleId}
                 preview={preview}
                 previewId={previewId}
@@ -852,7 +885,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
         createPortal(
           <article data-print-root="task-report">
             {printTextOverride === null ? (
-              <Markdown text={report} allowImages={false} firstHeadingLevel={1} />
+              <Markdown text={report} allowImages={false} allowLinks={!plainTextLinks} firstHeadingLevel={1} />
             ) : (
               <div className="whitespace-pre-wrap">{printTextOverride}</div>
             )}
@@ -1053,6 +1086,7 @@ function ReportControlsDisclosure({
 
 function ReportPreview({
   report,
+  allowLinks,
   titleId,
   preview,
   previewId,
@@ -1071,6 +1105,7 @@ function ReportPreview({
   onPrintSection,
 }: {
   report: string;
+  allowLinks: boolean;
   titleId: string;
   preview: React.RefObject<HTMLElement | null>;
   previewId: string;
@@ -1866,6 +1901,7 @@ function ReportPreview({
         <Markdown
           text={report}
           allowImages={false}
+          allowLinks={allowLinks}
           firstHeadingLevel={REPORT_PREVIEW_FIRST_HEADING_LEVEL}
           reportTableRegions
         />

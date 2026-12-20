@@ -2,7 +2,7 @@
 
 import type { ComponentProps } from "react";
 
-import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
+import ReactMarkdown, { type Components, defaultUrlTransform, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 const headingTags = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
@@ -42,9 +42,17 @@ const components: Components = {
   ul: ({ node, ...p }) => <ul className="my-1 list-disc space-y-0.5 pl-5" {...p} />,
   ol: ({ node, ...p }) => <ol className="my-1 list-decimal space-y-0.5 pl-5" {...p} />,
   strong: ({ node, ...p }) => <strong className="font-semibold" {...p} />,
-  a: ({ node, ...p }) => (
-    <a className="text-primary underline underline-offset-2" target="_blank" rel="noreferrer" {...p} />
-  ),
+  a: ({ node, href, children, ...props }) => {
+    if (href === undefined) {
+      // biome-ignore lint/a11y/useValidAnchor: The plain-text placeholder keeps Find's live text nodes without link semantics.
+      return <a>{children}</a>;
+    }
+    return (
+      <a className="text-primary underline underline-offset-2" target="_blank" rel="noreferrer" href={href} {...props}>
+        {children}
+      </a>
+    );
+  },
   hr: () => <hr className="my-2 border-border" />,
   blockquote: ({ node, ...p }) => (
     <blockquote className="my-1 border-l-2 border-border pl-2.5 text-muted-foreground" {...p} />
@@ -90,14 +98,20 @@ function ReportTable({ node, ...props }: ComponentProps<"table"> & ExtraProps) {
   );
 }
 
+function stripLinkDestinations(value: string, key: string) {
+  return key === "href" ? undefined : defaultUrlTransform(value);
+}
+
 export function Markdown({
   text,
   allowImages = true,
+  allowLinks = true,
   firstHeadingLevel,
   reportTableRegions = false,
 }: {
   text: string;
   allowImages?: boolean;
+  allowLinks?: boolean;
   firstHeadingLevel?: HeadingLevel;
   reportTableRegions?: boolean;
 }) {
@@ -109,7 +123,11 @@ export function Markdown({
   };
   return (
     <div className="min-w-0 space-y-1.5 text-sm [&>*:first-child]:mt-0">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={renderComponents}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={renderComponents}
+        urlTransform={allowLinks ? undefined : stripLinkDestinations}
+      >
         {text}
       </ReactMarkdown>
     </div>
