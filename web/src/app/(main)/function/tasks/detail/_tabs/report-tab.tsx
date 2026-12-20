@@ -1636,7 +1636,8 @@ function ReportPreview({
         report={report}
         queryInput={queryInput}
         shortcutHintId={shortcutHintId}
-        onReturnToPreview={workspaceShortcutsEnabled ? onFocusPreview : undefined}
+        previewShortcutsEnabled={workspaceShortcutsEnabled}
+        onFocusPreview={onFocusPreview}
         selectedHeading={selectedHeading}
         nextHeading={nextHeading}
       />

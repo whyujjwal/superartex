@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { Toggle } from "@/components/ui/toggle";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
-import { REPORT_FIND_SHORTCUT_KEY } from "@/lib/workspace-shortcuts";
+import { REPORT_FIND_SHORTCUT_KEY, REPORT_READ_MATCH_SHORTCUT } from "@/lib/workspace-shortcuts";
 
 const highlightName = "superartex-report-match";
 const allMatchesHighlightName = "superartex-report-matches";
@@ -205,7 +205,8 @@ export function ReportFind({
   report,
   queryInput,
   shortcutHintId,
-  onReturnToPreview,
+  previewShortcutsEnabled,
+  onFocusPreview,
   selectedHeading,
   nextHeading,
 }: {
@@ -214,12 +215,14 @@ export function ReportFind({
   report: string;
   queryInput: React.RefObject<HTMLInputElement | null>;
   shortcutHintId?: string;
-  onReturnToPreview?: () => void;
+  previewShortcutsEnabled: boolean;
+  onFocusPreview: () => void;
   selectedHeading?: HTMLHeadingElement;
   nextHeading?: HTMLHeadingElement;
 }) {
   const queryId = React.useId();
   const returnToPreviewHintId = React.useId();
+  const readMatchHintId = React.useId();
   const matchNumberId = React.useId();
   const matchNumberErrorId = React.useId();
   const matchJump = React.useRef<HTMLDivElement>(null);
@@ -233,7 +236,13 @@ export function ReportFind({
   const { matchCase, wholeWords, headingsOnly, skipCodeBlocks, highlightAll } = findOptions;
   const indexed = React.useRef<{ report: string; blocks: TextBlock[] } | null>(null);
   const term = query.trim();
-  const canReturnToPreview = !query && Boolean(onReturnToPreview);
+  const canReturnToPreview = !query && previewShortcutsEnabled;
+  const canReadMatch = Boolean(matches[index]);
+  const readMatchShortcut = canReadMatch && previewShortcutsEnabled ? REPORT_READ_MATCH_SHORTCUT : undefined;
+  const queryHintId = (canReturnToPreview && returnToPreviewHintId) || (readMatchShortcut && readMatchHintId) || undefined;
+  const queryShortcuts = [shortcutHintId ? REPORT_FIND_SHORTCUT_KEY : undefined, readMatchShortcut]
+    .filter(Boolean)
+    .join(" ");
   const sectionStart = selectedSectionOnly ? selectedHeading : undefined;
   const sectionEnd = sectionStart ? nextHeading : undefined;
   const hasCustomOptions =
@@ -316,6 +325,13 @@ export function ReportFind({
     selectMatch(({ index }) => ({ index: (index + step + matches.length) % matches.length }));
   }
 
+  function readCurrentMatch() {
+    if (!canReadMatch) return;
+    // The reader may have scrolled away from the active match since it was selected.
+    selectMatch(({ index }) => ({ index }));
+    onFocusPreview();
+  }
+
   function goToMatch() {
     const value = matchNumber.trim();
     const number = /^\d+$/.test(value) ? Number(value) : 0;
@@ -382,6 +398,11 @@ export function ReportFind({
           Press Escape to return to the report preview.
         </span>
       )}
+      {readMatchShortcut && (
+        <span id={readMatchHintId} className="sr-only">
+          Press Alt+Enter to read the current match in the preview.
+        </span>
+      )}
       <Input
         id={queryId}
         ref={queryInput}
@@ -401,24 +422,31 @@ export function ReportFind({
               event.ctrlKey ||
               event.metaKey ||
               event.shiftKey ||
-              (!query && !onReturnToPreview)
+              (!query && !canReturnToPreview)
             ) {
               return;
             }
             event.preventDefault();
             event.stopPropagation();
             if (query) clearSearch();
-            else onReturnToPreview?.();
+            else onFocusPreview();
             return;
           }
           if (event.key !== "Enter") return;
+          if (event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+            if (!readMatchShortcut || event.repeat) return;
+            event.preventDefault();
+            event.stopPropagation();
+            readCurrentMatch();
+            return;
+          }
           event.preventDefault();
           moveMatch(event.shiftKey ? -1 : 1);
         }}
         className="w-56 min-w-0 max-w-full appearance-none [&::-webkit-search-cancel-button]:hidden"
         aria-controls={previewId}
-        aria-describedby={canReturnToPreview ? returnToPreviewHintId : undefined}
-        aria-keyshortcuts={shortcutHintId ? REPORT_FIND_SHORTCUT_KEY : undefined}
+        aria-describedby={queryHintId}
+        aria-keyshortcuts={queryShortcuts || undefined}
       />
       <Button type="button" size="sm" variant="outline" disabled={!query} onClick={clearSearch}>
         Clear search
@@ -497,6 +525,17 @@ export function ReportFind({
       </Button>
       <Button type="button" size="sm" variant="outline" disabled={matches.length < 2} onClick={() => moveMatch(1)}>
         Next match
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        aria-controls={previewId}
+        disabled={!canReadMatch}
+        title={readMatchShortcut}
+        onClick={readCurrentMatch}
+      >
+        Read current match
       </Button>
       <output className="text-muted-foreground text-sm" aria-live="polite">
         {status}

@@ -22,6 +22,7 @@ import {
   matchesShortcutHelpKey,
   OPEN_SHORTCUTS_HELP_KEY,
   REPORT_FIND_SHORTCUT_KEY,
+  REPORT_READ_MATCH_SHORTCUT,
   SEARCH_PAGES_KEY,
   SINGLE_KEY_SHORTCUTS_STORAGE_KEY,
   TOGGLE_SIDEBAR_KEY,
@@ -37,6 +38,7 @@ const OPEN_KEYBOARD_LAYER_SELECTOR = [
 
 const REPORT_HIDE_SHORTCUT_KEY = "Escape";
 const reportShortcutScope = "Focus the report preview in the Report tab first.";
+const readMatchShortcutScope = "Focus Find in report with a matching search first. On macOS, use Option for Alt.";
 
 const shortcuts = [
   { label: "Search pages", key: SEARCH_PAGES_KEY },
@@ -48,9 +50,11 @@ const shortcuts = [
     requiresReportPreview: true,
   },
   { label: "Hide report preview", key: REPORT_HIDE_SHORTCUT_KEY, requiresReportPreview: true },
+  { label: "Read current match", key: REPORT_READ_MATCH_SHORTCUT },
 ];
 
 function shortcutKeys(key: string): [string, string?] {
+  if (key === REPORT_READ_MATCH_SHORTCUT) return ["Alt + Enter"];
   if ([OPEN_SHORTCUTS_HELP_KEY, REPORT_FIND_SHORTCUT_KEY, REPORT_HIDE_SHORTCUT_KEY].includes(key)) return [key];
   return [`Ctrl + ${key.toUpperCase()}`, `Command + ${key.toUpperCase()}`];
 }
@@ -62,6 +66,7 @@ function CopyAvailableShortcuts({ items }: { items: typeof shortcuts }) {
     setMessage("");
     const lines = items.map(({ label, key }) => `${label}: ${shortcutKeys(key).join(" or ")}`);
     if (items.some(({ requiresReportPreview }) => requiresReportPreview)) lines.push(reportShortcutScope);
+    if (items.some(({ key }) => key === REPORT_READ_MATCH_SHORTCUT)) lines.push(readMatchShortcutScope);
     const text = lines.join("\n");
     const copied = await copyText(text, button).catch(() => false);
     if (button.isConnected) setMessage(copied ? "Available shortcuts copied." : "Could not copy available shortcuts.");
@@ -89,6 +94,7 @@ export function KeyboardShortcutsDialog({
   const switchId = useId();
   const singleKeySwitchId = useId();
   const reportShortcutScopeId = useId();
+  const readMatchShortcutScopeId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const shortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
   const setShortcutsEnabled = usePreferencesStore((state) => state.setWorkspaceShortcutsEnabled);
@@ -101,7 +107,7 @@ export function KeyboardShortcutsDialog({
     if (key === SEARCH_PAGES_KEY) return showPageSearch;
     if (key === OPEN_SHORTCUTS_HELP_KEY) return singleKeyShortcutsActive;
     if (key === REPORT_FIND_SHORTCUT_KEY) return showReportFind && singleKeyShortcutsActive;
-    if (key === REPORT_HIDE_SHORTCUT_KEY) return showReportFind;
+    if (key === REPORT_HIDE_SHORTCUT_KEY || key === REPORT_READ_MATCH_SHORTCUT) return showReportFind;
     return true;
   });
 
@@ -167,7 +173,7 @@ export function KeyboardShortcutsDialog({
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>
             {shortcutsEnabled
-              ? "Key combinations use Ctrl on Windows and Linux or Command on macOS."
+              ? "Choose which shortcuts are available in this browser."
               : "Workspace shortcuts are off in this browser."}
           </DialogDescription>
         </DialogHeader>
@@ -204,11 +210,12 @@ export function KeyboardShortcutsDialog({
             <dl className="divide-y divide-border">
               {availableShortcuts.map(({ label, key, requiresReportPreview }) => {
                 const [primary, alternative] = shortcutKeys(key);
+                const scopeId = requiresReportPreview ? reportShortcutScopeId : undefined;
                 return (
                   <div key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
                     <dt className="font-medium">{label}</dt>
                     <dd
-                      aria-describedby={requiresReportPreview ? reportShortcutScopeId : undefined}
+                      aria-describedby={key === REPORT_READ_MATCH_SHORTCUT ? readMatchShortcutScopeId : scopeId}
                       className="flex items-center gap-1.5"
                     >
                       <Kbd>{primary}</Kbd>
@@ -224,9 +231,10 @@ export function KeyboardShortcutsDialog({
               })}
             </dl>
             {showReportFind && (
-              <p id={reportShortcutScopeId} className="text-muted-foreground text-xs">
-                {reportShortcutScope}
-              </p>
+              <div className="space-y-1 text-muted-foreground text-xs">
+                <p id={reportShortcutScopeId}>{reportShortcutScope}</p>
+                <p id={readMatchShortcutScopeId}>{readMatchShortcutScope}</p>
+              </div>
             )}
           </div>
         )}
