@@ -770,18 +770,31 @@ export function LayoutControls() {
     toast.success("Saved appearance restored.");
   };
 
-  const exportSavedAppearance = () => {
+  const readSavedAppearanceJson = (action: "copy" | "export") => {
     const stored = refreshSavedAppearance();
-    if (stored.status === "saved") {
-      downloadAppearanceJson(serializeAppearanceFile(stored.settings), "superartex-saved-appearance.json");
-      return;
-    }
+    if (stored.status === "saved") return serializeAppearanceFile(stored.settings);
     const readErrors = {
-      empty: "No saved appearance to export.",
+      empty: `No saved appearance to ${action}.`,
       invalid: "Saved appearance data is invalid.",
       unavailable: "Could not read saved appearance in this browser.",
     };
     toast.error(readErrors[stored.status]);
+    return null;
+  };
+
+  const exportSavedAppearance = () => {
+    const json = readSavedAppearanceJson("export");
+    if (json) downloadAppearanceJson(json, "superartex-saved-appearance.json");
+  };
+
+  const copySavedAppearance = async (trigger: HTMLButtonElement) => {
+    const json = readSavedAppearanceJson("copy");
+    if (!json) return;
+    if (await copyText(json, trigger)) {
+      toast.success("Saved appearance JSON copied.");
+    } else {
+      toast.error("Could not copy saved appearance JSON.");
+    }
   };
 
   const copySettings = async (trigger: HTMLButtonElement) => {
@@ -1423,6 +1436,16 @@ export function LayoutControls() {
                     onClick={exportSavedAppearance}
                   >
                     Export saved appearance JSON
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="grow"
+                    data-saved-appearance-action="saved"
+                    onClick={(event) => void copySavedAppearance(event.currentTarget)}
+                  >
+                    Copy saved appearance JSON
                   </Button>
                   <Button
                     ref={editSavedAppearanceNameButton}
