@@ -298,6 +298,17 @@ html[data-focus-outline="strong"] [data-sidebar="sidebar"] {
   }
 }
 
+/* Keep highlight names aligned with the Terms Find registry. */
+#login-terms-text ::highlight(superartex-terms-matches) {
+  background-color: color-mix(in oklab, var(--primary) 26%, var(--background));
+  color: var(--foreground);
+}
+
+#login-terms-text ::highlight(superartex-terms-match) {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
 :is([data-print-root="task-report"], [data-print-root="sign-in-terms"]) {
   display: none;
 }

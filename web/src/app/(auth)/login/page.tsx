@@ -42,6 +42,7 @@ const TERMS_LARGE_TEXT_KEY = "superartex_terms_large_text";
 const TERMS_TEXT_ID = "login-terms-text";
 const TERMS_TEXT_SIZE_ID = "login-terms-text-size";
 const TERMS_FIND_ID = "login-terms-find";
+const TERMS_FIND_ALL_HIGHLIGHT = "superartex-terms-matches";
 const TERMS_FIND_HIGHLIGHT = "superartex-terms-match";
 const TERMS_END_TOLERANCE = 8;
 const termsTextSizes = {
@@ -284,12 +285,26 @@ export default function LoginPage() {
   const termsMatchCount = `${termsMatches.length} ${termsMatches.length === 1 ? "match" : "matches"}`;
   const termsFindStatus =
     termsMatchIndex === null ? termsMatchCount : `Match ${termsMatchIndex + 1} of ${termsMatches.length}`;
+
+  useEffect(() => {
+    if (!termsMatches.length || typeof CSS === "undefined" || !CSS.highlights || typeof Highlight === "undefined") {
+      return;
+    }
+
+    CSS.highlights.set(TERMS_FIND_ALL_HIGHLIGHT, new Highlight(...termsMatches));
+    return () => {
+      CSS.highlights.delete(TERMS_FIND_ALL_HIGHLIGHT);
+    };
+  }, [termsMatches]);
+
   useEffect(() => {
     if (!currentTermsMatch || typeof CSS === "undefined" || !CSS.highlights || typeof Highlight === "undefined") {
       return;
     }
 
-    CSS.highlights.set(TERMS_FIND_HIGHLIGHT, new Highlight(currentTermsMatch));
+    const highlight = new Highlight(currentTermsMatch);
+    highlight.priority = 1;
+    CSS.highlights.set(TERMS_FIND_HIGHLIGHT, highlight);
     return () => {
       CSS.highlights.delete(TERMS_FIND_HIGHLIGHT);
     };
@@ -808,7 +823,6 @@ export default function LoginPage() {
             // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need focus inside the scrollable Terms.
             tabIndex={0}
             className={cn(
-              styles.termsReader,
               "space-y-5 overflow-y-auto px-6 py-5 text-muted-foreground leading-relaxed focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2",
               termsExpanded ? "mx-auto w-[calc(100%-2rem)] sm:w-full sm:max-w-2xl" : "max-h-[60vh]",
               termsTextSizes[termsTextSize].className,

@@ -49,6 +49,7 @@ function fixture({
   crypto,
   localPreferences = new Map(),
   printBrowser,
+  termsHighlights,
 } = {}) {
   const exports = {};
   const passwordInput = {};
@@ -182,6 +183,12 @@ function fixture({
     exports,
     document,
     window: printBrowser?.window,
+    CSS: termsHighlights && { highlights: termsHighlights },
+    Highlight: class extends Set {
+      constructor(...ranges) {
+        super(ranges);
+      }
+    },
     TextEncoder,
     Error,
     NodeFilter: { SHOW_TEXT: 4 },
@@ -1272,8 +1279,11 @@ test("jumping to a Terms article focuses the heading and leaves agreement locked
   assert.deepEqual(form.calls, []);
 });
 
-test("Terms Find searches literal text across inline elements without scrolling until navigation", async () => {
-  const form = fixture({ login: true, authStatus: async () => ({ initialized: true }) });
+test("Terms Find highlights literal matches across inline elements without scrolling until navigation", async () => {
+  const termsHighlights = new Map();
+  const allHighlights = () => termsHighlights.get("superartex-terms-matches");
+  const currentHighlight = () => termsHighlights.get("superartex-terms-match");
+  const form = fixture({ login: true, authStatus: async () => ({ initialized: true }), termsHighlights });
   form.render();
   await setImmediate();
   form.byId("agree-terms-link").onClick();
@@ -1350,6 +1360,9 @@ test("Terms Find searches literal text across inline elements without scrolling 
   assert.equal(ranges[0].start.node, blocks[0].nodes[0]);
   assert.equal(ranges[0].end.node, blocks[0].nodes[1]);
   assert.equal(ranges[0].end.offset, 1);
+  const highlightedMatches = allHighlights();
+  assert.deepEqual([...highlightedMatches], ranges);
+  assert.equal(currentHighlight(), undefined);
 
   let prevented = false;
   control("Search Terms").onKeyDown({
@@ -1364,10 +1377,14 @@ test("Terms Find searches literal text across inline elements without scrolling 
   assert.equal(prevented, true);
   assert.equal(terms.scrollTop, 790);
   assert.ok(status("Match 2 of 2"));
+  assert.deepEqual([...currentHighlight()], [ranges[1]]);
+  assert.equal(currentHighlight().priority, 1);
+  assert.equal(allHighlights(), highlightedMatches);
   assert.equal(control("I have read and agree to all the terms").disabled, true);
   control("Next match").onClick();
   assert.equal(terms.scrollTop, 300);
   assert.ok(status("Match 1 of 2"));
+  assert.deepEqual([...currentHighlight()], [ranges[0]]);
 
   let focused = false;
   const search = { focus: () => (focused = true) };
@@ -1377,6 +1394,7 @@ test("Terms Find searches literal text across inline elements without scrolling 
   assert.equal(control("Clear Terms search").disabled, true);
   assert.equal(focused, true);
   assert.equal(terms.scrollTop, 300);
+  assert.equal(termsHighlights.size, 0);
 
   control("Search Terms").onChange({ target: { value: "A+B" } });
   const escapeTerms = (event) =>
@@ -1390,11 +1408,16 @@ test("Terms Find searches literal text across inline elements without scrolling 
   assert.equal(control("Search Terms").value, "A+B");
   assert.equal(pressEscape(), true);
   assert.equal(control("Search Terms").value, "");
+  assert.equal(termsHighlights.size, 0);
   assert.equal(pressEscape({ repeat: true }), true);
   assert.equal(pressEscape(), false);
 
+  control("Search Terms").onChange({ target: { value: "A+B" } });
+  assert.ok(status("2 matches"));
+  assert.equal(allHighlights().size, 2);
   control("Find in Terms").onClick();
   assert.equal(control("Search Terms"), undefined);
+  assert.equal(termsHighlights.size, 0);
   control("Find in Terms").onClick();
   assert.equal(control("Search Terms").value, "");
   assert.equal(control("Next match").disabled, true);
