@@ -172,6 +172,7 @@ function fixture({
     document,
     TextEncoder,
     Error,
+    NodeFilter: { SHOW_TEXT: 4 },
     Date: { now: () => now },
     ResizeObserver: class {
       constructor(update) {
@@ -1146,8 +1147,7 @@ test("expanding the Terms keeps the reader and requires reaching the bottom to a
   form.render();
   await setImmediate();
   const open = () => form.byId("agree-terms-link").onClick();
-  const toggle = () =>
-    findElement(form.render(), (element) => element.props.children === "Expand Terms reader").props;
+  const toggle = () => findElement(form.render(), (element) => element.props.children === "Expand Terms reader").props;
   const dialog = () => findElement(form.render(), (element) => element.props.onOpenAutoFocus).props;
   const terms = () => form.byId("login-terms-text");
   const agree = () =>
@@ -1257,6 +1257,112 @@ test("jumping to a Terms article focuses the heading and leaves agreement locked
   assert.equal(articleSelect().value, "");
   assert.equal(go().disabled, true);
   assert.equal(agree().disabled, true);
+  assert.deepEqual(form.calls, []);
+});
+
+test("Terms Find searches literal text across inline elements without scrolling until navigation", async () => {
+  const form = fixture({ login: true, authStatus: async () => ({ initialized: true }) });
+  form.render();
+  await setImmediate();
+  form.byId("agree-terms-link").onClick();
+
+  const control = (label) =>
+    findElement(form.render(), (element) => element.props["aria-label"] === label || element.props.children === label)
+      ?.props;
+  const status = (label) =>
+    findElement(form.render(), (element) => element.props.role === "status" && element.props.children === label);
+  const block = (top, pieces) => {
+    const element = { top };
+    element.nodes = pieces.map(([data, hidden]) => ({
+      data,
+      length: data.length,
+      block: element,
+      parentElement: { closest: () => (hidden ? element : null) },
+    }));
+    return element;
+  };
+  const blocks = [
+    block(300, [
+      ["a+", false],
+      ["B inline", false],
+    ]),
+    block(560, [
+      ["A+B", true],
+      ["No visible match", false],
+    ]),
+    block(880, [["A+B near the bottom", false]]),
+  ];
+  const ranges = [];
+  const handlers = new Map();
+  const terms = {
+    children: [],
+    clientHeight: 200,
+    clientTop: 1,
+    scrollHeight: 1_000,
+    scrollTop: 175,
+    addEventListener: (event, callback) => handlers.set(event, callback),
+    removeEventListener: (event) => handlers.delete(event),
+    getBoundingClientRect: () => ({ top: 100 }),
+    querySelectorAll: () => blocks,
+    contains: (element) => blocks.includes(element),
+    ownerDocument: {
+      createTreeWalker(element) {
+        let next = 0;
+        return { nextNode: () => element.nodes[next++] ?? null };
+      },
+      createRange() {
+        const range = {
+          setStart(node, offset) {
+            this.start = { node, offset };
+            this.commonAncestorContainer = node.block;
+          },
+          setEnd(node, offset) {
+            this.end = { node, offset };
+          },
+          getBoundingClientRect() {
+            return { top: 101 + this.commonAncestorContainer.top - terms.scrollTop };
+          },
+        };
+        ranges.push(range);
+        return range;
+      },
+    },
+  };
+  const unmountTerms = form.byId("login-terms-text").ref(terms);
+
+  assert.equal(control("Search Terms"), undefined);
+  control("Find in Terms").onClick();
+  control("Search Terms").onChange({ target: { value: "A+B" } });
+  assert.ok(status("2 matches"));
+  assert.equal(terms.scrollTop, 175);
+  assert.equal(ranges[0].start.node, blocks[0].nodes[0]);
+  assert.equal(ranges[0].end.node, blocks[0].nodes[1]);
+  assert.equal(ranges[0].end.offset, 1);
+
+  let prevented = false;
+  control("Search Terms").onKeyDown({
+    key: "Enter",
+    shiftKey: true,
+    nativeEvent: {},
+    preventDefault() {
+      prevented = true;
+    },
+  });
+  handlers.get("scroll")();
+  assert.equal(prevented, true);
+  assert.equal(terms.scrollTop, 790);
+  assert.ok(status("Match 2 of 2"));
+  assert.equal(control("I have read and agree to all the terms").disabled, true);
+  control("Next match").onClick();
+  assert.equal(terms.scrollTop, 300);
+  assert.ok(status("Match 1 of 2"));
+
+  control("Find in Terms").onClick();
+  assert.equal(control("Search Terms"), undefined);
+  control("Find in Terms").onClick();
+  assert.equal(control("Search Terms").value, "");
+  assert.equal(control("Next match").disabled, true);
+  unmountTerms();
   assert.deepEqual(form.calls, []);
 });
 

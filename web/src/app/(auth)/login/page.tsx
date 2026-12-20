@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
-import { AlertTriangle, ArrowRight, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp, ShieldCheck } from "lucide-react";
 import { flushSync } from "react-dom";
 
 import { ThemeSwitcher } from "@/components/theme-switcher";
@@ -41,6 +41,8 @@ const TERMS_TEXT_SIZE_KEY = "superartex_terms_text_size";
 const TERMS_LARGE_TEXT_KEY = "superartex_terms_large_text";
 const TERMS_TEXT_ID = "login-terms-text";
 const TERMS_TEXT_SIZE_ID = "login-terms-text-size";
+const TERMS_FIND_ID = "login-terms-find";
+const TERMS_FIND_HIGHLIGHT = "superartex-terms-match";
 const TERMS_END_TOLERANCE = 8;
 const termsTextSizes = {
   standard: { label: "Standard", className: "text-sm" },
@@ -67,6 +69,44 @@ function readTermsTextSize(): TermsTextSize {
   const saved = getLocalStorageValue(TERMS_TEXT_SIZE_KEY);
   if (isTermsTextSize(saved)) return saved;
   return getLocalStorageValue(TERMS_LARGE_TEXT_KEY) === "true" ? "large" : "standard";
+}
+
+function scrollTermsTo(terms: HTMLElement, top: number, readToEnd: boolean) {
+  const range = Math.max(0, terms.scrollHeight - terms.clientHeight);
+  // Reading actions must leave room to scroll when their destination is near the end.
+  const limit = readToEnd ? range : Math.max(0, range - TERMS_END_TOLERANCE - 2);
+  terms.scrollTop = Math.min(top, limit);
+}
+
+function findTermsMatches(terms: HTMLElement | null, query: string): Range[] {
+  const literal = query.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!terms || !literal) return [];
+
+  const pattern = new RegExp(literal, "giu");
+  const doc = terms.ownerDocument;
+  const matches: Range[] = [];
+  for (const block of terms.querySelectorAll("h4, p, li")) {
+    const walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    const segments: { node: Text; offset: number }[] = [];
+    let text = "";
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      if (!node.length || node.parentElement?.closest('[aria-hidden="true"]')) continue;
+      segments.push({ node, offset: text.length });
+      text += node.data;
+    }
+
+    for (const result of text.matchAll(pattern)) {
+      const end = result.index + result[0].length;
+      const first = segments.findLast(({ offset }) => offset <= result.index);
+      const last = segments.findLast(({ offset }) => offset < end);
+      if (!first || !last) continue;
+      const range = doc.createRange();
+      range.setStart(first.node, result.index - first.offset);
+      range.setEnd(last.node, end - last.offset);
+      matches.push(range);
+    }
+  }
+  return matches;
 }
 
 function TermsArticleHeading({ number, warning }: { number: number; warning?: boolean }) {
@@ -111,7 +151,12 @@ export default function LoginPage() {
   const [termsScrollProgress, setTermsScrollProgress] = useState(0);
   const [selectedTermsArticle, setSelectedTermsArticle] = useState(0);
   const [termsCopyStatus, setTermsCopyStatus] = useState("");
+  const [termsFindOpen, setTermsFindOpen] = useState(false);
+  const [termsQuery, setTermsQuery] = useState("");
+  const [termsMatches, setTermsMatches] = useState<Range[]>([]);
+  const [termsMatchIndex, setTermsMatchIndex] = useState<number | null>(null);
   const termsBodyRef = useRef<HTMLElement>(null);
+  const termsFindInputRef = useRef<HTMLInputElement>(null);
   const termsCopyRequest = useRef(0);
   const termsTriggerRef = useRef<HTMLButtonElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -169,17 +214,12 @@ export default function LoginPage() {
     setLocalStorageValue(TERMS_TEXT_SIZE_KEY, size);
   }
 
-  function toggleTermsReader() {
+  function resizeTermsReader(update: () => void) {
     const terms = termsBodyRef.current;
     const top = terms?.scrollTop ?? 0;
 
-    flushSync(() => setTermsExpanded(!termsExpanded));
-    if (!terms) return;
-
-    const range = Math.max(0, terms.scrollHeight - terms.clientHeight);
-    // Keep resizing from unlocking agreement simply by clamping to the new bottom.
-    const limit = readToEnd ? range : Math.max(0, range - TERMS_END_TOLERANCE - 2);
-    terms.scrollTop = Math.min(top, limit);
+    flushSync(update);
+    if (terms) scrollTermsTo(terms, top, readToEnd);
   }
 
   function jumpToTermsArticle() {
@@ -188,12 +228,53 @@ export default function LoginPage() {
     if (!terms || !heading) return;
 
     const offset = heading.getBoundingClientRect().top - terms.getBoundingClientRect().top - terms.clientTop;
-    const maxScroll = terms.scrollHeight - terms.clientHeight;
-    // Leave a little room to scroll when the final article fits within the bottom of the reader.
-    const limit = readToEnd ? maxScroll : Math.max(0, maxScroll - TERMS_END_TOLERANCE - 2);
-    terms.scrollTop = Math.min(terms.scrollTop + offset, limit);
+    scrollTermsTo(terms, terms.scrollTop + offset, readToEnd);
     heading.focus({ preventScroll: true });
   }
+
+  function changeTermsQuery(query: string) {
+    setTermsQuery(query);
+    setTermsMatches(findTermsMatches(termsBodyRef.current, query));
+    setTermsMatchIndex(null);
+  }
+
+  function toggleTermsFind() {
+    resizeTermsReader(() => {
+      setTermsFindOpen(!termsFindOpen);
+      if (termsFindOpen) changeTermsQuery("");
+    });
+    if (!termsFindOpen) termsFindInputRef.current?.focus({ preventScroll: true });
+  }
+
+  function navigateTermsMatch(step: 1 | -1) {
+    const terms = termsBodyRef.current;
+    if (!terms || !termsMatches.length) return;
+
+    const count = termsMatches.length;
+    const firstIndex = step === 1 ? 0 : count - 1;
+    const index = termsMatchIndex === null ? firstIndex : (termsMatchIndex + step + count) % count;
+    const match = termsMatches[index];
+    if (!terms.contains(match.commonAncestorContainer)) return;
+
+    const offset = match.getBoundingClientRect().top - terms.getBoundingClientRect().top - terms.clientTop;
+    scrollTermsTo(terms, terms.scrollTop + offset, readToEnd);
+    setTermsMatchIndex(index);
+  }
+
+  const currentTermsMatch = termsMatchIndex === null ? undefined : termsMatches[termsMatchIndex];
+  const termsMatchCount = `${termsMatches.length} ${termsMatches.length === 1 ? "match" : "matches"}`;
+  const termsFindStatus =
+    termsMatchIndex === null ? termsMatchCount : `Match ${termsMatchIndex + 1} of ${termsMatches.length}`;
+  useEffect(() => {
+    if (!currentTermsMatch || typeof CSS === "undefined" || !CSS.highlights || typeof Highlight === "undefined") {
+      return;
+    }
+
+    CSS.highlights.set(TERMS_FIND_HIGHLIGHT, new Highlight(currentTermsMatch));
+    return () => {
+      CSS.highlights.delete(TERMS_FIND_HIGHLIGHT);
+    };
+  }, [currentTermsMatch]);
 
   function getTermsText() {
     const text = termsBodyRef.current?.innerText.trim();
@@ -474,6 +555,8 @@ export default function LoginPage() {
           if (!open) {
             termsCopyRequest.current++;
             setTermsCopyStatus("");
+            setTermsFindOpen(false);
+            changeTermsQuery("");
           }
           setTermsOpen(open);
         }}
@@ -562,10 +645,77 @@ export default function LoginPage() {
                   variant="outline"
                   aria-controls={TERMS_TEXT_ID}
                   aria-pressed={termsExpanded}
-                  onClick={toggleTermsReader}
+                  onClick={() => resizeTermsReader(() => setTermsExpanded(!termsExpanded))}
                 >
                   Expand Terms reader
                 </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-controls={termsFindOpen ? TERMS_FIND_ID : undefined}
+                  aria-expanded={termsFindOpen}
+                  onClick={toggleTermsFind}
+                >
+                  Find in Terms
+                </Button>
+                {termsFindOpen && (
+                  <div id={TERMS_FIND_ID} className="flex basis-full flex-wrap items-center gap-1.5">
+                    <Input
+                      ref={termsFindInputRef}
+                      type="search"
+                      aria-label="Search Terms"
+                      aria-controls={TERMS_TEXT_ID}
+                      aria-keyshortcuts="Enter Shift+Enter"
+                      placeholder="Search Terms"
+                      maxLength={256}
+                      className="h-7 w-36 min-w-0 text-sm"
+                      value={termsQuery}
+                      onChange={(event) => changeTermsQuery(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (
+                          event.key !== "Enter" ||
+                          event.nativeEvent.isComposing ||
+                          event.nativeEvent.keyCode === 229 ||
+                          event.altKey ||
+                          event.ctrlKey ||
+                          event.metaKey ||
+                          !termsMatches.length
+                        ) {
+                          return;
+                        }
+                        event.preventDefault();
+                        navigateTermsMatch(event.shiftKey ? -1 : 1);
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="outline"
+                      aria-label="Previous match"
+                      disabled={!termsMatches.length}
+                      onClick={() => navigateTermsMatch(-1)}
+                    >
+                      <ChevronUp aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="outline"
+                      aria-label="Next match"
+                      disabled={!termsMatches.length}
+                      onClick={() => navigateTermsMatch(1)}
+                    >
+                      <ChevronDown aria-hidden="true" />
+                    </Button>
+                    <span
+                      role="status"
+                      className="min-h-4 min-w-0 basis-full truncate text-muted-foreground text-xs leading-4"
+                    >
+                      {termsQuery.trim() ? termsFindStatus : ""}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </DialogHeader>
@@ -577,6 +727,7 @@ export default function LoginPage() {
             // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need focus inside the scrollable Terms.
             tabIndex={0}
             className={cn(
+              styles.termsReader,
               "space-y-5 overflow-y-auto px-6 py-5 text-muted-foreground leading-relaxed focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2",
               termsExpanded ? "mx-auto w-[calc(100%-2rem)] sm:w-full sm:max-w-2xl" : "max-h-[60vh]",
               termsTextSizes[termsTextSize].className,
