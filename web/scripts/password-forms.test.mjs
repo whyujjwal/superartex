@@ -46,6 +46,7 @@ function fixture({
   signIn = async () => ({ token: "issued-session" }),
   initializePassword = async () => ({ token: "issued-session" }),
   crypto,
+  localPreferences = new Map(),
 } = {}) {
   const exports = {};
   const passwordInput = {};
@@ -147,6 +148,10 @@ function fixture({
       },
     },
     "@/lib/auth": { auth: { getToken: () => null, setToken: (token) => sessionTokens.push(token) } },
+    "@/lib/local-storage.client": {
+      getLocalStorageValue: (key) => localPreferences.get(key) ?? null,
+      setLocalStorageValue: (key, value) => localPreferences.set(key, value),
+    },
     "@/lib/new-password": newPassword,
     "@/lib/utils": { cn: (...classes) => classes.filter(Boolean).join(" ") },
     "../auth.module.css": { default: {} },
@@ -982,6 +987,61 @@ test("Terms progress tracks scrolling and resizing without changing sticky agree
   assert.equal(agree().disabled, false);
   assert.deepEqual(form.calls, []);
   unmountReopenedTerms();
+});
+
+test("Terms text size is a separate browser preference and retains scroll-based agreement eligibility", async () => {
+  const localPreferences = new Map();
+  const signInForm = () => fixture({ login: true, authStatus: async () => ({ initialized: true }), localPreferences });
+  const form = signInForm();
+  form.render();
+  await setImmediate();
+  form.byId("agree-terms-link").onClick();
+
+  const toggle = (view) =>
+    findElement(view.render(), (element) => element.props.children === "Larger Terms text")?.props;
+  const terms = () => form.byId("login-terms-text");
+  const progress = () => findElement(form.render(), (element) => element.type === "progress").props.value;
+  const agree = () =>
+    findElement(form.render(), (element) => element.props.children === "I have read and agree to all the terms").props;
+  assert.equal(toggle(form)?.type, "button");
+  assert.equal(toggle(form)["aria-pressed"], false);
+  assert.equal(toggle(form)["aria-controls"], "login-terms-text");
+  assert.match(terms().className, /\btext-sm\b/);
+
+  const handlers = new Map();
+  const scrollBox = {
+    children: [],
+    clientHeight: 200,
+    scrollHeight: 1_000,
+    scrollTop: 400,
+    addEventListener: (event, callback) => handlers.set(event, callback),
+    removeEventListener: (event) => handlers.delete(event),
+  };
+  const unmountTerms = terms().ref(scrollBox);
+  assert.equal(progress(), 50);
+  toggle(form).onClick();
+  assert.equal(toggle(form)["aria-pressed"], true);
+  assert.match(terms().className, /\btext-lg\b/);
+  assert.equal(scrollBox.scrollTop, 400);
+  assert.deepEqual([...localPreferences], [["superartex_terms_large_text", "true"]]);
+  scrollBox.scrollHeight = 1_200;
+  form.resize();
+  assert.equal(progress(), 40);
+  assert.equal(agree().disabled, true);
+  scrollBox.scrollTop = 1_000;
+  handlers.get("scroll")();
+  assert.equal(agree().disabled, false);
+  unmountTerms();
+
+  form.byId("agree-terms-link").onClick();
+  assert.equal(toggle(form)["aria-pressed"], true);
+  assert.equal(agree().disabled, true);
+  const reloaded = signInForm();
+  reloaded.render();
+  await setImmediate();
+  reloaded.byId("agree-terms-link").onClick();
+  assert.equal(toggle(reloaded)["aria-pressed"], true);
+  assert.deepEqual(form.calls, []);
 });
 
 test("login can retry the status check without clearing the password or terms choice", async () => {

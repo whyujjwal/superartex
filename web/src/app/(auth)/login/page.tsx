@@ -23,6 +23,8 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { api, LoginError } from "@/lib/api";
 import { auth } from "@/lib/auth";
 import { getLoginDestination } from "@/lib/auth-redirects";
+import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
+import { cn } from "@/lib/utils";
 
 import styles from "../auth.module.css";
 
@@ -32,6 +34,8 @@ type CredentialError = { message: string; focusRevision: number | null };
 const PASSWORD_ERROR_ID = "login-password-error";
 const TERMS_TITLE = "SUPERARTEX Terms of Use and Disclaimer";
 const TERMS_VERSION = "Version v1.1 · Effective 2026-10-11";
+const TERMS_LARGE_TEXT_KEY = "superartex_terms_large_text";
+const TERMS_TEXT_ID = "login-terms-text";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -43,6 +47,7 @@ export default function LoginPage() {
   const [status, setStatus] = useState<StatusCheck>("checking");
   const [agreed, setAgreed] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
+  const [largerTermsText, setLargerTermsText] = useState(false);
   const [readToEnd, setReadToEnd] = useState(false);
   const [termsScrollProgress, setTermsScrollProgress] = useState(0);
   const termsBodyRef = useRef<HTMLElement>(null);
@@ -82,6 +87,12 @@ export default function LoginPage() {
       termsBodyRef.current = null;
     };
   }, []);
+
+  function toggleTermsTextSize() {
+    const larger = !largerTermsText;
+    setLargerTermsText(larger);
+    setLocalStorageValue(TERMS_LARGE_TEXT_KEY, String(larger));
+  }
 
   function downloadTerms() {
     const text = termsBodyRef.current?.innerText.trim();
@@ -293,6 +304,7 @@ export default function LoginPage() {
               onClick={() => {
                 setReadToEnd(false);
                 setTermsScrollProgress(0);
+                setLargerTermsText(getLocalStorageValue(TERMS_LARGE_TEXT_KEY) === "true");
                 setTermsOpen(true);
               }}
               className="cursor-pointer font-medium text-primary underline decoration-primary/45 underline-offset-4 hover:decoration-primary"
@@ -329,7 +341,7 @@ export default function LoginPage() {
 
       <Dialog open={termsOpen} onOpenChange={setTermsOpen}>
         <DialogContent
-          className="gap-0 p-0 sm:max-w-2xl"
+          className="grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 sm:max-w-2xl"
           onOpenAutoFocus={(event) => {
             const terms = termsBodyRef.current;
             if (!terms) return;
@@ -347,20 +359,35 @@ export default function LoginPage() {
             <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <ShieldCheck className="size-5" />
             </div>
-            <div className="space-y-0.5">
+            <div className="min-w-0 space-y-0.5">
               <DialogTitle className="text-base">{TERMS_TITLE}</DialogTitle>
               <DialogDescription className="text-xs">
                 {TERMS_VERSION} · Please read all the following terms in full before signing in
               </DialogDescription>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="mt-2 aria-pressed:bg-muted"
+                aria-controls={TERMS_TEXT_ID}
+                aria-pressed={largerTermsText}
+                onClick={toggleTermsTextSize}
+              >
+                Larger Terms text
+              </Button>
             </div>
           </DialogHeader>
 
           <section
+            id={TERMS_TEXT_ID}
             ref={attachTermsBody}
             aria-label="Terms text"
             // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need focus inside the scrollable Terms.
             tabIndex={0}
-            className="max-h-[60vh] space-y-5 overflow-y-auto px-6 py-5 text-muted-foreground text-sm leading-relaxed focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
+            className={cn(
+              "max-h-[60vh] space-y-5 overflow-y-auto px-6 py-5 text-muted-foreground leading-relaxed focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2",
+              largerTermsText ? "text-lg" : "text-sm",
+            )}
           >
             <p className="rounded-lg border bg-muted/40 p-3 text-foreground/80">
               This Terms of Use and Disclaimer (the "Statement") is the agreement between you and the SUPERARTEX
