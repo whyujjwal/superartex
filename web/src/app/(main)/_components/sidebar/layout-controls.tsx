@@ -223,7 +223,7 @@ export function LayoutControls() {
   const restoreDefaultsButton = useRef<HTMLButtonElement>(null);
   const settingsFilterInput = useRef<HTMLInputElement>(null);
   const settingsRows = useRef<HTMLDivElement>(null);
-  const filterJumpTarget = useRef<HTMLElement>(null);
+  const filterJumpTarget = useRef<{ control: HTMLElement; key: "ArrowDown" | "ArrowUp" }>(null);
   const changedOnlyFilter = useRef<HTMLButtonElement>(null);
   const savedDifferencesFilter = useRef<HTMLButtonElement>(null);
   const focusAfterSelect = useRef<{ key: PreferenceKey; target: HTMLButtonElement }>(null);
@@ -262,7 +262,7 @@ export function LayoutControls() {
     (!comparedAppearance || appearance[key] !== comparedAppearance[key]);
   const matchingSettingsCount = appearanceKeys.filter(matchesFilter).length;
   const filterJumpHintId = matchingSettingsCount > 0 ? `${appearanceId}-filter-jump-hint` : undefined;
-  const filterJumpHint = "Press Down Arrow to focus the first visible setting.";
+  const filterJumpHint = "Press Down Arrow to focus the first visible setting or Up Arrow to focus the last.";
   let emptyMessage = "No appearance settings match.";
   if (comparedAppearance) {
     emptyMessage =
@@ -374,8 +374,9 @@ export function LayoutControls() {
   };
 
   const handleSettingsFilterKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    const { key } = event;
     if (
-      event.key !== "ArrowDown" ||
+      (key !== "ArrowDown" && key !== "ArrowUp") ||
       event.defaultPrevented ||
       event.repeat ||
       event.altKey ||
@@ -388,17 +389,19 @@ export function LayoutControls() {
       return;
     }
 
-    const row = settingsRows.current?.querySelector(":scope > [data-appearance-setting]:not([hidden])");
+    const rows = settingsRows.current?.querySelectorAll(":scope > [data-appearance-setting]:not([hidden])");
+    const row = rows?.item(key === "ArrowDown" ? 0 : rows.length - 1);
     const control = row?.querySelector<HTMLElement>(settingControlSelector);
     if (!control) return;
     event.preventDefault();
     event.stopPropagation();
-    filterJumpTarget.current = control;
+    filterJumpTarget.current = { control, key };
     control.focus();
   };
 
   const preventFilterJumpRepeat = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "ArrowDown" || event.target !== filterJumpTarget.current) return;
+    const target = filterJumpTarget.current;
+    if (!target || event.key !== target.key || event.target !== target.control) return;
     if (!event.repeat) {
       filterJumpTarget.current = null;
       return;
@@ -1037,10 +1040,10 @@ export function LayoutControls() {
         onEscapeKeyDown={handlePreferencesEscape}
         onKeyDownCapture={preventFilterJumpRepeat}
         onKeyUpCapture={(event) => {
-          if (event.key === "ArrowDown") filterJumpTarget.current = null;
+          if (event.key === filterJumpTarget.current?.key) filterJumpTarget.current = null;
         }}
         onBlurCapture={(event) => {
-          if (event.target === filterJumpTarget.current) filterJumpTarget.current = null;
+          if (event.target === filterJumpTarget.current?.control) filterJumpTarget.current = null;
         }}
       >
         <div className="flex flex-col gap-5">
@@ -1064,7 +1067,7 @@ export function LayoutControls() {
                 className="appearance-none pe-9 [&::-webkit-search-cancel-button]:hidden"
                 value={settingsFilter}
                 aria-describedby={filterJumpHintId}
-                aria-keyshortcuts={filterJumpHintId ? "ArrowDown" : undefined}
+                aria-keyshortcuts={filterJumpHintId ? "ArrowDown ArrowUp" : undefined}
                 title={filterJumpHintId ? filterJumpHint : undefined}
                 onChange={(event) => setSettingsFilter(event.currentTarget.value)}
                 onKeyDown={handleSettingsFilterKeyDown}
