@@ -44,6 +44,7 @@ type ReportSection = {
   index: number;
   normalizedLabel: string;
   level: number;
+  sourceLevel: number;
 };
 type ReportScrollPosition = { top: number; left: number };
 type ReportJumpHistory = { previous: readonly ReportScrollPosition[]; next: readonly ReportScrollPosition[] };
@@ -1126,6 +1127,7 @@ function ReportPreview({
   const selectId = React.useId();
   const sectionFilterId = React.useId();
   const sectionFilterJumpHintId = React.useId();
+  const subsectionsHintId = React.useId();
   const textSizeId = React.useId();
   const findShortcutDescriptionId = React.useId();
   const hideShortcutDescriptionId = React.useId();
@@ -1161,6 +1163,7 @@ function ReportPreview({
   const [sectionFilter, setSectionFilter] = React.useState("");
   const [topLevelOnly, setTopLevelOnly] = React.useState(false);
   const [selectedSection, setSelectedSection] = React.useState("");
+  const [includeSubsections, setIncludeSubsections] = React.useState(false);
   const [jumpHistory, setJumpHistory] = React.useState(emptyReportJumpHistory);
   const [readingMarkStatus, setReadingMarkStatus] = React.useState("");
   const [readingSettingsUndo, setReadingSettingsUndo] = React.useState<ReportReadingSettingsUndo | null>(null);
@@ -1187,8 +1190,18 @@ function ReportPreview({
   }
   const selected = sections[selectedIndex];
   const visibleIndex = filteredSections.findIndex((section) => section.index === selectedIndex);
-  const selectedHeading = filteredSections[visibleIndex]?.heading;
-  const nextHeading = selectedHeading ? sections[selectedIndex + 1]?.heading : undefined;
+  const visibleSelection = filteredSections[visibleIndex];
+  const selectedHeading = visibleSelection?.heading;
+  const followingSection = sections[selectedIndex + 1];
+  const canIncludeSubsections = Boolean(
+    visibleSelection && followingSection && followingSection.sourceLevel > visibleSelection.sourceLevel,
+  );
+  let sectionEndHeading = visibleSelection ? followingSection?.heading : undefined;
+  if (visibleSelection && includeSubsections && canIncludeSubsections) {
+    sectionEndHeading = sections.find(
+      ({ index, sourceLevel }) => index > selectedIndex && sourceLevel <= visibleSelection.sourceLevel,
+    )?.heading;
+  }
   const previousSection = visibleIndex > 0 ? filteredSections[visibleIndex - 1] : undefined;
   const nextSection = filteredSections[visibleIndex + 1];
   const hasCustomReadingSettings =
@@ -1260,24 +1273,31 @@ function ReportPreview({
         index,
         normalizedLabel: normalizeSectionFilter(optionLabel),
         level: Number(heading.tagName.slice(1)),
+        sourceLevel: Number(heading.dataset?.markdownHeadingLevel ?? heading.tagName.slice(1)),
       };
     });
     setOutline(nextSections);
     setSectionFilter("");
     setSelectedSection("");
+    setIncludeSubsections(false);
     setJumpHistory(emptyReportJumpHistory);
     setReadingMarkStatus("");
     return observeReportTables(container);
   }, [preview, report]);
 
+  function chooseSection(next: string) {
+    if (next !== selectedSection) setIncludeSubsections(false);
+    setSelectedSection(next);
+  }
+
   function changeSectionFilter(next: string) {
     setSectionFilter(next);
-    if (selected && !selected.normalizedLabel.includes(normalizeSectionFilter(next))) setSelectedSection("");
+    if (selected && !selected.normalizedLabel.includes(normalizeSectionFilter(next))) chooseSection("");
   }
 
   function changeTopLevelOnly(next: boolean) {
     setTopLevelOnly(next);
-    if (next && selected && selected.level !== topLevel) setSelectedSection("");
+    if (next && selected && selected.level !== topLevel) chooseSection("");
   }
 
   function clearSectionFilter() {
@@ -1327,7 +1347,7 @@ function ReportPreview({
     flushSync(() => {
       if (!section.normalizedLabel.includes(filterTerm)) setSectionFilter("");
       if (topLevelFilter && section.level !== topLevel) setTopLevelOnly(false);
-      setSelectedSection(String(section.index));
+      chooseSection(String(section.index));
       onNavigate?.();
     });
     jumpToHeading(section.heading, from);
@@ -1348,9 +1368,15 @@ function ReportPreview({
     const container = preview.current;
     const heading = selectedHeading;
     if (!container || !heading || !container.contains(heading)) return;
-    if (nextHeading && !container.contains(nextHeading)) return;
+    if (
+      sectionEndHeading &&
+      (!container.contains(sectionEndHeading) ||
+        !(heading.compareDocumentPosition(sectionEndHeading) & Node.DOCUMENT_POSITION_FOLLOWING))
+    ) {
+      return;
+    }
 
-    return readSectionText(container, heading, nextHeading);
+    return readSectionText(container, heading, sectionEndHeading);
   }
 
   function copySection(trigger: HTMLButtonElement) {
@@ -1581,7 +1607,7 @@ function ReportPreview({
               className="w-56 min-w-0 max-w-full"
               value={selectedSection}
               disabled={noSectionsMatch}
-              onChange={(event) => setSelectedSection(event.currentTarget.value)}
+              onChange={(event) => chooseSection(event.currentTarget.value)}
             >
               <NativeSelectOption value="" disabled>
                 Select a section
@@ -1623,6 +1649,22 @@ function ReportPreview({
                 >
                   Next section
                 </Button>
+              </>
+            )}
+            {canIncludeSubsections && (
+              <>
+                <Toggle
+                  size="sm"
+                  variant="outline"
+                  aria-describedby={subsectionsHintId}
+                  pressed={includeSubsections}
+                  onPressedChange={setIncludeSubsections}
+                >
+                  Include subsections
+                </Toggle>
+                <span id={subsectionsHintId} className="sr-only">
+                  Applies to section copy, download, print, and section-only Find.
+                </span>
               </>
             )}
             <Button
@@ -1854,7 +1896,7 @@ function ReportPreview({
         previewShortcutsEnabled={workspaceShortcutsEnabled}
         onFocusPreview={onFocusPreview}
         selectedHeading={selectedHeading}
-        nextHeading={nextHeading}
+        nextHeading={sectionEndHeading}
       />
       <ReportReadingProgress
         preview={preview}

@@ -18,7 +18,11 @@ const headingClasses: Partial<Record<HeadingTag, string>> = {
 
 function renderHeading(source: HeadingTag, Tag: HeadingTag | "div") {
   return ({ node, ...props }: ComponentProps<"h1"> & ExtraProps) => (
-    <Tag className={headingClasses[source]} {...props} />
+    <Tag
+      className={headingClasses[source]}
+      {...props}
+      data-markdown-heading-level={Tag !== "div" ? source.slice(1) : undefined}
+    />
   );
 }
 
