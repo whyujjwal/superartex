@@ -66,14 +66,24 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
   let allChecked: boolean | "indeterminate" = false;
   if (selectedKeys.length > 0) allChecked = selectedKeys.length === changes.length ? true : "indeterminate";
 
-  async function copySelectedChanges(trigger: HTMLButtonElement) {
-    const text = serializeSelectedChanges();
+  async function copySelection(text: string | null, trigger: HTMLButtonElement, label: string) {
     if (!text) return;
     if (await copyText(text, trigger).catch(() => false)) {
-      toast.success("Selected appearance changes copied.");
+      toast.success(`${label} copied.`);
     } else {
-      toast.error("Could not copy selected appearance changes.");
+      toast.error(`Could not copy ${label.toLowerCase()}.`);
     }
+  }
+
+  function copySelectedComparison(trigger: HTMLButtonElement) {
+    const text = changes
+      .filter(({ key }) => selectedKeys.includes(key))
+      .map(
+        ({ key, current, next }) =>
+          `${appearanceLabels[key]}: ${appearanceValueLabel(key, current)} → ${appearanceValueLabel(key, next)}`,
+      )
+      .join("\n");
+    return copySelection(text, trigger, "Selected appearance comparison");
   }
 
   function downloadSelectedChanges() {
@@ -150,7 +160,19 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
             variant="outline"
             className="h-auto min-h-6 max-w-full whitespace-normal py-1"
             disabled={selectedKeys.length === 0}
-            onClick={(event) => void copySelectedChanges(event.currentTarget)}
+            onClick={(event) => void copySelectedComparison(event.currentTarget)}
+          >
+            Copy selected comparison as text
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            className="h-auto min-h-6 max-w-full whitespace-normal py-1"
+            disabled={selectedKeys.length === 0}
+            onClick={(event) =>
+              void copySelection(serializeSelectedChanges(), event.currentTarget, "Selected appearance changes")
+            }
           >
             Copy selected changes as JSON
           </Button>
