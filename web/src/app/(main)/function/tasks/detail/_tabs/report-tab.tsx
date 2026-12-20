@@ -46,6 +46,11 @@ type ReportSection = {
   level: number;
   sourceLevel: number;
 };
+type ReportBlock = {
+  element: HTMLElement;
+  kind: "Table" | "Code block";
+  label: string;
+};
 type ReportScrollPosition = { top: number; left: number };
 type ReportJumpHistory = { previous: readonly ReportScrollPosition[]; next: readonly ReportScrollPosition[] };
 const reportIdleMinuteChoices = [1, 5, 15] as const;
@@ -1137,6 +1142,7 @@ function ReportPreview({
   onPrintSection: (text: string, sectionNumber: number) => void;
 }) {
   const selectId = React.useId();
+  const blockSelectId = React.useId();
   const sectionFilterId = React.useId();
   const sectionFilterJumpHintId = React.useId();
   const subsectionsHintId = React.useId();
@@ -1184,8 +1190,9 @@ function ReportPreview({
     reportToggleChoices,
   );
   const [highContrast, setHighContrast] = useReportReaderChoice(REPORT_HIGH_CONTRAST_KEY, false, reportToggleChoices);
-  const [hasCodeBlocks, setHasCodeBlocks] = React.useState(false);
-  const [hasTables, setHasTables] = React.useState(false);
+  const [reportBlocks, setReportBlocks] = React.useState<ReportBlock[]>([]);
+  const [selectedBlockIndex, setSelectedBlockIndex] = React.useState("");
+  const [blockJumpStatus, setBlockJumpStatus] = React.useState("");
   const [outline, setOutline] = React.useState<ReportSection[] | null>(null);
   const sections = outline ?? [];
   const [sectionFilter, setSectionFilter] = React.useState("");
@@ -1195,6 +1202,9 @@ function ReportPreview({
   const [jumpHistory, setJumpHistory] = React.useState(emptyReportJumpHistory);
   const [readingMarkStatus, setReadingMarkStatus] = React.useState("");
   const [readingSettingsUndo, setReadingSettingsUndo] = React.useState<ReportReadingSettingsUndo | null>(null);
+  const hasCodeBlocks = reportBlocks.some(({ kind }) => kind === "Code block");
+  const hasTables = reportBlocks.some(({ kind }) => kind === "Table");
+  const selectedBlock = selectedBlockIndex === "" ? undefined : reportBlocks[Number(selectedBlockIndex)];
   const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
   const filterTerm = normalizeSectionFilter(sectionFilter);
   // Skip a leading Markdown H1 when finding the section level. Another H1 still makes that level eligible.
@@ -1280,8 +1290,16 @@ function ReportPreview({
   React.useLayoutEffect(() => {
     const container = preview.current;
     if (!container) return;
-    setHasCodeBlocks(container.querySelectorAll("pre").length > 0);
-    setHasTables(container.querySelectorAll("[data-report-table-scroll]").length > 0);
+    const blockCounts = { Table: 0, "Code block": 0 };
+    const blocks: ReportBlock[] = [];
+    for (const element of container.querySelectorAll<HTMLElement>("pre, [data-report-table-scroll]")) {
+      const kind = element.tagName === "PRE" ? "Code block" : "Table";
+      blockCounts[kind] += 1;
+      blocks.push({ element, kind, label: `${kind} ${blockCounts[kind]}` });
+    }
+    setReportBlocks(blocks);
+    setSelectedBlockIndex("");
+    setBlockJumpStatus("");
     const headings = container.querySelectorAll<HTMLHeadingElement>("h1, h2, h3, h4, h5, h6");
     const visibleHeadings: Pick<ReportSection, "heading" | "label">[] = [];
     const counts = new Map<string, number>();
@@ -1442,6 +1460,19 @@ function ReportPreview({
     const destination = edge === "top" ? 0 : Math.max(0, container.scrollHeight - container.clientHeight);
     jumpPreviewTo(container, destination);
     focusReportPreview(container);
+  }
+
+  function jumpToSelectedBlock() {
+    const container = preview.current;
+    if (!container || !selectedBlock || !container.contains(selectedBlock.element)) return;
+
+    const from = { top: container.scrollTop, left: container.scrollLeft };
+    const offset =
+      selectedBlock.element.getBoundingClientRect().top - container.getBoundingClientRect().top - container.clientTop;
+    container.scrollLeft = 0;
+    jumpPreviewTo(container, from.top + offset, from);
+    focusReportPreview(container);
+    setBlockJumpStatus(`At ${selectedBlock.label.toLowerCase()}.`);
   }
 
   function jumpToReadingPercentage(percentage: number) {
@@ -1925,6 +1956,45 @@ function ReportPreview({
               {readingMarkStatus}
             </p>
           </ReportControlsDisclosure>
+          {reportBlocks.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor={blockSelectId} className="font-medium text-sm">
+                Jump to report block
+              </label>
+              <NativeSelect
+                id={blockSelectId}
+                size="sm"
+                className="w-36 min-w-0 max-w-full"
+                value={selectedBlockIndex}
+                onChange={(event) => {
+                  setSelectedBlockIndex(event.currentTarget.value);
+                  setBlockJumpStatus("");
+                }}
+              >
+                <NativeSelectOption value="" disabled>
+                  Select a block
+                </NativeSelectOption>
+                {reportBlocks.map(({ label }, index) => (
+                  <NativeSelectOption key={label} value={String(index)}>
+                    {label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-controls={previewId}
+                disabled={!selectedBlock}
+                onClick={jumpToSelectedBlock}
+              >
+                Go to block
+              </Button>
+              <p role="status" className="sr-only">
+                {blockJumpStatus}
+              </p>
+            </div>
+          )}
           <Button
             type="button"
             size="sm"
