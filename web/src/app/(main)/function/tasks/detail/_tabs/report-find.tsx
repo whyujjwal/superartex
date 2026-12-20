@@ -250,7 +250,13 @@ function markCurrentMatch(preview: HTMLElement, match: Match, scrollToResult: bo
 
   if (scrollToResult) {
     const innerScroll = range.startContainer.parentElement?.closest<HTMLElement>("pre, [data-report-table-scroll]");
-    if (innerScroll) scrollToMatch(innerScroll, range);
+    if (innerScroll) {
+      const header =
+        preview.dataset?.keepTableHeaders === "true" && innerScroll.hasAttribute("data-report-sticky-table-header")
+          ? innerScroll.querySelector(":scope > table > thead")
+          : null;
+      scrollToMatch(innerScroll, range, header?.contains(range.startContainer) ? null : header);
+    }
     scrollToMatch(preview, range);
   }
 
@@ -290,16 +296,17 @@ function highlightMatches(preview: HTMLElement, matches: Match[]) {
   };
 }
 
-function scrollToMatch(container: HTMLElement, range: Range) {
+function scrollToMatch(container: HTMLElement, range: Range, stickyHeader?: Element | null) {
   const match = range.getClientRects()[0];
   if (!match) return;
 
   const bounds = container.getBoundingClientRect();
   const top = bounds.top + container.clientTop;
+  const visibleTop = Math.max(top, stickyHeader?.getBoundingClientRect().bottom ?? top);
   const left = bounds.left + container.clientLeft;
   const bottom = top + container.clientHeight;
   const right = left + container.clientWidth;
-  if (match.top < top) container.scrollTop += match.top - top - 4;
+  if (match.top < visibleTop) container.scrollTop += match.top - visibleTop - 4;
   else if (match.bottom > bottom) container.scrollTop += match.bottom - bottom + 4;
   if (match.left < left) container.scrollLeft += match.left - left - 4;
   else if (match.right > right) container.scrollLeft += match.right - right + 4;

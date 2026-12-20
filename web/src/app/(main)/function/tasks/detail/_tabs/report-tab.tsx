@@ -95,6 +95,7 @@ const REPORT_OUTLINE_EXPANDED_KEY = "superartex_report_outline_expanded";
 const REPORT_PRIVACY_CONTROLS_EXPANDED_KEY = "superartex_report_privacy_controls_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
 const REPORT_LIMIT_CODE_HEIGHT_KEY = "superartex_report_limit_code_height";
+const REPORT_KEEP_TABLE_HEADERS_KEY = "superartex_report_keep_table_headers";
 const REPORT_WRAP_LONG_TEXT_KEY = "superartex_report_wrap_long_text";
 const REPORT_TEXT_SIZE_KEY = "superartex_report_text_size";
 const REPORT_LIMIT_LINE_WIDTH_KEY = "superartex_report_limit_line_width";
@@ -123,6 +124,7 @@ type ReportReadingSettings = {
   expanded: boolean;
   wrapCode: boolean;
   limitCodeHeight: boolean;
+  keepTableHeaders: boolean;
   wrapLongText: boolean;
   textSize: (typeof reportTextSizeValues)[number];
   limitLineWidth: boolean;
@@ -134,6 +136,7 @@ const defaultReportReadingSettings: ReportReadingSettings = {
   expanded: false,
   wrapCode: false,
   limitCodeHeight: false,
+  keepTableHeaders: false,
   wrapLongText: false,
   textSize: "standard",
   limitLineWidth: false,
@@ -145,6 +148,7 @@ const reportReadingStorageKeys = [
   REPORT_PREVIEW_EXPANDED_KEY,
   REPORT_WRAP_CODE_LINES_KEY,
   REPORT_LIMIT_CODE_HEIGHT_KEY,
+  REPORT_KEEP_TABLE_HEADERS_KEY,
   REPORT_WRAP_LONG_TEXT_KEY,
   REPORT_TEXT_SIZE_KEY,
   REPORT_LIMIT_LINE_WIDTH_KEY,
@@ -1157,6 +1161,11 @@ function ReportPreview({
     false,
     reportToggleChoices,
   );
+  const [keepTableHeaders, setKeepTableHeaders] = useReportReaderChoice(
+    REPORT_KEEP_TABLE_HEADERS_KEY,
+    false,
+    reportToggleChoices,
+  );
   const [wrapLongText, setWrapLongText] = useReportReaderChoice(REPORT_WRAP_LONG_TEXT_KEY, false, reportToggleChoices);
   const [textSize, setTextSize] = useReportReaderChoice(REPORT_TEXT_SIZE_KEY, "standard", reportTextSizeValues);
   const [limitLineWidth, setLimitLineWidth] = useReportReaderChoice(
@@ -1176,6 +1185,7 @@ function ReportPreview({
   );
   const [highContrast, setHighContrast] = useReportReaderChoice(REPORT_HIGH_CONTRAST_KEY, false, reportToggleChoices);
   const [hasCodeBlocks, setHasCodeBlocks] = React.useState(false);
+  const [hasTables, setHasTables] = React.useState(false);
   const [outline, setOutline] = React.useState<ReportSection[] | null>(null);
   const sections = outline ?? [];
   const [sectionFilter, setSectionFilter] = React.useState("");
@@ -1226,6 +1236,7 @@ function ReportPreview({
     expanded ||
     wrapCode ||
     limitCodeHeight ||
+    keepTableHeaders ||
     wrapLongText ||
     textSize !== "standard" ||
     limitLineWidth ||
@@ -1270,6 +1281,7 @@ function ReportPreview({
     const container = preview.current;
     if (!container) return;
     setHasCodeBlocks(container.querySelectorAll("pre").length > 0);
+    setHasTables(container.querySelectorAll("[data-report-table-scroll]").length > 0);
     const headings = container.querySelectorAll<HTMLHeadingElement>("h1, h2, h3, h4, h5, h6");
     const visibleHeadings: Pick<ReportSection, "heading" | "label">[] = [];
     const counts = new Map<string, number>();
@@ -1531,6 +1543,7 @@ function ReportPreview({
     setExpanded(settings.expanded);
     setWrapCode(settings.wrapCode);
     setLimitCodeHeight(settings.limitCodeHeight);
+    setKeepTableHeaders(settings.keepTableHeaders);
     setWrapLongText(settings.wrapLongText);
     setTextSize(settings.textSize);
     setLimitLineWidth(settings.limitLineWidth);
@@ -1545,6 +1558,7 @@ function ReportPreview({
       expanded,
       wrapCode,
       limitCodeHeight,
+      keepTableHeaders,
       wrapLongText,
       textSize,
       limitLineWidth,
@@ -1839,6 +1853,17 @@ function ReportPreview({
                 </Toggle>
               </>
             )}
+            {hasTables && (
+              <Toggle
+                size="sm"
+                variant="outline"
+                aria-controls={previewId}
+                pressed={keepTableHeaders}
+                onPressedChange={setKeepTableHeaders}
+              >
+                Keep table headers visible
+              </Toggle>
+            )}
             <Button
               type="button"
               size="sm"
@@ -1971,6 +1996,7 @@ function ReportPreview({
       <section
         id={previewId}
         ref={preview}
+        data-keep-table-headers={keepTableHeaders || undefined}
         aria-labelledby={titleId}
         aria-describedby={previewShortcutHints}
         aria-keyshortcuts={workspaceShortcutsEnabled ? "Escape" : undefined}
@@ -1997,6 +2023,14 @@ function ReportPreview({
             "[&_pre]:max-h-[min(15rem,45dvh)]",
             "[&_pre:focus-visible]:outline-2",
             "[&_pre:focus-visible]:outline-ring",
+          ],
+          keepTableHeaders && [
+            "[&_[data-report-table-scroll]]:max-h-[min(20rem,50dvh)]",
+            "[&_[data-report-table-scroll]]:overflow-y-auto",
+            "[&_[data-report-sticky-table-header]>table>thead]:sticky",
+            "[&_[data-report-sticky-table-header]>table>thead]:top-0",
+            "[&_[data-report-sticky-table-header]>table>thead]:z-10",
+            "[&_[data-report-sticky-table-header]>table>thead]:bg-muted",
           ],
           extraLineSpacing && "[&_:is(p,li,pre,code,th,td)]:leading-[1.9]",
           extraLetterSpacing && [
@@ -2255,20 +2289,35 @@ function observeReportScrollRegions(preview: HTMLElement, limitCodeHeight: boole
   const codeBlocks = limitCodeHeight ? preview.querySelectorAll<HTMLElement>("pre") : [];
   if (!tables.length && !codeBlocks.length) return;
 
+  function restorePreviewFocus(region: HTMLElement) {
+    if (region === preview.ownerDocument.activeElement && preview.isConnected) preview.focus({ preventScroll: true });
+  }
+
   function clearCodeRegion(region: HTMLElement) {
     if (!region.hasAttribute("role")) return;
-    if (region === preview.ownerDocument.activeElement && preview.isConnected) preview.focus({ preventScroll: true });
+    restorePreviewFocus(region);
     region.removeAttribute("tabindex");
     region.removeAttribute("role");
     region.removeAttribute("aria-label");
   }
 
   function updateRegions() {
+    const keepTableHeaders = preview.dataset?.keepTableHeaders === "true";
     tables.forEach((region, index) => {
-      if (region.scrollWidth > region.clientWidth) {
+      const overflowsVertically = region.scrollHeight > region.clientHeight;
+      const header =
+        keepTableHeaders && overflowsVertically ? region.querySelector<HTMLElement>(":scope > table > thead") : null;
+      // A tall header should not cover the entire scrollable table body.
+      if (header && header.offsetHeight + 24 < region.clientHeight) {
+        region.setAttribute("data-report-sticky-table-header", "");
+      } else {
+        region.removeAttribute("data-report-sticky-table-header");
+      }
+      if (region.scrollWidth > region.clientWidth || overflowsVertically) {
         region.tabIndex = 0;
         region.setAttribute("aria-label", `Scrollable report table ${index + 1}`);
       } else {
+        restorePreviewFocus(region);
         region.removeAttribute("tabindex");
         region.removeAttribute("aria-label");
       }
