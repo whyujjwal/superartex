@@ -702,6 +702,56 @@ test("a rejected setup token receives inline feedback and appropriate focus with
   assert.equal(form.alert(), undefined);
 });
 
+test("clear setup fields wipes the draft, remasks and refocuses without submitting", async () => {
+  const request = Promise.withResolvers();
+  const form = fixture({
+    setup: true,
+    initializePassword: () => request.promise,
+    crypto: { getRandomValues: (bytes) => bytes.fill(0) },
+  });
+  form.render();
+  await setImmediate();
+  const byText = (label) => findElement(form.render(), (element) => element.props.children === label)?.props;
+  const clear = () => byText("Clear setup fields");
+  const fieldIds = ["setup-token", "password", "confirm"];
+  const fieldKeys = () => fieldIds.map((id) => findElement(form.render(), (element) => element.props.id === id).key);
+  const values = () => fieldIds.map((id) => form.byId(id).value);
+  assert.equal(clear()?.type, "button");
+  assert.equal(clear().disabled, true);
+
+  form.input("setup-token", "synthetic setup token");
+  assert.equal(clear().disabled, false);
+  byText("Generate password").onClick({ currentTarget: { focus: () => undefined } });
+  assert.equal(byText("Generated and filled both password fields.").role, "status");
+  const originalValues = values();
+  const originalKeys = fieldKeys();
+  const pending = form.submit();
+  assert.equal(clear().disabled, true);
+  clear().onClick();
+  assert.deepEqual(values(), originalValues);
+  assert.deepEqual(fieldKeys(), originalKeys);
+  request.reject(new authErrors.InvalidSetupTokenError());
+  await pending;
+  assert.equal(form.byId("setup-token")["aria-invalid"], true);
+
+  let focuses = 0;
+  form.byId("setup-token").ref.current = { focus: () => focuses++ };
+  clear().onClick();
+  assert.deepEqual(values(), ["", "", ""]);
+  assert.ok(fieldKeys().every((key, index) => key !== originalKeys[index]));
+  assert.equal(focuses, 1);
+  assert.equal(form.alert(), undefined);
+  assert.equal(form.byId("setup-token")["aria-invalid"], undefined);
+  assert.equal(form.byId("setup-password-feedback").children, "");
+  assert.equal(form.byId("setup-confirm-feedback").children, "");
+  assert.equal(byText("Generated and filled both password fields."), undefined);
+  assert.equal(clear().disabled, true);
+  assert.equal(form.submitDisabled(), true);
+  assert.equal(form.calls.length, 1);
+  assert.deepEqual(form.sessionTokens, []);
+  assert.deepEqual(form.redirects, []);
+});
+
 test("late setup-token rejections ignore later edits and respect focus moved elsewhere", async () => {
   for (const edited of [true, false]) {
     const request = Promise.withResolvers();

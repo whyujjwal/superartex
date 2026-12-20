@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { ArrowRight } from "lucide-react";
+import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -33,6 +34,7 @@ export default function SetupPage() {
   const [generation, setGeneration] = useState(0);
   const [generationMessage, setGenerationMessage] = useState("");
   const [setupToken, setSetupToken] = useState("");
+  const [setupTokenVersion, setSetupTokenVersion] = useState(0);
   const [setupTokenError, setSetupTokenError] = useState<SetupTokenError | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -48,6 +50,7 @@ export default function SetupPage() {
     getNewPasswordFeedback(password, confirm);
   const trimmedSetupToken = setupToken.trim();
   const canSubmit = Boolean(trimmedSetupToken) && isValid;
+  const canClear = !loading && Boolean(setupToken || password || confirm);
 
   useEffect(() => {
     if (status !== "checking" && status !== "retrying") return;
@@ -101,6 +104,24 @@ export default function SetupPage() {
     setGeneration((previous) => previous + 1);
     setGenerationMessage(PASSWORD_GENERATED);
     setError("");
+  }
+
+  function clearSetupFields() {
+    if (!canClear) return;
+
+    setupTokenRevision.current++;
+    // Remount the cleared fields masked before focusing the replacement token input.
+    flushSync(() => {
+      setSetupToken("");
+      setPassword("");
+      setConfirm("");
+      setSetupTokenError(null);
+      setError("");
+      setGenerationMessage("");
+      setSetupTokenVersion((previous) => previous + 1);
+      setGeneration((previous) => previous + 1);
+    });
+    setupTokenRef.current?.focus();
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -179,6 +200,7 @@ export default function SetupPage() {
           <div className="space-y-2">
             <Label htmlFor="setup-token">Setup token</Label>
             <PasswordInput
+              key={setupTokenVersion}
               id="setup-token"
               ref={setupTokenRef}
               passwordLabel="setup token"
@@ -188,7 +210,7 @@ export default function SetupPage() {
                 setSetupToken(e.target.value);
                 setSetupTokenError(null);
               }}
-              autoFocus
+              autoFocus={setupTokenVersion === 0}
               autoComplete="off"
               required
               aria-invalid={setupTokenError ? true : undefined}
@@ -287,6 +309,16 @@ export default function SetupPage() {
           >
             {loading ? "Saving..." : "Set password and sign in"}
             <ArrowRight aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="self-start"
+            onClick={clearSetupFields}
+            disabled={!canClear}
+          >
+            Clear setup fields
           </Button>
         </form>
       )}
