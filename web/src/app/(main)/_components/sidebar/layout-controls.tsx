@@ -324,19 +324,6 @@ export function LayoutControls() {
     settingsFilterInput.current?.focus();
   };
 
-  const handleFilterEscape = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.target !== settingsFilterInput.current) return;
-    if (event.isComposing || event.keyCode === 229) {
-      // Keep Radix from dismissing Preferences while the filter is composing text.
-      event.preventDefault();
-      return;
-    }
-    if (settingsFilter) {
-      event.preventDefault();
-      clearSettingsFilter();
-    }
-  };
-
   const saveAppearancePreference = (key: PreferenceKey, value: string) => {
     if (value !== PREFERENCE_DEFAULTS[key]) {
       setSettingResetSnapshot((snapshot) => (snapshot?.key === key ? null : snapshot));
@@ -535,6 +522,37 @@ export function LayoutControls() {
   const closeSavedAppearanceNameEdit = () => {
     setSavedAppearanceNameEdit(null);
     editSavedAppearanceNameButton.current?.focus({ preventScroll: true });
+  };
+
+  const handlePreferencesEscape = (event: KeyboardEvent) => {
+    if (event.defaultPrevented) return;
+
+    const composing = event.isComposing || event.keyCode === 229;
+    const nameEditor = savedAppearanceNameInput.current?.form;
+    if (nameEditor?.contains(nameEditor.ownerDocument.activeElement)) {
+      event.preventDefault();
+      if (!composing && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        closeSavedAppearanceNameEdit();
+      }
+      return;
+    }
+
+    // A held Escape should not dismiss Preferences after the editor returns focus to its opener.
+    if (event.repeat && event.target === editSavedAppearanceNameButton.current) {
+      event.preventDefault();
+      return;
+    }
+
+    if (event.target !== settingsFilterInput.current) return;
+    if (composing) {
+      // Keep Radix from dismissing Preferences while the filter is composing text.
+      event.preventDefault();
+      return;
+    }
+    if (settingsFilter) {
+      event.preventDefault();
+      clearSettingsFilter();
+    }
   };
 
   const openSavedAppearanceNameEdit = () => {
@@ -844,7 +862,7 @@ export function LayoutControls() {
         collisionPadding={8}
         className="max-h-(--radix-popover-content-available-height) max-w-(--radix-popover-content-available-width) overflow-y-auto"
         aria-labelledby={`${appearanceId}-title`}
-        onEscapeKeyDown={handleFilterEscape}
+        onEscapeKeyDown={handlePreferencesEscape}
       >
         <div className="flex flex-col gap-5">
           <div className="space-y-1.5">
