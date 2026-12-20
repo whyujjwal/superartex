@@ -4,11 +4,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { Toggle } from "@/components/ui/toggle";
+import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { REPORT_FIND_SHORTCUT_KEY } from "@/lib/workspace-shortcuts";
 
 const highlightName = "superartex-report-match";
 const allMatchesHighlightName = "superartex-report-matches";
 const allMatchesLimit = 2000;
+const findOptionsStorageKey = "superartex_report_find_options";
 const headingSelector = "h1, h2, h3, h4, h5, h6";
 const blockSelector = `p, li, pre, blockquote, th, td, ${headingSelector}`;
 const hiddenSelector = '[hidden], [aria-hidden="true"], .sr-only';
@@ -18,6 +20,40 @@ type TextBlock = { element: Element; isCodeBlock: boolean; text: string; segment
 type Match = { block: TextBlock; start: number; end: number };
 const initialSelection = { index: 0 };
 const emptyResults = { matches: [] as Match[], matchNumber: "", invalidMatchNumber: false };
+
+const defaultFindOptions = {
+  matchCase: false,
+  wholeWords: false,
+  headingsOnly: false,
+  skipCodeBlocks: false,
+  highlightAll: false,
+};
+type FindOptions = typeof defaultFindOptions;
+
+function readRememberedFindOptions(): FindOptions | null {
+  const text = getLocalStorageValue(findOptionsStorageKey);
+  if (!text) return null;
+
+  try {
+    const value: unknown = JSON.parse(text);
+    if (!value || typeof value !== "object" || Object.keys(value).length !== Object.keys(defaultFindOptions).length) {
+      return null;
+    }
+    const { matchCase, wholeWords, headingsOnly, skipCodeBlocks, highlightAll } = value as Record<string, unknown>;
+    if (
+      typeof matchCase === "boolean" &&
+      typeof wholeWords === "boolean" &&
+      typeof headingsOnly === "boolean" &&
+      typeof skipCodeBlocks === "boolean" &&
+      typeof highlightAll === "boolean"
+    ) {
+      return { matchCase, wholeWords, headingsOnly, skipCodeBlocks, highlightAll };
+    }
+  } catch {
+    // Stored preferences can be malformed.
+  }
+  return null;
+}
 
 function indexPreview(preview: HTMLElement) {
   const blocks: TextBlock[] = [];
@@ -185,21 +221,41 @@ export function ReportFind({
   const matchNumberErrorId = React.useId();
   const matchJump = React.useRef<HTMLDivElement>(null);
   const [query, setQuery] = React.useState("");
-  const [matchCase, setMatchCase] = React.useState(false);
-  const [wholeWords, setWholeWords] = React.useState(false);
-  const [headingsOnly, setHeadingsOnly] = React.useState(false);
-  const [skipCodeBlocks, setSkipCodeBlocks] = React.useState(false);
+  const [findOptions, setFindOptions] = React.useState(defaultFindOptions);
+  const [rememberFindOptions, setRememberFindOptions] = React.useState(false);
   const [selectedSectionOnly, setSelectedSectionOnly] = React.useState(false);
-  const [highlightAll, setHighlightAll] = React.useState(false);
   const [{ matches, matchNumber, invalidMatchNumber }, setResults] = React.useState(emptyResults);
   const [selection, selectMatch] = React.useState(initialSelection);
   const { index } = selection;
+  const { matchCase, wholeWords, headingsOnly, skipCodeBlocks, highlightAll } = findOptions;
   const indexed = React.useRef<{ report: string; blocks: TextBlock[] } | null>(null);
   const term = query.trim();
   const sectionStart = selectedSectionOnly ? selectedHeading : undefined;
   const sectionEnd = sectionStart ? nextHeading : undefined;
   const hasCustomOptions =
     matchCase || wholeWords || headingsOnly || skipCodeBlocks || selectedSectionOnly || highlightAll;
+
+  React.useLayoutEffect(() => {
+    const remembered = readRememberedFindOptions();
+    if (remembered) {
+      setFindOptions(remembered);
+      setRememberFindOptions(true);
+    }
+
+    function onStorage(event: StorageEvent) {
+      if (event.key !== null && event.key !== findOptionsStorageKey) return;
+      try {
+        if (event.storageArea !== window.localStorage) return;
+      } catch {
+        return;
+      }
+      // A different tab can change remembering without moving this panel's active search.
+      setRememberFindOptions(readRememberedFindOptions() !== null);
+    }
+
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   React.useLayoutEffect(() => {
     if (!selectedHeading) setSelectedSectionOnly(false);
@@ -272,14 +328,32 @@ export function ReportFind({
     queryInput.current?.focus();
   }
 
+  function changeFindOptions(changes: Partial<FindOptions>) {
+    setFindOptions((current) => ({ ...current, ...changes }));
+    if (!rememberFindOptions) return;
+
+    const remembered = readRememberedFindOptions();
+    if (remembered) {
+      setLocalStorageValue(findOptionsStorageKey, JSON.stringify({ ...remembered, ...changes }));
+    } else {
+      setRememberFindOptions(false);
+    }
+  }
+
+  function changeRememberFindOptions(enabled: boolean) {
+    try {
+      if (enabled) window.localStorage.setItem(findOptionsStorageKey, JSON.stringify(findOptions));
+      else window.localStorage.removeItem(findOptionsStorageKey);
+      setRememberFindOptions(enabled);
+    } catch {
+      // Keep the current choice when browser storage is unavailable.
+    }
+  }
+
   function resetFindOptions() {
     if (!hasCustomOptions) return;
-    setMatchCase(false);
-    setWholeWords(false);
-    setHeadingsOnly(false);
-    setSkipCodeBlocks(false);
+    changeFindOptions(defaultFindOptions);
     setSelectedSectionOnly(false);
-    setHighlightAll(false);
   }
 
   const status = term
@@ -328,7 +402,13 @@ export function ReportFind({
       <Button type="button" size="sm" variant="outline" disabled={!query} onClick={clearSearch}>
         Clear search
       </Button>
-      <Toggle size="sm" variant="outline" aria-controls={previewId} pressed={matchCase} onPressedChange={setMatchCase}>
+      <Toggle
+        size="sm"
+        variant="outline"
+        aria-controls={previewId}
+        pressed={matchCase}
+        onPressedChange={(next) => changeFindOptions({ matchCase: next })}
+      >
         Match case
       </Toggle>
       <Toggle
@@ -336,7 +416,7 @@ export function ReportFind({
         variant="outline"
         aria-controls={previewId}
         pressed={wholeWords}
-        onPressedChange={setWholeWords}
+        onPressedChange={(next) => changeFindOptions({ wholeWords: next })}
       >
         Whole words
       </Toggle>
@@ -345,7 +425,7 @@ export function ReportFind({
         variant="outline"
         aria-controls={previewId}
         pressed={headingsOnly}
-        onPressedChange={setHeadingsOnly}
+        onPressedChange={(next) => changeFindOptions({ headingsOnly: next })}
       >
         Headings only
       </Toggle>
@@ -354,7 +434,7 @@ export function ReportFind({
         variant="outline"
         aria-controls={previewId}
         pressed={skipCodeBlocks}
-        onPressedChange={setSkipCodeBlocks}
+        onPressedChange={(next) => changeFindOptions({ skipCodeBlocks: next })}
       >
         Skip code blocks
       </Toggle>
@@ -373,9 +453,12 @@ export function ReportFind({
         variant="outline"
         aria-controls={previewId}
         pressed={highlightAll}
-        onPressedChange={setHighlightAll}
+        onPressedChange={(next) => changeFindOptions({ highlightAll: next })}
       >
         Highlight all matches
+      </Toggle>
+      <Toggle size="sm" variant="outline" pressed={rememberFindOptions} onPressedChange={changeRememberFindOptions}>
+        Remember Find options
       </Toggle>
       <Button
         type="button"
