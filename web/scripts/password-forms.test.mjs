@@ -45,6 +45,7 @@ function fixture({
   returnFocusRef = { current: null },
   signIn = async () => ({ token: "issued-session" }),
   initializePassword = async () => ({ token: "issued-session" }),
+  copyText = async () => false,
   crypto,
   localPreferences = new Map(),
 } = {}) {
@@ -154,7 +155,7 @@ function fixture({
       setLocalStorageValue: (key, value) => localPreferences.set(key, value),
     },
     "@/lib/new-password": newPassword,
-    "@/lib/utils": { cn: (...classes) => classes.filter(Boolean).join(" ") },
+    "@/lib/utils": { cn: (...classes) => classes.filter(Boolean).join(" "), copyText },
     "../auth.module.css": { default: {} },
   };
   runInNewContext(passwordInputCode, {
@@ -1156,6 +1157,57 @@ test("jumping to a Terms article focuses the heading and leaves agreement locked
   assert.equal(go().disabled, true);
   assert.equal(agree().disabled, true);
   assert.deepEqual(form.calls, []);
+});
+
+test("copying the Terms includes its title and version and preserves sign-in and agreement state", async () => {
+  const writes = [];
+  const write = Promise.withResolvers();
+  const form = fixture({
+    login: true,
+    authStatus: async () => ({ initialized: true }),
+    copyText(text, trigger) {
+      writes.push({ text, trigger });
+      return writes.length === 1 ? write.promise : Promise.resolve(false);
+    },
+  });
+  form.render();
+  await setImmediate();
+  form.input("password", "synthetic password draft");
+  form.byId("agree-terms-link").onClick();
+
+  const trigger = { isConnected: true };
+  const terms = Object.assign(new EventTarget(), {
+    children: [],
+    clientHeight: 200,
+    scrollHeight: 1000,
+    scrollTop: 125,
+    innerText: "  Synthetic terms text.  ",
+  });
+  const unmountTerms = form.byId("login-terms-text").ref(terms);
+  const getButton = (label) => findElement(form.render(), (element) => element.props.children === label)?.props;
+  const hasStatus = (message) =>
+    Boolean(
+      findElement(form.render(), (element) => element.props.role === "status" && element.props.children === message),
+    );
+  getButton("Copy terms as text").onClick({ currentTarget: trigger });
+  assert.deepEqual(writes, [
+    {
+      text: "SUPERARTEX Terms of Use and Disclaimer\nVersion v1.1 · Effective 2026-10-11\n\nSynthetic terms text.\n",
+      trigger,
+    },
+  ]);
+  getButton("Copy terms as text").onClick({ currentTarget: trigger });
+  await setImmediate();
+  assert.equal(hasStatus("Could not copy the terms."), true);
+  write.resolve(true);
+  await setImmediate();
+  assert.equal(hasStatus("Terms copied."), false);
+  assert.equal(hasStatus("Could not copy the terms."), true);
+  assert.equal(terms.scrollTop, 125);
+  assert.equal(getButton("I have read and agree to all the terms").disabled, true);
+  assert.equal(form.byId("password").value, "synthetic password draft");
+  assert.deepEqual(form.calls, []);
+  unmountTerms();
 });
 
 test("login can retry the status check without clearing the password or terms choice", async () => {

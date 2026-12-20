@@ -25,7 +25,7 @@ import { api, LoginError } from "@/lib/api";
 import { auth } from "@/lib/auth";
 import { getLoginDestination } from "@/lib/auth-redirects";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
-import { cn } from "@/lib/utils";
+import { cn, copyText } from "@/lib/utils";
 
 import styles from "../auth.module.css";
 
@@ -88,7 +88,9 @@ export default function LoginPage() {
   const [readToEnd, setReadToEnd] = useState(false);
   const [termsScrollProgress, setTermsScrollProgress] = useState(0);
   const [selectedTermsArticle, setSelectedTermsArticle] = useState(0);
+  const [termsCopyStatus, setTermsCopyStatus] = useState("");
   const termsBodyRef = useRef<HTMLElement>(null);
+  const termsCopyRequest = useRef(0);
   const termsTriggerRef = useRef<HTMLButtonElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const submitButtonRef = useRef<HTMLButtonElement>(null);
@@ -145,11 +147,24 @@ export default function LoginPage() {
     heading.focus({ preventScroll: true });
   }
 
-  function downloadTerms() {
+  function getTermsText() {
     const text = termsBodyRef.current?.innerText.trim();
-    if (!text) return;
+    return text ? [TERMS_TITLE, TERMS_VERSION, "", text, ""].join("\n") : "";
+  }
 
-    const documentText = [TERMS_TITLE, TERMS_VERSION, "", text, ""].join("\n");
+  async function copyTerms(trigger: HTMLButtonElement) {
+    const request = ++termsCopyRequest.current;
+    const documentText = getTermsText();
+    setTermsCopyStatus("");
+    const copied = documentText ? await copyText(documentText, trigger) : false;
+    if (request === termsCopyRequest.current && trigger.isConnected) {
+      setTermsCopyStatus(copied ? "Terms copied." : "Could not copy the terms.");
+    }
+  }
+
+  function downloadTerms() {
+    const documentText = getTermsText();
+    if (!documentText) return;
     const url = URL.createObjectURL(new Blob([documentText], { type: "text/plain;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
@@ -391,7 +406,16 @@ export default function LoginPage() {
         </Button>
       </form>
 
-      <Dialog open={termsOpen} onOpenChange={setTermsOpen}>
+      <Dialog
+        open={termsOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            termsCopyRequest.current++;
+            setTermsCopyStatus("");
+          }
+          setTermsOpen(open);
+        }}
+      >
         <DialogContent
           className="grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 sm:max-w-2xl"
           onOpenAutoFocus={(event) => {
@@ -552,8 +576,8 @@ export default function LoginPage() {
             </section>
           </section>
 
-          <DialogFooter className="mx-0 mb-0 flex-col items-stretch gap-2 rounded-b-xl px-6 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0 flex-1 space-y-1.5">
+          <DialogFooter className="mx-0 mb-0 flex-col items-stretch gap-2 rounded-b-xl px-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <div className="min-w-0 basis-full space-y-1.5">
               <div className="flex items-center gap-2 text-muted-foreground text-xs">
                 <progress
                   aria-label="Terms scroll progress"
@@ -568,10 +592,18 @@ export default function LoginPage() {
               <p role="status" className="text-muted-foreground text-xs">
                 {readToEnd ? "You have read all the terms" : "Scroll the terms to the bottom to confirm"}
               </p>
+              <p role="status" className={termsCopyStatus ? "text-muted-foreground text-xs" : "sr-only"}>
+                {termsCopyStatus}
+              </p>
             </div>
-            <Button type="button" variant="outline" onClick={downloadTerms}>
-              Download terms as text
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={(event) => void copyTerms(event.currentTarget)}>
+                Copy terms as text
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={downloadTerms}>
+                Download terms as text
+              </Button>
+            </div>
             <DialogClose asChild>
               <Button
                 type="button"
