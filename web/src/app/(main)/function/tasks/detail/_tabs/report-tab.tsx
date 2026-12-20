@@ -76,6 +76,7 @@ const reportHighContrastPalette = [
   "dark:[--foreground:#fff] dark:[--muted-foreground:#fff] dark:[--muted:#242424] dark:[--border:#a3a3a3] dark:[--primary:#bae6fd] dark:[--ring:#bae6fd]",
 ].join(" ");
 const reportToggleChoices = [false, true] as const;
+const sectionFilterJumpHint = "Press Enter to jump to the first matching section.";
 const reportTextSizes = [
   { value: "standard", label: "Standard", className: "" },
   { value: "large", label: "Large", className: "[&_.text-xs]:text-sm [&_.text-sm]:text-base [&_.text-base]:text-lg" },
@@ -904,6 +905,7 @@ function ReportPreview({
 }) {
   const selectId = React.useId();
   const sectionFilterId = React.useId();
+  const sectionFilterJumpHintId = React.useId();
   const textSizeId = React.useId();
   const findShortcutDescriptionId = React.useId();
   const hideShortcutDescriptionId = React.useId();
@@ -954,6 +956,7 @@ function ReportPreview({
         ({ level, normalizedLabel }) => (!topLevelFilter || level === topLevel) && normalizedLabel.includes(filterTerm),
       )
     : sections;
+  const firstFilteredSection = filterTerm ? filteredSections[0] : undefined;
   const noSectionsMatch = filteredSections.length === 0;
   let sectionFilterStatus = "";
   if (isOutlineFiltered) {
@@ -1063,8 +1066,6 @@ function ReportPreview({
 
   function handleSectionFilterKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
     if (
-      event.key !== "Escape" ||
-      !sectionFilter ||
       event.defaultPrevented ||
       event.nativeEvent.isComposing ||
       event.nativeEvent.keyCode === 229 ||
@@ -1075,9 +1076,14 @@ function ReportPreview({
     ) {
       return;
     }
+    const clearFilter = event.key === "Escape" && Boolean(sectionFilter);
+    const section = event.key === "Enter" && !event.repeat ? firstFilteredSection : undefined;
+    if (!clearFilter && !section) return;
+
     event.preventDefault();
     event.stopPropagation();
-    clearSectionFilter();
+    if (section) navigateToSection(section);
+    else clearSectionFilter();
   }
 
   function jumpToHeading(heading: HTMLHeadingElement | undefined, from?: ReportScrollPosition) {
@@ -1088,7 +1094,7 @@ function ReportPreview({
     const offset = heading.getBoundingClientRect().top - container.getBoundingClientRect().top - container.clientTop;
     jumpPreviewTo(container, container.scrollTop + offset, from);
     heading.tabIndex = -1;
-    heading.focus({ preventScroll: true });
+    focusReportPreview(container, heading);
   }
 
   function navigateToSection(section: ReportSection | undefined, onNavigate?: () => void) {
@@ -1290,6 +1296,9 @@ function ReportPreview({
                     className="w-full appearance-none pe-8 [&::-webkit-search-cancel-button]:hidden"
                     value={sectionFilter}
                     aria-controls={selectId}
+                    aria-describedby={firstFilteredSection ? sectionFilterJumpHintId : undefined}
+                    aria-keyshortcuts={firstFilteredSection ? "Enter" : undefined}
+                    title={firstFilteredSection ? sectionFilterJumpHint : undefined}
                     onChange={(event) => changeSectionFilter(event.currentTarget.value)}
                     onKeyDown={handleSectionFilterKeyDown}
                   />
@@ -1307,6 +1316,11 @@ function ReportPreview({
                     </Button>
                   )}
                 </div>
+                {firstFilteredSection && (
+                  <span id={sectionFilterJumpHintId} className="sr-only">
+                    {sectionFilterJumpHint}
+                  </span>
+                )}
                 {hasNestedSections && (
                   <Toggle
                     size="sm"
@@ -1748,8 +1762,8 @@ function ReportReadingProgress({
   );
 }
 
-function focusReportPreview(preview: HTMLElement) {
-  preview.focus({ preventScroll: true });
+function focusReportPreview(preview: HTMLElement, target = preview) {
+  target.focus({ preventScroll: true });
   preview.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
