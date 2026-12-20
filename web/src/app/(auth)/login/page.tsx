@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { AlertTriangle, ArrowRight, ShieldCheck } from "lucide-react";
+import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -77,6 +78,7 @@ function TermsArticleHeading({ number, warning }: { number: number; warning?: bo
 export default function LoginPage() {
   const router = useRouter();
   const [password, setPassword] = useState("");
+  const [passwordFieldVersion, setPasswordFieldVersion] = useState(0);
   const [error, setError] = useState("");
   const [credentialError, setCredentialError] = useState<CredentialError | null>(null);
   const [loading, setLoading] = useState(false);
@@ -100,6 +102,19 @@ export default function LoginPage() {
   const retrying = status === "retrying";
   const cooldownDeadline = cooldown?.deadline;
   const secondsLeft = cooldown?.seconds ?? 0;
+  const canClearPassword = !loading && password.length > 0;
+
+  function clearPassword() {
+    if (!canClearPassword) return;
+
+    passwordRevision.current++;
+    flushSync(() => {
+      setPassword("");
+      setCredentialError(null);
+      setPasswordFieldVersion((version) => version + 1);
+    });
+    passwordRef.current?.focus();
+  }
 
   const attachTermsBody = useCallback((terms: HTMLElement | null) => {
     termsBodyRef.current = terms;
@@ -327,8 +342,21 @@ export default function LoginPage() {
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="password">Password</Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="password">Password</Label>
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              aria-controls="password"
+              disabled={!canClearPassword}
+              onClick={clearPassword}
+            >
+              Clear password
+            </Button>
+          </div>
           <PasswordInput
+            key={passwordFieldVersion}
             id="password"
             name="password"
             ref={passwordRef}
@@ -339,7 +367,7 @@ export default function LoginPage() {
               setCredentialError(null);
             }}
             placeholder="Enter your password"
-            autoFocus
+            autoFocus={passwordFieldVersion === 0}
             autoComplete="current-password"
             aria-invalid={credentialError ? true : undefined}
             aria-describedby={credentialError ? PASSWORD_ERROR_ID : undefined}

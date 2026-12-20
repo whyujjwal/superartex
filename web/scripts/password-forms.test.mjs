@@ -924,6 +924,40 @@ test("credential rejection describes and focuses the password field until it is 
   assert.equal(form.alert(), undefined);
 });
 
+test("clearing a sign-in password resets the masked field and credential feedback without submitting", async () => {
+  const request = Promise.withResolvers();
+  const form = fixture({ login: true, authStatus: async () => ({ initialized: true }), signIn: () => request.promise });
+  form.render();
+  await setImmediate();
+  const clear = () => findElement(form.render(), (element) => element.props.children === "Clear password").props;
+  const field = () => findElement(form.render(), (element) => element.props.id === "password");
+  assert.equal(clear().disabled, true);
+  form.input("password", "synthetic password entry");
+  form.byId("agree-terms").onCheckedChange(true);
+  assert.equal(clear().disabled, false);
+
+  const pending = form.submit();
+  assert.equal(clear().disabled, true);
+  clear().onClick();
+  assert.equal(field().props.value, "synthetic password entry");
+  request.reject(new authErrors.LoginError("Credential rejected", "invalid-credentials"));
+  await pending;
+  assert.equal(field().props["aria-invalid"], true);
+
+  let focuses = 0;
+  field().props.ref.current = { focus: () => focuses++ };
+  const previousKey = field().key;
+  clear().onClick();
+  assert.equal(field().props.value, "");
+  assert.equal(field().props["aria-invalid"], undefined);
+  assert.notEqual(field().key, previousKey);
+  assert.equal(form.alert(), undefined);
+  assert.equal(form.byId("agree-terms").checked, true);
+  assert.equal(clear().disabled, true);
+  assert.equal(focuses, 1);
+  assert.deepEqual(form.calls, [["SUPERARTEX", "synthetic password entry"]]);
+});
+
 test("late credential rejection does not steal focus or mark a password edited during submission", async () => {
   for (const editPassword of [true, false]) {
     const request = Promise.withResolvers();
@@ -1280,6 +1314,10 @@ test("rate-limited sign-in waits for a manual retry while keeping the submitted 
 
   await form.submit();
   assert.equal(form.submitDisabled(), true);
+  contents("Clear password").props.onClick();
+  assert.equal(form.byId("password").value, "");
+  assert.ok(contents("Try again in 15 seconds."));
+  assert.equal(form.byId("agree-terms").checked, true);
   form.unmount();
   assert.equal(form.intervals.size, 0);
   assert.equal(form.calls.length, 2);
