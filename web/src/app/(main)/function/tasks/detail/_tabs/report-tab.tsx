@@ -47,19 +47,21 @@ type ReportSection = {
 };
 type ReportScrollPosition = { top: number; left: number };
 type ReportJumpHistory = { previous: readonly ReportScrollPosition[]; next: readonly ReportScrollPosition[] };
+const reportIdleMinuteChoices = [1, 5, 15] as const;
+type ReportIdleMinutes = (typeof reportIdleMinuteChoices)[number];
 type ReportPrivacy = {
   hideByDefault: boolean;
   hideInBackground: boolean;
   hideOnWindowBlur: boolean;
   hideWhenIdle: boolean;
+  idleMinutes: ReportIdleMinutes;
 };
-type ReportPreviewHiddenReason = keyof typeof reportPreviewHiddenMessages;
+type ReportPreviewHiddenReason = keyof typeof reportPreviewHiddenMessages | { idleMinutes: ReportIdleMinutes };
 const reportPreviewHiddenMessages = {
   manual: undefined,
   default: "Your privacy settings hide report previews by default.",
   background: "This tab was hidden.",
   window: "This window was out of focus.",
-  idle: "There was no activity in this tab for 5 minutes.",
 };
 const reportCopySuccess = {
   markdown: "Markdown copied",
@@ -71,13 +73,14 @@ const HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY = "superartex_hide_report_previews_by_
 const HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY = "superartex_hide_report_previews_in_background";
 const HIDE_REPORT_PREVIEWS_ON_WINDOW_BLUR_KEY = "superartex_hide_report_previews_on_window_blur";
 const HIDE_REPORT_PREVIEWS_WHEN_IDLE_KEY = "superartex_hide_report_previews_when_idle";
-const REPORT_IDLE_DELAY = 5 * 60_000;
+const REPORT_IDLE_TIMEOUT_MINUTES_KEY = "superartex_report_idle_timeout_minutes";
 const reportActivityEvents = ["keydown", "pointerdown", "pointermove", "wheel"] as const;
 const defaultReportPrivacy: ReportPrivacy = {
   hideByDefault: false,
   hideInBackground: false,
   hideOnWindowBlur: false,
   hideWhenIdle: false,
+  idleMinutes: 5,
 };
 const REPORT_PREVIEW_FIRST_HEADING_LEVEL = 3;
 const REPORT_JUMP_HISTORY_LIMIT = 20;
@@ -170,11 +173,21 @@ function readReportPrivacy(expectedStorage?: Storage): ReportPrivacy | undefined
       hideInBackground: storage.getItem(HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY) === "true",
       hideOnWindowBlur: storage.getItem(HIDE_REPORT_PREVIEWS_ON_WINDOW_BLUR_KEY) === "true",
       hideWhenIdle: storage.getItem(HIDE_REPORT_PREVIEWS_WHEN_IDLE_KEY) === "true",
+      idleMinutes:
+        getReportIdleMinutes(storage.getItem(REPORT_IDLE_TIMEOUT_MINUTES_KEY)) ?? defaultReportPrivacy.idleMinutes,
     };
   } catch {
     // Keep the current choices when browser storage is unavailable.
     return undefined;
   }
+}
+
+function getReportIdleMinutes(value: string | null) {
+  return reportIdleMinuteChoices.find((minutes) => String(minutes) === value);
+}
+
+function formatReportIdleMinutes(minutes: ReportIdleMinutes) {
+  return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
 }
 
 function isReportWindowUnfocused() {
@@ -194,12 +207,15 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   const [copiedReport, setCopiedReport] = React.useState<string>();
   const [reportPrivacy, setReportPrivacy] = React.useState(defaultReportPrivacy);
   const currentReportPrivacy = React.useRef(reportPrivacy);
+  const recheckIdleDeadline = React.useRef<(() => void) | null>(null);
   const [previewHiddenReason, setPreviewHiddenReason] = React.useState<ReportPreviewHiddenReason | false | null>(null);
   const [disclosureRevision, setDisclosureRevision] = React.useState(0);
   const [preservePrintOutlet, setPreservePrintOutlet] = React.useState(false);
   const mounted = React.useRef(false);
   const reportCard = React.useRef<HTMLDivElement>(null);
   const previewDisclosure = React.useRef<HTMLButtonElement>(null);
+  const idleSwitch = React.useRef<HTMLButtonElement>(null);
+  const idleTimeout = React.useRef<HTMLSelectElement>(null);
   const focusRecovery = React.useRef<{ waitForWindowFocus: boolean } | null>(null);
   const preview = React.useRef<HTMLElement>(null);
   const hiddenScrollPosition = React.useRef<ReportScrollPosition | null>(null);
@@ -212,6 +228,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   const backgroundPrivacyId = React.useId();
   const windowBlurPrivacyId = React.useId();
   const idlePrivacyId = React.useId();
+  const idleTimeoutId = React.useId();
   const { snapshot } = state;
   const loading = state.status === "loading";
   const hasLoaded = snapshot !== undefined;
@@ -219,7 +236,11 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   const refreshStatus = loading && hasLoaded ? "Refreshing report…" : refreshMessage;
   const report = snapshot?.text ?? "";
   const reportVisible = Boolean(report) && previewHiddenReason === false;
-  const previewHiddenMessage = previewHiddenReason && reportPreviewHiddenMessages[previewHiddenReason];
+  const previewHiddenMessage =
+    previewHiddenReason &&
+    (typeof previewHiddenReason === "object"
+      ? `There was no activity in this tab for ${formatReportIdleMinutes(previewHiddenReason.idleMinutes)}.`
+      : reportPreviewHiddenMessages[previewHiddenReason]);
   const safeTaskId = taskId.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 80) || "unknown";
   const reportFileStem = `task-${safeTaskId}-report`;
   const canPrint = reportVisible || preservePrintOutlet;
@@ -385,12 +406,18 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
       previous.hideByDefault === next.hideByDefault &&
       previous.hideInBackground === next.hideInBackground &&
       previous.hideOnWindowBlur === next.hideOnWindowBlur &&
-      previous.hideWhenIdle === next.hideWhenIdle
+      previous.hideWhenIdle === next.hideWhenIdle &&
+      previous.idleMinutes === next.idleMinutes
     ) {
       return;
     }
+    const timeout = idleTimeout.current;
+    if (!next.hideWhenIdle && timeout && timeout === timeout.ownerDocument.activeElement) {
+      idleSwitch.current?.focus({ preventScroll: true });
+    }
     currentReportPrivacy.current = next;
     setReportPrivacy(next);
+    if (previous.idleMinutes !== next.idleMinutes) recheckIdleDeadline.current?.();
   }, []);
 
   const restoreFocusWhenVisible = React.useCallback(() => {
@@ -410,11 +437,12 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
       const card = reportCard.current;
       const active = card?.ownerDocument.activeElement;
       const focusedInCard = active && card?.contains(active);
+      const idle = typeof reason === "object";
       flushSync(() => {
         // An input that started on Hide must not activate Show after the deadline.
-        if (reason === "idle") setDisclosureRevision((revision) => revision + 1);
+        if (idle) setDisclosureRevision((revision) => revision + 1);
         // Keep a native print already in progress available to the browser.
-        hidePreview(reason, (windowUnfocused || reason === "idle") && isPrinting());
+        hidePreview(reason, (windowUnfocused || idle) && isPrinting());
       });
       if (focusedInCard && !active.isConnected) {
         focusRecovery.current = { waitForWindowFocus: windowUnfocused };
@@ -453,7 +481,8 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
         key !== HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY &&
         key !== HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY &&
         key !== HIDE_REPORT_PREVIEWS_ON_WINDOW_BLUR_KEY &&
-        key !== HIDE_REPORT_PREVIEWS_WHEN_IDLE_KEY
+        key !== HIDE_REPORT_PREVIEWS_WHEN_IDLE_KEY &&
+        key !== REPORT_IDLE_TIMEOUT_MINUTES_KEY
       ) {
         return;
       }
@@ -494,7 +523,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
 
   React.useLayoutEffect(() => {
     if (!reportVisible || !reportPrivacy.hideWhenIdle) return;
-    let deadline = Date.now() + REPORT_IDLE_DELAY;
+    let lastActivity = Date.now();
     let timer: number | undefined;
 
     function clearIdleCheck() {
@@ -503,12 +532,12 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
 
     function checkIdleDeadline() {
       clearIdleCheck();
-      if (document.visibilityState === "hidden" || !preview.current || !currentReportPrivacy.current.hideWhenIdle)
-        return;
+      const { hideWhenIdle, idleMinutes } = currentReportPrivacy.current;
+      if (document.visibilityState === "hidden" || !preview.current || !hideWhenIdle) return;
 
-      const remaining = deadline - Date.now();
+      const remaining = lastActivity + idleMinutes * 60_000 - Date.now();
       if (remaining <= 0) {
-        concealPreview("idle", !document.hasFocus());
+        concealPreview({ idleMinutes }, !document.hasFocus());
         return;
       }
       timer = window.setTimeout(checkIdleDeadline, remaining);
@@ -518,11 +547,11 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
       if (!event.isTrusted || document.visibilityState === "hidden") return;
       const now = Date.now();
       // An input may arrive before a throttled timer after the tab wakes up.
-      if (now >= deadline) {
+      if (now >= lastActivity + currentReportPrivacy.current.idleMinutes * 60_000) {
         checkIdleDeadline();
         return;
       }
-      deadline = now + REPORT_IDLE_DELAY;
+      lastActivity = now;
     }
 
     for (const event of reportActivityEvents) {
@@ -532,8 +561,10 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     window.addEventListener("pagehide", clearIdleCheck);
     window.addEventListener("pageshow", checkIdleDeadline);
     window.addEventListener("focus", checkIdleDeadline);
+    recheckIdleDeadline.current = checkIdleDeadline;
     checkIdleDeadline();
     return () => {
+      recheckIdleDeadline.current = null;
       clearIdleCheck();
       for (const event of reportActivityEvents) document.removeEventListener(event, recordActivity, true);
       document.removeEventListener("visibilitychange", checkIdleDeadline);
@@ -591,7 +622,14 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     setLocalStorageValue(HIDE_REPORT_PREVIEWS_WHEN_IDLE_KEY, String(next));
   }
 
-  const enabledPrivacySettings = Object.values(reportPrivacy).filter(Boolean).length;
+  function changeIdleMinutes(value: string) {
+    const idleMinutes = getReportIdleMinutes(value);
+    if (!idleMinutes) return;
+    updateReportPrivacy({ ...currentReportPrivacy.current, idleMinutes });
+    setLocalStorageValue(REPORT_IDLE_TIMEOUT_MINUTES_KEY, value);
+  }
+
+  const enabledPrivacySettings = Object.values(reportPrivacy).filter((setting) => setting === true).length;
 
   return (
     <Card ref={reportCard}>
@@ -715,13 +753,34 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
             <div className="flex items-center gap-2">
               <Switch
                 id={idlePrivacyId}
+                ref={idleSwitch}
                 checked={reportPrivacy.hideWhenIdle}
                 onCheckedChange={changeHidePreviewWhenIdle}
               />
               <label htmlFor={idlePrivacyId} className="font-medium text-sm">
-                Hide report preview after 5 minutes of inactivity
+                Hide report preview after {formatReportIdleMinutes(reportPrivacy.idleMinutes)} of inactivity
               </label>
             </div>
+            {reportPrivacy.hideWhenIdle && (
+              <div className="flex items-center gap-2">
+                <label htmlFor={idleTimeoutId} className="font-medium text-sm">
+                  Idle timeout
+                </label>
+                <NativeSelect
+                  id={idleTimeoutId}
+                  ref={idleTimeout}
+                  size="sm"
+                  value={String(reportPrivacy.idleMinutes)}
+                  onChange={(event) => changeIdleMinutes(event.currentTarget.value)}
+                >
+                  {reportIdleMinuteChoices.map((minutes) => (
+                    <NativeSelectOption key={minutes} value={minutes}>
+                      {formatReportIdleMinutes(minutes)}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </div>
+            )}
           </ReportControlsDisclosure>
         </div>
         {snapshot && (
