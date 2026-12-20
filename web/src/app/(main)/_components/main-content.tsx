@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 
 import { X } from "lucide-react";
 
+import { ThemeSwitcher } from "@/components/theme-switcher";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { api } from "@/lib/api";
@@ -16,7 +17,6 @@ import { AccountSwitcher } from "./sidebar/account-switcher";
 import { KeyboardShortcutsDialog } from "./sidebar/keyboard-shortcuts-dialog";
 import { LayoutControls } from "./sidebar/layout-controls";
 import { SearchDialog } from "./sidebar/search-dialog";
-import { ThemeSwitcher } from "./sidebar/theme-switcher";
 
 // Task detail pages stay as-is: they bring their own header/Tabs and padding, so no extra global header or padding is stacked here.
 function isFullBleed(pathname: string) {

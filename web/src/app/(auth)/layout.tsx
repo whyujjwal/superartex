@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { ThemeSwitcher } from "@/components/theme-switcher";
 import { APP_CONFIG } from "@/config/app-config";
 
 import styles from "./auth.module.css";
@@ -11,6 +12,7 @@ export default function AuthLayout({ children }: { readonly children: ReactNode 
       <header className={styles.rail}>
         <span className={styles.mark} aria-hidden="true" />
         <span className={styles.wordmark}>{APP_CONFIG.name}</span>
+        <ThemeSwitcher className="ms-auto text-sidebar-foreground" />
       </header>
       <main className={styles.main}>
         <div className={styles.content}>

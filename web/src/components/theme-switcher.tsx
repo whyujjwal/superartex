@@ -4,11 +4,12 @@ import { Monitor, Moon, Sun } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { persistPreference } from "@/lib/preferences/preferences-storage";
+import { cn } from "@/lib/utils";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 const THEME_CYCLE = ["light", "dark", "system"] as const;
 
-export function ThemeSwitcher() {
+export function ThemeSwitcher({ className }: { className?: string }) {
   const themeMode = usePreferencesStore((s) => s.themeMode);
   const setThemeMode = usePreferencesStore((s) => s.setThemeMode);
 
@@ -22,9 +23,10 @@ export function ThemeSwitcher() {
 
   return (
     <Button
+      type="button"
       size="icon"
       variant="ghost"
-      className="text-muted-foreground"
+      className={cn("text-muted-foreground", className)}
       onClick={cycleTheme}
       aria-label={`Current theme: ${themeMode}. Click to cycle themes`}
     >
