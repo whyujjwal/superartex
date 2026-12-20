@@ -103,6 +103,7 @@ const REPORT_LIMIT_CODE_HEIGHT_KEY = "superartex_report_limit_code_height";
 const REPORT_KEEP_TABLE_HEADERS_KEY = "superartex_report_keep_table_headers";
 const REPORT_WRAP_LONG_TEXT_KEY = "superartex_report_wrap_long_text";
 const REPORT_TEXT_SIZE_KEY = "superartex_report_text_size";
+const REPORT_SERIF_TEXT_KEY = "superartex_report_serif_text";
 const REPORT_LIMIT_LINE_WIDTH_KEY = "superartex_report_limit_line_width";
 const REPORT_EXTRA_LINE_SPACING_KEY = "superartex_report_extra_line_spacing";
 const REPORT_EXTRA_LETTER_SPACING_KEY = "superartex_report_extra_letter_spacing";
@@ -132,6 +133,7 @@ type ReportReadingSettings = {
   keepTableHeaders: boolean;
   wrapLongText: boolean;
   textSize: (typeof reportTextSizeValues)[number];
+  serifText: boolean;
   limitLineWidth: boolean;
   extraLineSpacing: boolean;
   extraLetterSpacing: boolean;
@@ -144,6 +146,7 @@ const defaultReportReadingSettings: ReportReadingSettings = {
   keepTableHeaders: false,
   wrapLongText: false,
   textSize: "standard",
+  serifText: false,
   limitLineWidth: false,
   extraLineSpacing: false,
   extraLetterSpacing: false,
@@ -156,6 +159,7 @@ const reportReadingStorageKeys = [
   REPORT_KEEP_TABLE_HEADERS_KEY,
   REPORT_WRAP_LONG_TEXT_KEY,
   REPORT_TEXT_SIZE_KEY,
+  REPORT_SERIF_TEXT_KEY,
   REPORT_LIMIT_LINE_WIDTH_KEY,
   REPORT_EXTRA_LINE_SPACING_KEY,
   REPORT_EXTRA_LETTER_SPACING_KEY,
@@ -1174,6 +1178,7 @@ function ReportPreview({
   );
   const [wrapLongText, setWrapLongText] = useReportReaderChoice(REPORT_WRAP_LONG_TEXT_KEY, false, reportToggleChoices);
   const [textSize, setTextSize] = useReportReaderChoice(REPORT_TEXT_SIZE_KEY, "standard", reportTextSizeValues);
+  const [serifText, setSerifText] = useReportReaderChoice(REPORT_SERIF_TEXT_KEY, false, reportToggleChoices);
   const [limitLineWidth, setLimitLineWidth] = useReportReaderChoice(
     REPORT_LIMIT_LINE_WIDTH_KEY,
     false,
@@ -1249,6 +1254,7 @@ function ReportPreview({
     keepTableHeaders ||
     wrapLongText ||
     textSize !== "standard" ||
+    serifText ||
     limitLineWidth ||
     extraLineSpacing ||
     extraLetterSpacing ||
@@ -1577,6 +1583,7 @@ function ReportPreview({
     setKeepTableHeaders(settings.keepTableHeaders);
     setWrapLongText(settings.wrapLongText);
     setTextSize(settings.textSize);
+    setSerifText(settings.serifText);
     setLimitLineWidth(settings.limitLineWidth);
     setExtraLineSpacing(settings.extraLineSpacing);
     setExtraLetterSpacing(settings.extraLetterSpacing);
@@ -1592,6 +1599,7 @@ function ReportPreview({
       keepTableHeaders,
       wrapLongText,
       textSize,
+      serifText,
       limitLineWidth,
       extraLineSpacing,
       extraLetterSpacing,
@@ -1817,6 +1825,15 @@ function ReportPreview({
                 ))}
               </NativeSelect>
             </div>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              pressed={serifText}
+              onPressedChange={setSerifText}
+            >
+              Serif report text
+            </Toggle>
             <Toggle
               size="sm"
               variant="outline"
@@ -2082,6 +2099,7 @@ function ReportPreview({
           "[&::highlight(superartex-report-match)]:bg-amber-200 [&::highlight(superartex-report-match)]:text-black [&::highlight(superartex-report-match)]:underline",
           "[&::highlight(superartex-report-matches)]:bg-sky-200 [&::highlight(superartex-report-matches)]:text-slate-950",
           "[&_[data-report-match]]:outline-2 [&_[data-report-match]]:outline-ring [&_[data-report-matches]:not([data-report-match])]:bg-sky-500/20",
+          serifText && "[&>div]:font-serif",
           limitLineWidth && "[&>div]:wrap-break-word [&>div]:mx-auto [&>div]:max-w-[74ch]",
           wrapLongText && [
             "[&_:is(p,li,h1,h2,h3,h4,h5,h6,a):not(:is(pre,table)_*)]:wrap-anywhere",
