@@ -47,7 +47,7 @@ type ReportSection = {
 };
 type ReportScrollPosition = { top: number; left: number };
 type ReportJumpHistory = { previous: readonly ReportScrollPosition[]; next: readonly ReportScrollPosition[] };
-type ReportPrivacy = { hideByDefault: boolean; hideInBackground: boolean };
+type ReportPrivacy = { hideByDefault: boolean; hideInBackground: boolean; hideOnWindowBlur: boolean };
 const reportCopySuccess = {
   markdown: "Markdown copied",
   "plain text": "Plain text copied",
@@ -56,7 +56,8 @@ const reportCopySuccess = {
 };
 const HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY = "superartex_hide_report_previews_by_default";
 const HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY = "superartex_hide_report_previews_in_background";
-const defaultReportPrivacy: ReportPrivacy = { hideByDefault: false, hideInBackground: false };
+const HIDE_REPORT_PREVIEWS_ON_WINDOW_BLUR_KEY = "superartex_hide_report_previews_on_window_blur";
+const defaultReportPrivacy: ReportPrivacy = { hideByDefault: false, hideInBackground: false, hideOnWindowBlur: false };
 const REPORT_PREVIEW_FIRST_HEADING_LEVEL = 3;
 const REPORT_JUMP_HISTORY_LIMIT = 20;
 const emptyReportJumpHistory: ReportJumpHistory = { previous: [], next: [] };
@@ -102,11 +103,23 @@ function readReportPrivacy(expectedStorage?: Storage): ReportPrivacy | undefined
     return {
       hideByDefault: storage.getItem(HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY) === "true",
       hideInBackground: storage.getItem(HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY) === "true",
+      hideOnWindowBlur: storage.getItem(HIDE_REPORT_PREVIEWS_ON_WINDOW_BLUR_KEY) === "true",
     };
   } catch {
     // Keep the current choices when browser storage is unavailable.
     return undefined;
   }
+}
+
+function isReportWindowUnfocused() {
+  return document.visibilityState === "hidden" || !document.hasFocus();
+}
+
+function shouldHideForBackground(privacy: ReportPrivacy) {
+  return (
+    (privacy.hideInBackground && document.visibilityState === "hidden") ||
+    (privacy.hideOnWindowBlur && isReportWindowUnfocused())
+  );
 }
 
 function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabProps) {
@@ -115,6 +128,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   const [reportPrivacy, setReportPrivacy] = React.useState(defaultReportPrivacy);
   const currentReportPrivacy = React.useRef(reportPrivacy);
   const [previewHidden, setPreviewHidden] = React.useState<boolean | null>(null);
+  const [preservePrintOutlet, setPreservePrintOutlet] = React.useState(false);
   const mounted = React.useRef(false);
   const reportCard = React.useRef<HTMLDivElement>(null);
   const previewDisclosure = React.useRef<HTMLButtonElement>(null);
@@ -127,6 +141,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   const previewDisclosureId = React.useId();
   const previewPrivacyId = React.useId();
   const backgroundPrivacyId = React.useId();
+  const windowBlurPrivacyId = React.useId();
   const { snapshot } = state;
   const loading = state.status === "loading";
   const hasLoaded = snapshot !== undefined;
@@ -136,8 +151,11 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   const reportVisible = Boolean(report) && previewHidden === false;
   const safeTaskId = taskId.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 80) || "unknown";
   const reportFileStem = `task-${safeTaskId}-report`;
-  const { print, printText, cancelTextPrint, printTextOverride } = useReportPrint(
-    reportVisible ? reportFileStem : null,
+  const canPrint = reportVisible || preservePrintOutlet;
+  const releasePrintOutlet = React.useCallback(() => setPreservePrintOutlet(false), []);
+  const { print, printText, cancelTextPrint, printTextOverride, isPrinting } = useReportPrint(
+    canPrint ? reportFileStem : null,
+    releasePrintOutlet,
   );
 
   React.useEffect(() => {
@@ -277,7 +295,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     setState((current) => (current.status === "loading" ? current : { status: "loading", snapshot: current.snapshot }));
   }
 
-  const hidePreview = React.useCallback(() => {
+  const hidePreview = React.useCallback((keepPrintOutlet = false) => {
     const container = preview.current;
     if (container && !hiddenScrollPosition.current) {
       hiddenScrollPosition.current = { top: container.scrollTop, left: container.scrollLeft };
@@ -285,12 +303,19 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     copyGeneration.current++;
     clearTimeout(copyTimeout.current);
     setCopiedReport(undefined);
+    setPreservePrintOutlet(keepPrintOutlet);
     setPreviewHidden(true);
   }, []);
 
   const updateReportPrivacy = React.useCallback((next: ReportPrivacy) => {
     const previous = currentReportPrivacy.current;
-    if (previous.hideByDefault === next.hideByDefault && previous.hideInBackground === next.hideInBackground) return;
+    if (
+      previous.hideByDefault === next.hideByDefault &&
+      previous.hideInBackground === next.hideInBackground &&
+      previous.hideOnWindowBlur === next.hideOnWindowBlur
+    ) {
+      return;
+    }
     currentReportPrivacy.current = next;
     setReportPrivacy(next);
   }, []);
@@ -298,11 +323,18 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   React.useLayoutEffect(() => {
     const initial = readReportPrivacy() ?? currentReportPrivacy.current;
     updateReportPrivacy(initial);
-    setPreviewHidden(initial.hideByDefault || (initial.hideInBackground && document.visibilityState === "hidden"));
+    setPreviewHidden(initial.hideByDefault || shouldHideForBackground(initial));
     let restoreDisclosureFocus = false;
+    let waitForWindowFocus = false;
 
     function restoreFocusWhenVisible() {
-      if (document.visibilityState !== "visible" || !restoreDisclosureFocus) return;
+      if (
+        !restoreDisclosureFocus ||
+        document.visibilityState !== "visible" ||
+        (waitForWindowFocus && !document.hasFocus())
+      ) {
+        return;
+      }
       restoreDisclosureFocus = false;
       const button = previewDisclosure.current;
       if (button?.getAttribute("aria-expanded") !== "false") return;
@@ -310,12 +342,16 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
       if (ownerDocument.activeElement === ownerDocument.body) button.focus({ preventScroll: true });
     }
 
-    function concealPreview() {
+    function concealPreview(windowUnfocused = false) {
       const card = reportCard.current;
       const active = card?.ownerDocument.activeElement;
       const focusedInCard = active && card?.contains(active);
-      flushSync(hidePreview);
-      if (focusedInCard && !active.isConnected) restoreDisclosureFocus = true;
+      // Native printing may move focus to its dialog before reading the print outlet.
+      flushSync(() => hidePreview(windowUnfocused && isPrinting()));
+      if (focusedInCard && !active.isConnected) {
+        restoreDisclosureFocus = true;
+        waitForWindowFocus = windowUnfocused;
+      }
       restoreFocusWhenVisible();
     }
 
@@ -324,7 +360,12 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
       const next = readReportPrivacy(expectedStorage) ?? previous;
       const enabledDefault = next.hideByDefault && !previous.hideByDefault;
       const enabledWhileHidden = !previous.hideInBackground && document.visibilityState === "hidden";
-      if (enabledDefault || (next.hideInBackground && (restoredFromCache || enabledWhileHidden))) concealPreview();
+      const windowUnfocused = next.hideOnWindowBlur && isReportWindowUnfocused();
+      const hideForWindowBlur =
+        next.hideOnWindowBlur && (restoredFromCache || (!previous.hideOnWindowBlur && windowUnfocused));
+      if (enabledDefault || hideForWindowBlur || (next.hideInBackground && (restoredFromCache || enabledWhileHidden))) {
+        concealPreview(windowUnfocused);
+      }
       updateReportPrivacy(next);
     }
 
@@ -332,7 +373,8 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
       if (
         key !== null &&
         key !== HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY &&
-        key !== HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY
+        key !== HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY &&
+        key !== HIDE_REPORT_PREVIEWS_ON_WINDOW_BLUR_KEY
       ) {
         return;
       }
@@ -347,23 +389,33 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     }
 
     function onVisibilityChange() {
-      if (document.visibilityState === "hidden" && currentReportPrivacy.current.hideInBackground) concealPreview();
-      else restoreFocusWhenVisible();
+      const { hideInBackground, hideOnWindowBlur } = currentReportPrivacy.current;
+      if (document.visibilityState === "hidden" && (hideInBackground || hideOnWindowBlur)) {
+        concealPreview(hideOnWindowBlur);
+      } else restoreFocusWhenVisible();
+    }
+
+    function onWindowBlur(event: FocusEvent) {
+      if (event.target === window && currentReportPrivacy.current.hideOnWindowBlur) concealPreview(true);
     }
 
     document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("focus", restoreFocusWhenVisible);
     window.addEventListener("storage", onStorage);
     window.addEventListener("pageshow", onPageShow);
     return () => {
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("focus", restoreFocusWhenVisible);
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("pageshow", onPageShow);
     };
-  }, [hidePreview, updateReportPrivacy]);
+  }, [hidePreview, isPrinting, updateReportPrivacy]);
 
   function togglePreview() {
     if (reportVisible) hidePreview();
-    else if (!reportPrivacy.hideInBackground || document.visibilityState !== "hidden") setPreviewHidden(false);
+    else if (!shouldHideForBackground(reportPrivacy)) setPreviewHidden(false);
   }
 
   function changeReadingMark(markedPosition: ReportScrollPosition | null) {
@@ -394,6 +446,12 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     updateReportPrivacy({ ...currentReportPrivacy.current, hideInBackground: next });
     setLocalStorageValue(HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY, String(next));
     if (next && document.visibilityState === "hidden") hidePreview();
+  }
+
+  function changeHidePreviewOnWindowBlur(next: boolean) {
+    updateReportPrivacy({ ...currentReportPrivacy.current, hideOnWindowBlur: next });
+    setLocalStorageValue(HIDE_REPORT_PREVIEWS_ON_WINDOW_BLUR_KEY, String(next));
+    if (next && isReportWindowUnfocused()) hidePreview(isPrinting());
   }
 
   return (
@@ -499,6 +557,16 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
               Hide report preview when this tab is hidden
             </label>
           </div>
+          <div className="flex items-center gap-2">
+            <Switch
+              id={windowBlurPrivacyId}
+              checked={reportPrivacy.hideOnWindowBlur}
+              onCheckedChange={changeHidePreviewOnWindowBlur}
+            />
+            <label htmlFor={windowBlurPrivacyId} className="font-medium text-sm">
+              Hide report preview when this window loses focus
+            </label>
+          </div>
         </div>
         {snapshot && (
           <p className="mb-2 text-muted-foreground text-xs">
@@ -563,7 +631,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
           </div>
         )}
       </CardContent>
-      {reportVisible &&
+      {canPrint &&
         createPortal(
           <article data-print-root="task-report">
             {printTextOverride === null ? (
@@ -578,13 +646,15 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   );
 }
 
-function useReportPrint(title: string | null) {
+function useReportPrint(title: string | null, onPrintComplete?: () => void) {
   const [printTextOverride, setPrintTextOverride] = React.useState<string | null>(null);
   const actions = React.useRef<{
     open: (textPrint?: { text: string; title: string }) => void;
     cancelTextPrint: () => void;
+    isPrinting: () => boolean;
   } | null>(null);
   const cancelTextPrint = React.useCallback(() => actions.current?.cancelTextPrint(), []);
+  const isPrinting = React.useCallback(() => actions.current?.isPrinting() ?? false, []);
 
   React.useLayoutEffect(() => {
     if (title === null) return;
@@ -618,6 +688,7 @@ function useReportPrint(title: string | null) {
     function afterPrint() {
       if (printingText) flushSync(restorePrint);
       else restorePrint();
+      onPrintComplete?.();
     }
 
     actions.current = {
@@ -647,6 +718,7 @@ function useReportPrint(title: string | null) {
       cancelTextPrint() {
         if (printingText) afterPrint();
       },
+      isPrinting: () => originalTitle !== undefined,
     };
 
     window.addEventListener("beforeprint", beforePrint);
@@ -657,9 +729,10 @@ function useReportPrint(title: string | null) {
       window.removeEventListener("afterprint", afterPrint);
       restorePrint();
     };
-  }, [title]);
+  }, [title, onPrintComplete]);
 
   return {
+    isPrinting,
     print: () => actions.current?.open(),
     printText: (text: string, title: string) => actions.current?.open({ text, title }),
     cancelTextPrint,
