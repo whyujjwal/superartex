@@ -155,13 +155,15 @@ test("warns once at five minutes and removes the warning when the session expire
   assert.equal(fixture.timers.size, 0);
 });
 
-test("a saved 15-minute lead schedules the warning at the earlier boundary", () => {
-  const fixture = mount({ expiry: now + 20 * minute, reminderMinutes: "15" });
-  fixture.advance(now + 5 * minute - 1);
-  assert.equal(fixture.notices.length, 0);
-  fixture.advance(now + 5 * minute);
-  assert.equal(fixture.notices.length, 1);
-});
+for (const leadMinutes of ["15", "30"]) {
+  test(`a saved ${leadMinutes}-minute lead schedules the warning at the earlier boundary`, () => {
+    const fixture = mount({ expiry: now + (Number(leadMinutes) + 5) * minute, reminderMinutes: leadMinutes });
+    fixture.advance(now + 5 * minute - 1);
+    assert.equal(fixture.notices.length, 0);
+    fixture.advance(now + 5 * minute);
+    assert.equal(fixture.notices.length, 1);
+  });
+}
 
 test("a saved Off preference pauses warning work and re-enabling schedules the current sign-in", () => {
   const fixture = mount({ expiry: now + 8 * minute, reminderMinutes: "off" });
