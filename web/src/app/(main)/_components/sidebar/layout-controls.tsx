@@ -225,10 +225,12 @@ export function LayoutControls() {
   const settingsRows = useRef<HTMLDivElement>(null);
   const filterJumpTarget = useRef<HTMLElement>(null);
   const changedOnlyFilter = useRef<HTMLButtonElement>(null);
-  const focusAfterSelect = useRef<PreferenceKey | null>(null);
+  const savedDifferencesFilter = useRef<HTMLButtonElement>(null);
+  const focusAfterSelect = useRef<{ key: PreferenceKey; target: HTMLButtonElement }>(null);
   const focusAfterSettingChange = useRef<SettingResetSnapshot & { row: Element }>(null);
   const [settingsFilter, setSettingsFilter] = useState("");
   const [showChangedOnly, setShowChangedOnly] = useState(false);
+  const [showSavedDifferencesOnly, setShowSavedDifferencesOnly] = useState(false);
   const [isImportDragOver, setIsImportDragOver] = useState(false);
   const [isReadingImport, setIsReadingImport] = useState(false);
   const [importReview, setImportReview] = useState<ImportReview | null>(null);
@@ -250,34 +252,71 @@ export function LayoutControls() {
   const undoableSettingReset =
     settingResetSnapshot && !isChanged(settingResetSnapshot.key) ? settingResetSnapshot : null;
   const filter = normalizeAppearanceFilter(settingsFilter);
-  const filtersActive = Boolean(filter) || showChangedOnly;
+  const comparedAppearance =
+    showSavedDifferencesOnly && storedAppearance.status === "saved" ? storedAppearance.settings : null;
+  const activeFilterCount = Number(Boolean(filter)) + Number(showChangedOnly) + Number(Boolean(comparedAppearance));
+  const filtersActive = activeFilterCount > 0;
   const matchesFilter = (key: PreferenceKey) =>
-    matchesAppearanceFilter(key, filter) && (!showChangedOnly || isChanged(key));
+    matchesAppearanceFilter(key, filter) &&
+    (!showChangedOnly || isChanged(key)) &&
+    (!comparedAppearance || appearance[key] !== comparedAppearance[key]);
   const matchingSettingsCount = appearanceKeys.filter(matchesFilter).length;
   const filterJumpHintId = matchingSettingsCount > 0 ? `${appearanceId}-filter-jump-hint` : undefined;
   const filterJumpHint = "Press Down Arrow to focus the first visible setting.";
   let emptyMessage = "No appearance settings match.";
-  if (showChangedOnly) {
+  if (comparedAppearance) {
+    emptyMessage =
+      filter || showChangedOnly
+        ? "No appearance settings match these filters."
+        : "Current settings match the saved appearance.";
+  } else if (showChangedOnly) {
     emptyMessage = filter ? "No changed appearance settings match." : "All appearance settings are at their defaults.";
   }
 
-  const refreshSavedAppearance = useCallback((replacementObserved = false) => {
-    const stored = readSavedAppearance();
-    const saveButton = saveAppearanceButton.current;
-    const focused = saveButton?.ownerDocument.activeElement;
-    const undoInvalidated = replacementObserved || stored.status === "saved" || stored.status === "invalid";
-    if (saveButton?.parentElement?.contains(focused ?? null)) {
-      const action = focused?.getAttribute("data-saved-appearance-action");
-      const undoDisappears = action === "undo" && undoInvalidated;
-      const savedActionDisappears =
-        stored.status !== "saved" && (action === "saved" || (action === "stored" && stored.status !== "invalid"));
-      if (undoDisappears || savedActionDisappears) saveButton.focus({ preventScroll: true });
-    }
-    setStoredAppearance(stored);
-    if (undoInvalidated) setRemovedSavedAppearance(null);
-    if (stored.status !== "saved") setSavedAppearanceNameEdit(null);
-    return stored;
-  }, []);
+  const refreshSavedAppearance = useCallback(
+    (replacementObserved = false) => {
+      const stored = readSavedAppearance();
+      const saveButton = saveAppearanceButton.current;
+      const focused = saveButton?.ownerDocument.activeElement;
+      const comparisonControl = savedDifferencesFilter.current;
+      const undoInvalidated = replacementObserved || stored.status === "saved" || stored.status === "invalid";
+      if (saveButton?.parentElement?.contains(focused ?? null)) {
+        const action = focused?.getAttribute("data-saved-appearance-action");
+        const undoDisappears = action === "undo" && undoInvalidated;
+        const savedActionDisappears =
+          stored.status !== "saved" && (action === "saved" || (action === "stored" && stored.status !== "invalid"));
+        if (undoDisappears || savedActionDisappears) saveButton.focus({ preventScroll: true });
+      }
+      if (comparedAppearance && comparisonControl && stored.status === "saved") {
+        const setting = focused?.closest("[data-appearance-setting]");
+        const focusedKey = setting?.getAttribute("data-appearance-setting");
+        const disappearingKey = appearanceKeys.find(
+          (key) =>
+            key === focusedKey &&
+            appearance[key] !== comparedAppearance[key] &&
+            appearance[key] === stored.settings[key],
+        );
+        if (disappearingKey) {
+          if (setting?.getAttribute("role") === "listbox") {
+            focusAfterSelect.current = { key: disappearingKey, target: comparisonControl };
+          } else {
+            comparisonControl.focus({ preventScroll: true });
+          }
+        }
+      }
+      setStoredAppearance(stored);
+      if (undoInvalidated) setRemovedSavedAppearance(null);
+      if (stored.status !== "saved") {
+        if (comparisonControl?.ownerDocument.activeElement === comparisonControl) {
+          settingsFilterInput.current?.focus({ preventScroll: true });
+        }
+        setShowSavedDifferencesOnly(false);
+        setSavedAppearanceNameEdit(null);
+      }
+      return stored;
+    },
+    [appearance, comparedAppearance],
+  );
 
   useEffect(() => {
     if (isEditingSavedAppearanceName) savedAppearanceNameInput.current?.focus();
@@ -370,25 +409,44 @@ export function LayoutControls() {
     event.stopPropagation();
   };
 
+  const getFilterFocusTarget = (key: PreferenceKey, value: string) => {
+    if (showChangedOnly && value === PREFERENCE_DEFAULTS[key]) return changedOnlyFilter.current;
+    if (comparedAppearance && value === comparedAppearance[key]) return savedDifferencesFilter.current;
+    return null;
+  };
+
   const saveAppearancePreference = (key: PreferenceKey, value: string) => {
     if (value !== PREFERENCE_DEFAULTS[key]) {
       setSettingResetSnapshot((snapshot) => (snapshot?.key === key ? null : snapshot));
-    } else if (showChangedOnly) {
+    }
+    const focusTarget = getFilterFocusTarget(key, value);
+    if (focusTarget) {
       const focusedSetting = document.activeElement?.closest(`[data-appearance-setting="${key}"]`);
       if (focusedSetting?.getAttribute("role") === "listbox") {
-        focusAfterSelect.current = key;
+        focusAfterSelect.current = { key, target: focusTarget };
       } else if (focusedSetting) {
-        changedOnlyFilter.current?.focus();
+        focusTarget.focus();
       }
     }
     void persistPreference(key, value);
   };
 
   const restoreFocusAfterSelect = (key: PreferenceKey, event: Event) => {
-    if (focusAfterSelect.current !== key) return;
+    const pending = focusAfterSelect.current;
+    if (pending?.key !== key) return;
     focusAfterSelect.current = null;
+    const needsFocus = document.activeElement === document.body;
+    // A second snapshot change can make this Select's trigger visible again before it closes.
+    if (
+      needsFocus &&
+      settingsRows.current?.querySelector(`:scope > [data-appearance-setting="${key}"]:not([hidden])`)
+    ) {
+      return;
+    }
     event.preventDefault();
-    if (document.activeElement === document.body) changedOnlyFilter.current?.focus();
+    if (needsFocus) {
+      (pending.target.isConnected ? pending.target : settingsFilterInput.current)?.focus();
+    }
   };
 
   const onThemePresetChange = (preset: ThemePreset) => {
@@ -478,8 +536,9 @@ export function LayoutControls() {
 
   const restoreSettingDefault = (key: PreferenceKey, trigger: HTMLButtonElement) => {
     if (!isChanged(key)) return;
-    if (showChangedOnly) {
-      changedOnlyFilter.current?.focus();
+    const focusTarget = getFilterFocusTarget(key, PREFERENCE_DEFAULTS[key]);
+    if (focusTarget) {
+      focusTarget.focus();
     } else {
       const row = trigger.closest("[data-appearance-setting]");
       if (row) focusAfterSettingChange.current = { key, row, value: PREFERENCE_DEFAULTS[key] };
@@ -493,7 +552,7 @@ export function LayoutControls() {
     invalidateFileRead();
     const { key, value } = undoableSettingReset;
     const row = settingsRows.current?.querySelector(`[data-appearance-setting="${key}"]`);
-    if (row && matchesAppearanceFilter(key, filter)) {
+    if (row && !getFilterFocusTarget(key, value) && matchesAppearanceFilter(key, filter)) {
       focusAfterSettingChange.current = { key, row, value };
     } else {
       settingsFilterInput.current?.focus();
@@ -716,6 +775,7 @@ export function LayoutControls() {
     }
     removeSavedAppearanceMetadata();
     setStoredAppearance({ status: "empty" });
+    setShowSavedDifferencesOnly(false);
     setRemovedSavedAppearance(latest.status === "saved" ? latest : null);
     setSavedAppearanceNameEdit(null);
     if (importReview?.origin === "saved") setImportReview(null);
@@ -950,6 +1010,7 @@ export function LayoutControls() {
           setIsImportDragOver(false);
           setSettingsFilter("");
           setShowChangedOnly(false);
+          setShowSavedDifferencesOnly(false);
           filterJumpTarget.current = null;
           focusAfterSelect.current = null;
           focusAfterSettingChange.current = null;
@@ -1038,6 +1099,19 @@ export function LayoutControls() {
                 Show changed settings only
               </Label>
             </div>
+            {storedAppearance.status === "saved" && (
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id={`${appearanceId}-saved-differences-only`}
+                  ref={savedDifferencesFilter}
+                  checked={showSavedDifferencesOnly}
+                  onCheckedChange={(checked) => setShowSavedDifferencesOnly(checked === true)}
+                />
+                <Label htmlFor={`${appearanceId}-saved-differences-only`} className="font-medium text-xs">
+                  Show settings different from saved appearance
+                </Label>
+              </div>
+            )}
             <div className={filtersActive ? "flex flex-wrap items-center justify-between gap-1" : "sr-only"}>
               <p role="status" className="text-muted-foreground text-xs">
                 {filtersActive && (
@@ -1051,7 +1125,7 @@ export function LayoutControls() {
                   </>
                 )}
               </p>
-              {filter && showChangedOnly && (
+              {activeFilterCount > 1 && (
                 <Button
                   type="button"
                   size="xs"
@@ -1059,6 +1133,7 @@ export function LayoutControls() {
                   onClick={() => {
                     clearSettingsFilter();
                     setShowChangedOnly(false);
+                    setShowSavedDifferencesOnly(false);
                   }}
                 >
                   Clear filters
