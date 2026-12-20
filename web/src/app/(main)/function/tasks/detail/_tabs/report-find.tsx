@@ -20,7 +20,7 @@ const wordCharacterClass = String.raw`[\p{L}\p{N}\p{M}_]`;
 
 type TextBlock = { element: Element; isCodeBlock: boolean; text: string; segments: { node: Text; start: number }[] };
 type Match = { block: TextBlock; start: number; end: number };
-const initialSelection = { index: 0 };
+const initialSelection = { index: 0, scrollRequested: false };
 const emptyResults = { matches: [] as Match[], matchNumber: "", invalidMatchNumber: false };
 
 const defaultFindOptions = {
@@ -30,6 +30,7 @@ const defaultFindOptions = {
   skipCodeBlocks: false,
   highlightAll: false,
   wrapNavigation: true,
+  keepReadingPosition: false,
 };
 type FindOptions = typeof defaultFindOptions;
 
@@ -53,6 +54,7 @@ function readRememberedFindOptions(): FindOptions | null {
       skipCodeBlocks,
       highlightAll,
       wrapNavigation = defaultFindOptions.wrapNavigation,
+      keepReadingPosition = defaultFindOptions.keepReadingPosition,
     } = value as Record<string, unknown>;
     if (
       typeof matchCase === "boolean" &&
@@ -60,9 +62,10 @@ function readRememberedFindOptions(): FindOptions | null {
       typeof headingsOnly === "boolean" &&
       typeof skipCodeBlocks === "boolean" &&
       typeof highlightAll === "boolean" &&
-      typeof wrapNavigation === "boolean"
+      typeof wrapNavigation === "boolean" &&
+      typeof keepReadingPosition === "boolean"
     ) {
-      return { matchCase, wholeWords, headingsOnly, skipCodeBlocks, highlightAll, wrapNavigation };
+      return { matchCase, wholeWords, headingsOnly, skipCodeBlocks, highlightAll, wrapNavigation, keepReadingPosition };
     }
   } catch {
     // Stored preferences can be malformed.
@@ -155,13 +158,15 @@ function getHighlightRegistry() {
   return typeof CSS !== "undefined" && typeof Highlight !== "undefined" ? CSS.highlights : undefined;
 }
 
-function revealMatch(preview: HTMLElement, match: Match) {
+function markCurrentMatch(preview: HTMLElement, match: Match, scrollToResult: boolean) {
   const range = createMatchRange(preview, match);
   if (!range) return;
 
-  const innerScroll = range.startContainer.parentElement?.closest<HTMLElement>("pre, [data-report-table-scroll]");
-  if (innerScroll) scrollToMatch(innerScroll, range);
-  scrollToMatch(preview, range);
+  if (scrollToResult) {
+    const innerScroll = range.startContainer.parentElement?.closest<HTMLElement>("pre, [data-report-table-scroll]");
+    if (innerScroll) scrollToMatch(innerScroll, range);
+    scrollToMatch(preview, range);
+  }
 
   const registry = getHighlightRegistry();
   if (registry) {
@@ -254,7 +259,9 @@ export function ReportFind({
   const [{ matches, matchNumber, invalidMatchNumber }, setResults] = React.useState(emptyResults);
   const [selection, selectMatch] = React.useState(initialSelection);
   const { index } = selection;
-  const { matchCase, wholeWords, headingsOnly, skipCodeBlocks, highlightAll, wrapNavigation } = findOptions;
+  const { matchCase, wholeWords, headingsOnly, skipCodeBlocks, highlightAll, wrapNavigation, keepReadingPosition } =
+    findOptions;
+  const scrollToResult = !keepReadingPosition || selection.scrollRequested;
   const indexed = React.useRef<{ report: string; blocks: TextBlock[] } | null>(null);
   const term = query.trim();
   const canReturnToPreview = !query && previewShortcutsEnabled;
@@ -269,7 +276,14 @@ export function ReportFind({
   const sectionStart = selectedSectionOnly ? selectedHeading : undefined;
   const sectionEnd = sectionStart ? nextHeading : undefined;
   const hasCustomOptions =
-    matchCase || wholeWords || headingsOnly || skipCodeBlocks || selectedSectionOnly || highlightAll || !wrapNavigation;
+    matchCase ||
+    wholeWords ||
+    headingsOnly ||
+    skipCodeBlocks ||
+    selectedSectionOnly ||
+    highlightAll ||
+    !wrapNavigation ||
+    keepReadingPosition;
 
   React.useLayoutEffect(() => {
     const remembered = readRememberedFindOptions();
@@ -335,8 +349,8 @@ export function ReportFind({
   React.useLayoutEffect(() => {
     const container = preview.current;
     const match = matches[selection.index];
-    if (container && match) return revealMatch(container, match);
-  }, [matches, preview, selection]);
+    if (container && match) return markCurrentMatch(container, match, scrollToResult);
+  }, [matches, preview, selection, scrollToResult]);
 
   React.useLayoutEffect(() => {
     const container = preview.current;
@@ -347,15 +361,15 @@ export function ReportFind({
     if (!canNavigateMatches) return;
     selectMatch((current) => {
       const next = current.index + step;
-      if (next >= 0 && next < matches.length) return { index: next };
-      return wrapNavigation ? { index: (next + matches.length) % matches.length } : current;
+      if (next >= 0 && next < matches.length) return { index: next, scrollRequested: true };
+      return wrapNavigation ? { index: (next + matches.length) % matches.length, scrollRequested: true } : current;
     });
   }
 
   function readCurrentMatch() {
     if (!canReadMatch) return;
     // The reader may have scrolled away from the active match since it was selected.
-    selectMatch(({ index }) => ({ index }));
+    selectMatch(({ index }) => ({ index, scrollRequested: true }));
     onFocusPreview();
   }
 
@@ -367,7 +381,7 @@ export function ReportFind({
       return;
     }
     setResults((current) => ({ ...current, invalidMatchNumber: false }));
-    selectMatch({ index: number - 1 });
+    selectMatch({ index: number - 1, scrollRequested: true });
   }
 
   function clearSearch() {
@@ -562,6 +576,15 @@ export function ReportFind({
           onPressedChange={(next) => changeFindOptions({ highlightAll: next })}
         >
           Highlight all matches
+        </Toggle>
+        <Toggle
+          size="sm"
+          variant="outline"
+          aria-controls={previewId}
+          pressed={keepReadingPosition}
+          onPressedChange={(next) => changeFindOptions({ keepReadingPosition: next })}
+        >
+          Keep reading position while searching
         </Toggle>
         <Toggle
           size="sm"
