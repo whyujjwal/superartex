@@ -65,6 +65,7 @@ const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
 const REPORT_READING_CONTROLS_EXPANDED_KEY = "superartex_report_reading_controls_expanded";
 const REPORT_OUTLINE_EXPANDED_KEY = "superartex_report_outline_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
+const REPORT_WRAP_LONG_TEXT_KEY = "superartex_report_wrap_long_text";
 const REPORT_TEXT_SIZE_KEY = "superartex_report_text_size";
 const REPORT_LIMIT_LINE_WIDTH_KEY = "superartex_report_limit_line_width";
 const REPORT_EXTRA_LINE_SPACING_KEY = "superartex_report_extra_line_spacing";
@@ -875,6 +876,7 @@ function ReportPreview({
     : undefined;
   const [expanded, setExpanded] = useReportReaderChoice(REPORT_PREVIEW_EXPANDED_KEY, false, reportToggleChoices);
   const [wrapCode, setWrapCode] = useReportReaderChoice(REPORT_WRAP_CODE_LINES_KEY, false, reportToggleChoices);
+  const [wrapLongText, setWrapLongText] = useReportReaderChoice(REPORT_WRAP_LONG_TEXT_KEY, false, reportToggleChoices);
   const [textSize, setTextSize] = useReportReaderChoice(REPORT_TEXT_SIZE_KEY, "standard", reportTextSizeValues);
   const [limitLineWidth, setLimitLineWidth] = useReportReaderChoice(
     REPORT_LIMIT_LINE_WIDTH_KEY,
@@ -922,7 +924,13 @@ function ReportPreview({
   const previousSection = visibleIndex > 0 ? filteredSections[visibleIndex - 1] : undefined;
   const nextSection = filteredSections[visibleIndex + 1];
   const hasCustomReadingSettings =
-    expanded || wrapCode || textSize !== "standard" || limitLineWidth || extraLineSpacing || highContrast;
+    expanded ||
+    wrapCode ||
+    wrapLongText ||
+    textSize !== "standard" ||
+    limitLineWidth ||
+    extraLineSpacing ||
+    highContrast;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Read the rendered report again when its content changes.
   React.useLayoutEffect(() => {
@@ -1158,6 +1166,7 @@ function ReportPreview({
     if (!hasCustomReadingSettings) return;
     setExpanded(false);
     setWrapCode(false);
+    setWrapLongText(false);
     setTextSize("standard");
     setLimitLineWidth(false);
     setExtraLineSpacing(false);
@@ -1368,6 +1377,15 @@ function ReportPreview({
             >
               Limit line width
             </Toggle>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              pressed={wrapLongText}
+              onPressedChange={setWrapLongText}
+            >
+              Wrap long report text
+            </Toggle>
             {hasCodeBlocks && (
               <Toggle
                 size="sm"
@@ -1506,6 +1524,13 @@ function ReportPreview({
           "[&::highlight(superartex-report-matches)]:bg-sky-200 [&::highlight(superartex-report-matches)]:text-slate-950",
           "[&_[data-report-match]]:outline-2 [&_[data-report-match]]:outline-ring [&_[data-report-matches]:not([data-report-match])]:bg-sky-500/20",
           limitLineWidth && "[&>div]:wrap-break-word [&>div]:mx-auto [&>div]:max-w-[74ch]",
+          wrapLongText && [
+            "[&_:is(p,li,h1,h2,h3,h4,h5,h6,a):not(:is(pre,table)_*)]:wrap-anywhere",
+            // Keep nested fences and table regions from inheriting the new wrap behavior from a list item.
+            limitLineWidth
+              ? "[&_:where(li_:is(pre,[data-report-table-scroll]))]:wrap-break-word"
+              : "[&_:where(li_:is(pre,[data-report-table-scroll]))]:wrap-normal",
+          ],
           wrapCode && "[&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere",
           extraLineSpacing && "[&_:is(p,li,pre,code,th,td)]:leading-[1.9]",
           reportTextSizes.find(({ value }) => value === textSize)?.className,
