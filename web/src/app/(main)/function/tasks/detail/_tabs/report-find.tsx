@@ -245,6 +245,7 @@ export function ReportFind({
   const readMatchHintId = React.useId();
   const matchNumberId = React.useId();
   const matchNumberErrorId = React.useId();
+  const disclosure = React.useRef<HTMLButtonElement>(null);
   const matchJump = React.useRef<HTMLDivElement>(null);
   const [query, setQuery] = React.useState("");
   const [findOptions, setFindOptions] = React.useState(defaultFindOptions);
@@ -371,7 +372,8 @@ export function ReportFind({
 
   function clearSearch() {
     setQuery("");
-    queryInput.current?.focus();
+    if (expanded) queryInput.current?.focus();
+    else disclosure.current?.focus({ preventScroll: true });
   }
 
   function changeFindOptions(changes: Partial<FindOptions>) {
@@ -412,6 +414,7 @@ export function ReportFind({
     <search aria-label="Report preview" className="mb-3 flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <Button
+          ref={disclosure}
           type="button"
           size="sm"
           variant="outline"
@@ -437,6 +440,11 @@ export function ReportFind({
             matches.length > allMatchesLimit &&
             ` · First ${allMatchesLimit.toLocaleString("en-US")} highlighted`}
         </output>
+        {!expanded && query && (
+          <Button type="button" size="sm" variant="ghost" aria-controls={previewId} onClick={clearSearch}>
+            Clear search
+          </Button>
+        )}
       </div>
       <div id={controlsId} hidden={!expanded} className={expanded ? "flex flex-wrap items-center gap-2" : undefined}>
         <label htmlFor={queryId} className="sr-only">
