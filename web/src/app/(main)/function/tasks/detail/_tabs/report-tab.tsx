@@ -98,6 +98,7 @@ const REPORT_WRAP_LONG_TEXT_KEY = "superartex_report_wrap_long_text";
 const REPORT_TEXT_SIZE_KEY = "superartex_report_text_size";
 const REPORT_LIMIT_LINE_WIDTH_KEY = "superartex_report_limit_line_width";
 const REPORT_EXTRA_LINE_SPACING_KEY = "superartex_report_extra_line_spacing";
+const REPORT_EXTRA_LETTER_SPACING_KEY = "superartex_report_extra_letter_spacing";
 const REPORT_HIGH_CONTRAST_KEY = "superartex_report_high_contrast";
 const reportHighContrastPalette = [
   "bg-white text-foreground dark:bg-black",
@@ -124,6 +125,7 @@ type ReportReadingSettings = {
   textSize: (typeof reportTextSizeValues)[number];
   limitLineWidth: boolean;
   extraLineSpacing: boolean;
+  extraLetterSpacing: boolean;
   highContrast: boolean;
 };
 const defaultReportReadingSettings: ReportReadingSettings = {
@@ -133,6 +135,7 @@ const defaultReportReadingSettings: ReportReadingSettings = {
   textSize: "standard",
   limitLineWidth: false,
   extraLineSpacing: false,
+  extraLetterSpacing: false,
   highContrast: false,
 };
 const reportReadingStorageKeys = [
@@ -142,6 +145,7 @@ const reportReadingStorageKeys = [
   REPORT_TEXT_SIZE_KEY,
   REPORT_LIMIT_LINE_WIDTH_KEY,
   REPORT_EXTRA_LINE_SPACING_KEY,
+  REPORT_EXTRA_LETTER_SPACING_KEY,
   REPORT_HIGH_CONTRAST_KEY,
 ];
 function normalizeStoredReportReadingSetting(key: string, stored: string | null) {
@@ -1156,6 +1160,11 @@ function ReportPreview({
     false,
     reportToggleChoices,
   );
+  const [extraLetterSpacing, setExtraLetterSpacing] = useReportReaderChoice(
+    REPORT_EXTRA_LETTER_SPACING_KEY,
+    false,
+    reportToggleChoices,
+  );
   const [highContrast, setHighContrast] = useReportReaderChoice(REPORT_HIGH_CONTRAST_KEY, false, reportToggleChoices);
   const [hasCodeBlocks, setHasCodeBlocks] = React.useState(false);
   const [outline, setOutline] = React.useState<ReportSection[] | null>(null);
@@ -1211,6 +1220,7 @@ function ReportPreview({
     textSize !== "standard" ||
     limitLineWidth ||
     extraLineSpacing ||
+    extraLetterSpacing ||
     highContrast;
 
   const discardReadingSettingsUndo = React.useCallback(() => {
@@ -1509,12 +1519,22 @@ function ReportPreview({
     setTextSize(settings.textSize);
     setLimitLineWidth(settings.limitLineWidth);
     setExtraLineSpacing(settings.extraLineSpacing);
+    setExtraLetterSpacing(settings.extraLetterSpacing);
     setHighContrast(settings.highContrast);
   }
 
   function resetReadingSettings() {
     if (!hasCustomReadingSettings) return;
-    const settings = { expanded, wrapCode, wrapLongText, textSize, limitLineWidth, extraLineSpacing, highContrast };
+    const settings = {
+      expanded,
+      wrapCode,
+      wrapLongText,
+      textSize,
+      limitLineWidth,
+      extraLineSpacing,
+      extraLetterSpacing,
+      highContrast,
+    };
     applyReadingSettings(defaultReportReadingSettings);
     setReadingSettingsUndo({ settings, storage: readReportReadingSettingsStorage() });
   }
@@ -1748,6 +1768,15 @@ function ReportPreview({
               size="sm"
               variant="outline"
               aria-controls={previewId}
+              pressed={extraLetterSpacing}
+              onPressedChange={setExtraLetterSpacing}
+            >
+              Extra letter spacing
+            </Toggle>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
               pressed={highContrast}
               onPressedChange={setHighContrast}
             >
@@ -1937,6 +1966,10 @@ function ReportPreview({
           ],
           wrapCode && "[&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere",
           extraLineSpacing && "[&_:is(p,li,pre,code,th,td)]:leading-[1.9]",
+          extraLetterSpacing && [
+            "[&_:is(h1,h2,h3,h4,h5,h6,p,li,th,td)]:tracking-[0.08em]",
+            "[&_:is(pre,code)]:[letter-spacing:normal]",
+          ],
           reportTextSizes.find(({ value }) => value === textSize)?.className,
         )}
       >
