@@ -85,6 +85,7 @@ const emptyReportJumpHistory: ReportJumpHistory = { previous: [], next: [] };
 const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
 const REPORT_READING_CONTROLS_EXPANDED_KEY = "superartex_report_reading_controls_expanded";
 const REPORT_OUTLINE_EXPANDED_KEY = "superartex_report_outline_expanded";
+const REPORT_PRIVACY_CONTROLS_EXPANDED_KEY = "superartex_report_privacy_controls_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
 const REPORT_WRAP_LONG_TEXT_KEY = "superartex_report_wrap_long_text";
 const REPORT_TEXT_SIZE_KEY = "superartex_report_text_size";
@@ -590,6 +591,8 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     setLocalStorageValue(HIDE_REPORT_PREVIEWS_WHEN_IDLE_KEY, String(next));
   }
 
+  const enabledPrivacySettings = Object.values(reportPrivacy).filter(Boolean).length;
+
   return (
     <Card ref={reportCard}>
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
@@ -673,47 +676,53 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
         </div>
       </CardHeader>
       <CardContent>
-        <div className="mb-3 flex flex-wrap gap-x-5 gap-y-2">
-          <div className="flex items-center gap-2">
-            <Switch
-              id={previewPrivacyId}
-              checked={reportPrivacy.hideByDefault}
-              onCheckedChange={changeHidePreviewsByDefault}
-            />
-            <label htmlFor={previewPrivacyId} className="font-medium text-sm">
-              Hide report previews by default
-            </label>
-          </div>
-          <div className="flex items-center gap-2">
-            <Switch
-              id={backgroundPrivacyId}
-              checked={reportPrivacy.hideInBackground}
-              onCheckedChange={changeHidePreviewInBackground}
-            />
-            <label htmlFor={backgroundPrivacyId} className="font-medium text-sm">
-              Hide report preview when this tab is hidden
-            </label>
-          </div>
-          <div className="flex items-center gap-2">
-            <Switch
-              id={windowBlurPrivacyId}
-              checked={reportPrivacy.hideOnWindowBlur}
-              onCheckedChange={changeHidePreviewOnWindowBlur}
-            />
-            <label htmlFor={windowBlurPrivacyId} className="font-medium text-sm">
-              Hide report preview when this window loses focus
-            </label>
-          </div>
-          <div className="flex items-center gap-2">
-            <Switch
-              id={idlePrivacyId}
-              checked={reportPrivacy.hideWhenIdle}
-              onCheckedChange={changeHidePreviewWhenIdle}
-            />
-            <label htmlFor={idlePrivacyId} className="font-medium text-sm">
-              Hide report preview after 5 minutes of inactivity
-            </label>
-          </div>
+        <div className="mb-3 flex flex-wrap items-center gap-2 [&>div]:basis-full">
+          <ReportControlsDisclosure
+            storageKey={REPORT_PRIVACY_CONTROLS_EXPANDED_KEY}
+            label="Report preview privacy"
+            collapsedSummary={`${enabledPrivacySettings} automatic hide ${enabledPrivacySettings === 1 ? "setting" : "settings"} on`}
+          >
+            <div className="flex items-center gap-2">
+              <Switch
+                id={previewPrivacyId}
+                checked={reportPrivacy.hideByDefault}
+                onCheckedChange={changeHidePreviewsByDefault}
+              />
+              <label htmlFor={previewPrivacyId} className="font-medium text-sm">
+                Hide report previews by default
+              </label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch
+                id={backgroundPrivacyId}
+                checked={reportPrivacy.hideInBackground}
+                onCheckedChange={changeHidePreviewInBackground}
+              />
+              <label htmlFor={backgroundPrivacyId} className="font-medium text-sm">
+                Hide report preview when this tab is hidden
+              </label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch
+                id={windowBlurPrivacyId}
+                checked={reportPrivacy.hideOnWindowBlur}
+                onCheckedChange={changeHidePreviewOnWindowBlur}
+              />
+              <label htmlFor={windowBlurPrivacyId} className="font-medium text-sm">
+                Hide report preview when this window loses focus
+              </label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch
+                id={idlePrivacyId}
+                checked={reportPrivacy.hideWhenIdle}
+                onCheckedChange={changeHidePreviewWhenIdle}
+              />
+              <label htmlFor={idlePrivacyId} className="font-medium text-sm">
+                Hide report preview after 5 minutes of inactivity
+              </label>
+            </div>
+          </ReportControlsDisclosure>
         </div>
         {snapshot && (
           <p className="mb-2 text-muted-foreground text-xs">
@@ -931,10 +940,12 @@ function useReportReaderChoice<Value extends string | boolean>(
 function ReportControlsDisclosure({
   storageKey,
   label,
+  collapsedSummary,
   children,
 }: {
   storageKey: string;
   label: string;
+  collapsedSummary?: string;
   children: React.ReactNode;
 }) {
   const id = React.useId();
@@ -947,6 +958,7 @@ function ReportControlsDisclosure({
     }
   }, []);
   const [expanded, setExpanded] = useReportReaderChoice(storageKey, true, reportToggleChoices, focusBeforeCollapse);
+  const summaryId = !expanded && collapsedSummary ? `${id}-summary` : undefined;
 
   return (
     <>
@@ -957,11 +969,17 @@ function ReportControlsDisclosure({
         variant="outline"
         aria-expanded={expanded}
         aria-controls={id}
+        aria-describedby={summaryId}
         onClick={() => setExpanded(!expanded)}
       >
         {label}
         <ChevronDownIcon aria-hidden="true" className={expanded ? "rotate-180" : undefined} />
       </Button>
+      {summaryId && (
+        <span id={summaryId} className="text-muted-foreground text-xs">
+          {collapsedSummary}
+        </span>
+      )}
       <div
         id={id}
         ref={panel}
