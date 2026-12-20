@@ -2,17 +2,19 @@
 
 import { useState } from "react";
 
-import { Check, KeyRound, LogOut } from "lucide-react";
+import { Check, KeyRound, LogOut, UserRound } from "lucide-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useHideAccountDetails } from "@/hooks/use-hide-account-details";
 import { cn, getInitials } from "@/lib/utils";
 
 import { ChangePasswordDialog, useChangePasswordDialog } from "./change-password-dialog";
@@ -31,6 +33,7 @@ export function AccountSwitcher({
   }>;
 }) {
   const [activeUserId, setActiveUserId] = useState(users[0]?.id);
+  const [hideAccountDetails, setHideAccountDetails] = useHideAccountDetails();
   const activeUser = users.find((user) => user.id === activeUserId) ?? users[0];
   const passwordDialog = useChangePasswordDialog();
   const signOutDialog = useSignOutDialog();
@@ -49,11 +52,13 @@ export function AccountSwitcher({
             variant="ghost"
             size="icon"
             aria-label="Account menu"
-            title={activeUser.name}
+            title={hideAccountDetails ? "Account menu" : activeUser.name}
           >
             <Avatar className="size-8 rounded-lg" aria-hidden="true">
-              <AvatarImage src={activeUser.avatar || undefined} alt="" />
-              <AvatarFallback>{getInitials(activeUser.name)}</AvatarFallback>
+              {!hideAccountDetails && <AvatarImage src={activeUser.avatar || undefined} alt="" />}
+              <AvatarFallback>
+                {hideAccountDetails ? <UserRound aria-hidden="true" /> : getInitials(activeUser.name)}
+              </AvatarFallback>
             </Avatar>
           </Button>
         </DropdownMenuTrigger>
@@ -67,7 +72,7 @@ export function AccountSwitcher({
             signOutDialog.handleMenuCloseAutoFocus(event);
           }}
         >
-          {users.map((user) => (
+          {users.map((user, index) => (
             <DropdownMenuItem
               key={user.id}
               className={cn("p-0", user.id === activeUser.id && "bg-accent/50")}
@@ -76,12 +81,16 @@ export function AccountSwitcher({
             >
               <div className="flex w-full items-center gap-2 px-1 py-1.5">
                 <Avatar className="size-9 rounded-lg">
-                  <AvatarImage src={user.avatar || undefined} alt={user.name} />
-                  <AvatarFallback>{getInitials(user.name)}</AvatarFallback>
+                  {!hideAccountDetails && <AvatarImage src={user.avatar || undefined} alt={user.name} />}
+                  <AvatarFallback>
+                    {hideAccountDetails ? <UserRound aria-hidden="true" /> : getInitials(user.name)}
+                  </AvatarFallback>
                 </Avatar>
                 <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-semibold">{user.name}</span>
-                  <span className="truncate text-xs capitalize">{user.role}</span>
+                  <span className="truncate font-semibold">
+                    {hideAccountDetails ? `Account${users.length > 1 ? ` ${index + 1}` : ""}` : user.name}
+                  </span>
+                  {!hideAccountDetails && <span className="truncate text-xs capitalize">{user.role}</span>}
                 </div>
                 <span
                   className={cn(
@@ -95,6 +104,13 @@ export function AccountSwitcher({
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />
+          <DropdownMenuCheckboxItem
+            checked={hideAccountDetails}
+            onCheckedChange={setHideAccountDetails}
+            onSelect={(event) => event.preventDefault()}
+          >
+            Hide account details in menus
+          </DropdownMenuCheckboxItem>
           <SessionExpiryLabel />
           <DropdownMenuItem onSelect={passwordDialog.openFromMenu}>
             <KeyRound />

@@ -16,6 +16,7 @@ function compile(path) {
 }
 const compiled = compile("../src/lib/auth.ts");
 const currentUserHook = compile("../src/hooks/use-current-user.ts");
+const hideAccountDetailsHook = compile("../src/hooks/use-hide-account-details.ts");
 const accountSwitcher = compile("../src/app/(main)/_components/sidebar/account-switcher.tsx");
 const signOutDialog = compile("../src/app/(main)/_components/sidebar/sign-out-dialog.tsx");
 
@@ -222,6 +223,7 @@ function findElement(element, matches) {
 test("the account menu keeps its selection by ID and displays the latest details for that ID", () => {
   const exports = {};
   let selection;
+  let hideAccountDetails = false;
   let signOutPromptOpened = false;
   const imports = {
     react: {
@@ -231,15 +233,19 @@ test("the account menu keeps its selection by ID and displays the latest details
       },
     },
     "react/jsx-runtime": jsxRuntime,
-    "lucide-react": { Check: "svg", KeyRound: "svg", LogOut: "svg" },
+    "lucide-react": { Check: "svg", KeyRound: "svg", LogOut: "svg", UserRound: "svg" },
     "@/components/ui/avatar": { Avatar: "span", AvatarFallback: "strong", AvatarImage: "img" },
     "@/components/ui/button": { Button: "button" },
     "@/components/ui/dropdown-menu": {
       DropdownMenu: "div",
+      DropdownMenuCheckboxItem: "menuitemcheckbox",
       DropdownMenuContent: "div",
       DropdownMenuItem: "menuitem",
       DropdownMenuSeparator: "hr",
       DropdownMenuTrigger: "div",
+    },
+    "@/hooks/use-hide-account-details": {
+      useHideAccountDetails: () => [hideAccountDetails, (hidden) => (hideAccountDetails = hidden)],
     },
     "@/lib/auth": { auth: { clearToken: () => assert.fail("selecting a display account must not clear the session") } },
     "@/lib/utils": {
@@ -291,8 +297,88 @@ test("the account menu keeps its selection by ID and displays the latest details
   assert.equal(trigger(next).props.title, updatedSecond.name);
   assert.equal(row(next, updatedSecond.name).props["aria-current"], "true");
   assert.equal(row(next, updatedFirst.name).props["aria-current"], undefined);
+
+  const toggle = (view) => findElement(view, (element) => element.type === "menuitemcheckbox");
+  toggle(next).props.onCheckedChange(true);
+  const masked = render([
+    { ...updatedFirst, avatar: "/fixture-first-avatar.png" },
+    { ...updatedSecond, avatar: "/fixture-second-avatar.png" },
+  ]);
+  assert.equal(trigger(masked).props.title, "Account menu");
+  assert.equal(row(masked, updatedSecond.name), undefined);
+  assert.equal(row(masked, "Account 2").props["aria-current"], "true");
+  assert.equal(
+    findElement(masked, (element) => element.type === "img" || element.props.children === "operator"),
+    undefined,
+  );
+  assert.equal(toggle(masked).props.checked, true);
+  toggle(masked).props.onCheckedChange(false);
+  assert.equal(trigger(render([updatedFirst, updatedSecond])).props.title, updatedSecond.name);
+
   assert.equal(trigger(render([updatedFirst])).props.title, updatedFirst.name);
   assert.equal(render([]), null);
+});
+
+test("the account detail preference reloads, syncs storage changes, and works in the current tab without storage writes", () => {
+  const setting = "superartex-hide-account-details";
+  const values = new Map([[setting, "true"]]);
+  const events = new EventTarget();
+  const exports = {};
+  let snapshot;
+  let cleanup;
+  const localStorage = {
+    setItem(name, value) {
+      values.set(name, value);
+    },
+  };
+  const imports = {
+    react: {
+      useSyncExternalStore(subscribe, getSnapshot, serverSnapshot) {
+        assert.equal(serverSnapshot(), false);
+        const refresh = () => (snapshot = getSnapshot());
+        cleanup = subscribe(refresh);
+        return refresh();
+      },
+    },
+    "@/lib/local-storage.client": { getLocalStorageValue: (name) => values.get(name) ?? null },
+  };
+  runInNewContext(hideAccountDetailsHook, {
+    exports,
+    require: (name) => imports[name],
+    Event,
+    window: Object.assign(events, { localStorage }),
+  });
+  const [initial, change] = exports.useHideAccountDetails();
+  assert.equal(initial, true);
+  change(false);
+  assert.equal(values.get(setting), "false");
+  assert.equal(snapshot, false);
+
+  localStorage.setItem = () => {
+    throw new Error("synthetic storage write failure");
+  };
+  change(true);
+  assert.equal(values.get(setting), "false");
+  assert.equal(snapshot, true);
+
+  const storageChange = (key, storageArea = localStorage) =>
+    events.dispatchEvent(Object.assign(new Event("storage"), { key, storageArea }));
+  storageChange(setting, {});
+  assert.equal(snapshot, true);
+  storageChange("unrelated");
+  assert.equal(snapshot, true);
+  storageChange(setting);
+  assert.equal(snapshot, false);
+  values.set(setting, "true");
+  events.dispatchEvent(new Event("pageshow"));
+  assert.equal(snapshot, true);
+  values.clear();
+  storageChange(null);
+  assert.equal(snapshot, false);
+  cleanup();
+  values.set(setting, "true");
+  storageChange(setting);
+  assert.equal(snapshot, false);
 });
 
 test("the sign-out confirmation restores idle focus on cancellation and clears the session once on confirmation", () => {
