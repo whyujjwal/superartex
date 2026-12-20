@@ -20,6 +20,7 @@ const compiled = ts.transpileModule(readFileSync(source, "utf8"), {
 const start = 1_800_000_000_000;
 const minute = 60_000;
 const zoneKey = "superartex-session-expiry-time-zone";
+const clockKey = "superartex-session-expiry-clock-format";
 const reminderKey = "superartex-session-expiry-reminder-minutes";
 
 function mount(initialExpiry, copied = true, stored = new Map()) {
@@ -33,13 +34,17 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
   let now = start;
   let scheduled;
   let onSessionChange;
+  let clockWriteBlocked = false;
   const writes = [];
   const feedback = [];
   class HTMLElement {}
   const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
   const localStorage = {
     getItem: (key) => stored.get(key) ?? null,
-    setItem: (key, value) => stored.set(key, value),
+    setItem(key, value) {
+      if (key === clockKey && clockWriteBlocked) throw new Error("synthetic preference write failure");
+      stored.set(key, value);
+    },
   };
   const window = Object.assign(new EventTarget(), {
     localStorage,
@@ -119,6 +124,7 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     exports,
     require: (name) => imports[name],
     Date: { now: () => now },
+    Event,
     window,
     document,
     HTMLElement,
@@ -134,6 +140,11 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     writes,
     feedback,
     timeZoneCheckbox: () => render().props.children.find((child) => child.type === "menuitemcheckbox")?.props,
+    clockCheckbox: () =>
+      render().props.children.find((child) => child.props.children === "Use 24-hour clock for sign-in expiry")?.props,
+    blockClockWrite() {
+      clockWriteBlocked = true;
+    },
     reminderMenu() {
       return render().props.children.find((child) => child.type === "submenu")?.props;
     },
@@ -173,6 +184,12 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     },
     unmount() {
       for (const { cleanup } of effects) cleanup?.();
+    },
+    reopen() {
+      for (const { cleanup } of effects) cleanup?.();
+      state.length = 0;
+      effects.length = 0;
+      render();
     },
   };
 }
@@ -271,6 +288,78 @@ test("the reminder menu offers three lead times and Off and follows another tab'
   stored.set(reminderKey, "invalid");
   second.storageChanged(reminderKey);
   assert.equal(group(second).value, "5");
+});
+
+test("the 24-hour clock uses midnight as 00:00 and stays independent of UTC, countdown, and copying", async () => {
+  const expiry = new Date("2027-01-16T00:09:00.000Z");
+  const formats = [];
+  expiry.toLocaleString = (_locale, options) => {
+    formats.push(options);
+    return Date.prototype.toLocaleString.call(expiry, "en-US", options);
+  };
+  const stored = new Map([[zoneKey, "utc"]]);
+  const first = mount(expiry, true, stored);
+  const second = mount(expiry, true, stored);
+  const reference = readLabel(first.render());
+  const displayed = (view) => view.props.children[0].props.children[1].props.children;
+
+  const checkbox = first.clockCheckbox();
+  assert.equal(checkbox?.checked, false);
+  assert.equal(formats.at(-1).hourCycle, undefined);
+  assert.match(displayed(first.render()), /12:09\s+AM/);
+  const selection = new Event("menu.itemSelect", { cancelable: true });
+  checkbox.onSelect(selection);
+  assert.equal(selection.defaultPrevented, true);
+  checkbox.onCheckedChange(true);
+
+  assert.equal(stored.get(clockKey), "24");
+  assert.equal(stored.get(zoneKey), "utc");
+  assert.equal(first.clockCheckbox().checked, true);
+  assert.equal(formats.at(-1).hourCycle, "h23");
+  assert.equal(formats.at(-1).timeZone, "UTC");
+  assert.match(displayed(first.render()), /00:09/);
+  assert.deepEqual(readLabel(first.render()), reference);
+  const copyTrigger = await first.activateCopy();
+  assert.deepEqual(first.writes, [[expiry.toISOString(), copyTrigger]]);
+
+  first.timeZoneCheckbox().onCheckedChange(false);
+  assert.equal(first.clockCheckbox().checked, true);
+  assert.equal(formats.at(-1).timeZone, undefined);
+  assert.equal(formats.at(-1).hourCycle, "h23");
+  assert.equal(stored.get(clockKey), "24");
+  assert.equal(mount(expiry, true, stored).clockCheckbox().checked, true);
+
+  second.storageChanged(clockKey, {});
+  second.storageChanged(zoneKey);
+  assert.equal(second.clockCheckbox().checked, false);
+  second.storageChanged(clockKey);
+  assert.equal(second.clockCheckbox().checked, true);
+  stored.set(clockKey, "unknown");
+  second.storageChanged(clockKey);
+  assert.equal(second.clockCheckbox().checked, false);
+  first.clockCheckbox().onCheckedChange(false);
+  assert.equal(stored.get(clockKey), "locale");
+  assert.equal(first.clockCheckbox().checked, false);
+});
+
+test("the 24-hour choice survives menu reopen when its storage write fails", () => {
+  const expiry = new Date(start + 5 * minute);
+  const stored = new Map();
+  const label = mount(expiry, true, stored);
+  label.blockClockWrite();
+  label.clockCheckbox().onCheckedChange(true);
+  assert.equal(label.clockCheckbox().checked, true);
+  assert.equal(stored.has(clockKey), false);
+  label.reopen();
+  assert.equal(label.clockCheckbox().checked, true);
+  stored.clear();
+  label.storageChanged(null);
+  assert.equal(label.clockCheckbox().checked, false);
+
+  label.unmount();
+  stored.set(clockKey, "24");
+  label.storageChanged(clockKey);
+  assert.equal(label.clockCheckbox().checked, false);
 });
 
 test("the account menu shows time remaining alongside the exact session expiry", () => {

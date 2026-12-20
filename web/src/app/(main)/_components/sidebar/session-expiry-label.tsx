@@ -28,6 +28,9 @@ import { copyText } from "@/lib/utils";
 const SECOND_MS = 1_000;
 const MINUTE_MS = 60_000;
 const TIME_ZONE_STORAGE_KEY = "superartex-session-expiry-time-zone";
+const CLOCK_FORMAT_STORAGE_KEY = "superartex-session-expiry-clock-format";
+const CLOCK_FORMAT_CHANGE_EVENT = "superartex-session-expiry-clock-format-changed";
+let clockFormatOverride: boolean | undefined;
 
 function getTimeLeft(milliseconds: number): { text: string; nextUpdateIn?: number } {
   if (milliseconds <= 0) return { text: "Expired" };
@@ -53,6 +56,7 @@ function getTimeLeft(milliseconds: number): { text: string; nextUpdateIn?: numbe
 export function SessionExpiryLabel() {
   const [session, setSession] = useState<{ expiry: Date; timeLeft: string } | null>(null);
   const [showUtc, setShowUtc] = useState(false);
+  const [use24HourClock, setUse24HourClock] = useState(false);
   const [reminder, setReminder] = useState<string>(DEFAULT_SESSION_EXPIRY_REMINDER);
 
   useEffect(() => {
@@ -70,19 +74,33 @@ export function SessionExpiryLabel() {
       setShowUtc(getLocalStorageValue(TIME_ZONE_STORAGE_KEY) === "utc");
     }
 
+    function refreshClockFormat() {
+      setUse24HourClock(clockFormatOverride ?? getLocalStorageValue(CLOCK_FORMAT_STORAGE_KEY) === "24");
+    }
+
     function handleStorage(event: StorageEvent) {
-      if (event.key !== TIME_ZONE_STORAGE_KEY && event.key !== null) return;
+      if (event.key !== TIME_ZONE_STORAGE_KEY && event.key !== CLOCK_FORMAT_STORAGE_KEY && event.key !== null) return;
       try {
         if (event.storageArea !== window.localStorage) return;
       } catch {
         return;
       }
-      refreshTimeZone();
+
+      if (event.key !== CLOCK_FORMAT_STORAGE_KEY) refreshTimeZone();
+      if (event.key !== TIME_ZONE_STORAGE_KEY) {
+        clockFormatOverride = undefined;
+        refreshClockFormat();
+      }
     }
 
     refreshTimeZone();
+    refreshClockFormat();
+    window.addEventListener(CLOCK_FORMAT_CHANGE_EVENT, refreshClockFormat);
     window.addEventListener("storage", handleStorage);
-    return () => window.removeEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener(CLOCK_FORMAT_CHANGE_EVENT, refreshClockFormat);
+      window.removeEventListener("storage", handleStorage);
+    };
   }, []);
 
   useEffect(() => {
@@ -123,6 +141,16 @@ export function SessionExpiryLabel() {
     setLocalStorageValue(TIME_ZONE_STORAGE_KEY, checked ? "utc" : "local");
   }
 
+  function changeClockFormat(checked: boolean) {
+    try {
+      window.localStorage.setItem(CLOCK_FORMAT_STORAGE_KEY, checked ? "24" : "locale");
+      clockFormatOverride = undefined;
+    } catch {
+      clockFormatOverride = checked;
+    }
+    window.dispatchEvent(new Event(CLOCK_FORMAT_CHANGE_EVENT));
+  }
+
   async function copyExpiry(event: Event) {
     event.preventDefault();
     const trigger = event.currentTarget;
@@ -149,7 +177,8 @@ export function SessionExpiryLabel() {
             year: "numeric",
             month: "short",
             day: "numeric",
-            hour: "numeric",
+            hour: use24HourClock ? "2-digit" : "numeric",
+            hourCycle: use24HourClock ? "h23" : undefined,
             minute: "2-digit",
             timeZone: showUtc ? "UTC" : undefined,
             timeZoneName: "short",
@@ -163,6 +192,13 @@ export function SessionExpiryLabel() {
         onSelect={(event) => event.preventDefault()}
       >
         Show sign-in expiry in UTC
+      </DropdownMenuCheckboxItem>
+      <DropdownMenuCheckboxItem
+        checked={use24HourClock}
+        onCheckedChange={changeClockFormat}
+        onSelect={(event) => event.preventDefault()}
+      >
+        Use 24-hour clock for sign-in expiry
       </DropdownMenuCheckboxItem>
       <DropdownMenuItem onSelect={(event) => void copyExpiry(event)}>Copy sign-in expiry (UTC)</DropdownMenuItem>
       <DropdownMenuSub>
