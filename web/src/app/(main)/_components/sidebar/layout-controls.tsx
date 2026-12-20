@@ -3,6 +3,7 @@
 import {
   type DragEvent,
   type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
   useId,
@@ -70,6 +71,7 @@ import { downloadAppearanceJson } from "./download-appearance-json";
 import { PasteAppearanceJson } from "./paste-appearance-json";
 
 const appearanceKeys = Object.keys(PREFERENCE_DEFAULTS) as PreferenceKey[];
+const settingControlSelector = '[role="combobox"], [role="radio"][aria-checked="true"]';
 const SAVED_APPEARANCE_KEY = "superartex-saved-appearance";
 const SAVED_APPEARANCE_METADATA_KEY = "superartex-saved-appearance-meta";
 const MAX_SAVED_APPEARANCE_NAME_LENGTH = 60;
@@ -221,6 +223,7 @@ export function LayoutControls() {
   const restoreDefaultsButton = useRef<HTMLButtonElement>(null);
   const settingsFilterInput = useRef<HTMLInputElement>(null);
   const settingsRows = useRef<HTMLDivElement>(null);
+  const filterJumpTarget = useRef<HTMLElement>(null);
   const changedOnlyFilter = useRef<HTMLButtonElement>(null);
   const focusAfterSelect = useRef<PreferenceKey | null>(null);
   const focusAfterSettingChange = useRef<SettingResetSnapshot & { row: Element }>(null);
@@ -251,6 +254,8 @@ export function LayoutControls() {
   const matchesFilter = (key: PreferenceKey) =>
     matchesAppearanceFilter(key, filter) && (!showChangedOnly || isChanged(key));
   const matchingSettingsCount = appearanceKeys.filter(matchesFilter).length;
+  const filterJumpHintId = matchingSettingsCount > 0 ? `${appearanceId}-filter-jump-hint` : undefined;
+  const filterJumpHint = "Press Down Arrow to focus the first visible setting.";
   let emptyMessage = "No appearance settings match.";
   if (showChangedOnly) {
     emptyMessage = filter ? "No changed appearance settings match." : "All appearance settings are at their defaults.";
@@ -320,13 +325,49 @@ export function LayoutControls() {
     const pending = focusAfterSettingChange.current;
     if (!pending || appearance[pending.key] !== pending.value) return;
     focusAfterSettingChange.current = null;
-    const control = pending.row.querySelector<HTMLElement>('[role="combobox"], [role="radio"][aria-checked="true"]');
+    const control = pending.row.querySelector<HTMLElement>(settingControlSelector);
     (control ?? settingsFilterInput.current)?.focus();
   }, [appearance]);
 
   const clearSettingsFilter = () => {
     setSettingsFilter("");
     settingsFilterInput.current?.focus();
+  };
+
+  const handleSettingsFilterKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (
+      event.key !== "ArrowDown" ||
+      event.defaultPrevented ||
+      event.repeat ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229
+    ) {
+      return;
+    }
+
+    const row = settingsRows.current?.querySelector(":scope > [data-appearance-setting]:not([hidden])");
+    const control = row?.querySelector<HTMLElement>(settingControlSelector);
+    if (!control) return;
+    event.preventDefault();
+    event.stopPropagation();
+    filterJumpTarget.current = control;
+    control.focus();
+  };
+
+  const preventFilterJumpRepeat = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowDown" || event.target !== filterJumpTarget.current) return;
+    if (!event.repeat) {
+      filterJumpTarget.current = null;
+      return;
+    }
+
+    // A held jump key can otherwise open the select or move within the radio group.
+    event.preventDefault();
+    event.stopPropagation();
   };
 
   const saveAppearancePreference = (key: PreferenceKey, value: string) => {
@@ -896,6 +937,7 @@ export function LayoutControls() {
           setIsImportDragOver(false);
           setSettingsFilter("");
           setShowChangedOnly(false);
+          filterJumpTarget.current = null;
           focusAfterSelect.current = null;
           focusAfterSettingChange.current = null;
         }
@@ -919,6 +961,13 @@ export function LayoutControls() {
         className="max-h-(--radix-popover-content-available-height) max-w-(--radix-popover-content-available-width) overflow-y-auto"
         aria-labelledby={`${appearanceId}-title`}
         onEscapeKeyDown={handlePreferencesEscape}
+        onKeyDownCapture={preventFilterJumpRepeat}
+        onKeyUpCapture={(event) => {
+          if (event.key === "ArrowDown") filterJumpTarget.current = null;
+        }}
+        onBlurCapture={(event) => {
+          if (event.target === filterJumpTarget.current) filterJumpTarget.current = null;
+        }}
       >
         <div className="flex flex-col gap-5">
           <div className="space-y-1.5">
@@ -940,7 +989,11 @@ export function LayoutControls() {
                 placeholder="Name or option"
                 className="appearance-none pe-9 [&::-webkit-search-cancel-button]:hidden"
                 value={settingsFilter}
+                aria-describedby={filterJumpHintId}
+                aria-keyshortcuts={filterJumpHintId ? "ArrowDown" : undefined}
+                title={filterJumpHintId ? filterJumpHint : undefined}
                 onChange={(event) => setSettingsFilter(event.currentTarget.value)}
+                onKeyDown={handleSettingsFilterKeyDown}
               />
               {settingsFilter && (
                 <Button
@@ -956,6 +1009,11 @@ export function LayoutControls() {
                 </Button>
               )}
             </div>
+            {filterJumpHintId && (
+              <span id={filterJumpHintId} className="sr-only">
+                {filterJumpHint}
+              </span>
+            )}
             <div className="flex items-center gap-2 pt-2">
               <Checkbox
                 id={`${appearanceId}-changed-only`}
