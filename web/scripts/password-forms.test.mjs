@@ -1083,15 +1083,13 @@ test("Terms text size is a separate browser preference and retains scroll-based 
   await setImmediate();
   form.byId("agree-terms-link").onClick();
 
-  const toggle = (view) =>
-    findElement(view.render(), (element) => element.props.children === "Larger Terms text")?.props;
+  const textSize = (view = form) => view.byId("login-terms-text-size");
   const terms = () => form.byId("login-terms-text");
   const progress = () => findElement(form.render(), (element) => element.type === "progress").props.value;
   const agree = () =>
     findElement(form.render(), (element) => element.props.children === "I have read and agree to all the terms").props;
-  assert.equal(toggle(form)?.type, "button");
-  assert.equal(toggle(form)["aria-pressed"], false);
-  assert.equal(toggle(form)["aria-controls"], "login-terms-text");
+  assert.equal(textSize().value, "standard");
+  assert.equal(textSize()["aria-controls"], "login-terms-text");
   assert.match(terms().className, /\btext-sm\b/);
 
   const handlers = new Map();
@@ -1105,11 +1103,14 @@ test("Terms text size is a separate browser preference and retains scroll-based 
   };
   const unmountTerms = terms().ref(scrollBox);
   assert.equal(progress(), 50);
-  toggle(form).onClick();
-  assert.equal(toggle(form)["aria-pressed"], true);
+  textSize().onChange({ currentTarget: { value: "large" } });
+  assert.equal(textSize().value, "large");
   assert.match(terms().className, /\btext-lg\b/);
+  textSize().onChange({ currentTarget: { value: "extra-large" } });
+  assert.equal(textSize().value, "extra-large");
+  assert.match(terms().className, /\btext-2xl\b/);
   assert.equal(scrollBox.scrollTop, 400);
-  assert.deepEqual([...localPreferences], [["superartex_terms_large_text", "true"]]);
+  assert.deepEqual([...localPreferences], [["superartex_terms_text_size", "extra-large"]]);
   scrollBox.scrollHeight = 1_200;
   form.resize();
   assert.equal(progress(), 40);
@@ -1120,13 +1121,21 @@ test("Terms text size is a separate browser preference and retains scroll-based 
   unmountTerms();
 
   form.byId("agree-terms-link").onClick();
-  assert.equal(toggle(form)["aria-pressed"], true);
+  assert.equal(textSize().value, "extra-large");
   assert.equal(agree().disabled, true);
   const reloaded = signInForm();
   reloaded.render();
   await setImmediate();
   reloaded.byId("agree-terms-link").onClick();
-  assert.equal(toggle(reloaded)["aria-pressed"], true);
+  assert.equal(textSize(reloaded).value, "extra-large");
+
+  localPreferences.clear();
+  localPreferences.set("superartex_terms_large_text", "true");
+  reloaded.byId("agree-terms-link").onClick();
+  assert.equal(textSize(reloaded).value, "large");
+  textSize(reloaded).onChange({ currentTarget: { value: "standard" } });
+  reloaded.byId("agree-terms-link").onClick();
+  assert.equal(textSize(reloaded).value, "standard");
   assert.deepEqual(form.calls, []);
 });
 

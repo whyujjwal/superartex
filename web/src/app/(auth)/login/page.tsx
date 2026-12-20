@@ -36,9 +36,17 @@ type CredentialError = { message: string; focusRevision: number | null };
 const PASSWORD_ERROR_ID = "login-password-error";
 const TERMS_TITLE = "SUPERARTEX Terms of Use and Disclaimer";
 const TERMS_VERSION = "Version v1.1 · Effective 2026-10-11";
+const TERMS_TEXT_SIZE_KEY = "superartex_terms_text_size";
 const TERMS_LARGE_TEXT_KEY = "superartex_terms_large_text";
 const TERMS_TEXT_ID = "login-terms-text";
+const TERMS_TEXT_SIZE_ID = "login-terms-text-size";
 const TERMS_END_TOLERANCE = 8;
+const termsTextSizes = {
+  standard: { label: "Standard", className: "text-sm" },
+  large: { label: "Large", className: "text-lg" },
+  "extra-large": { label: "Extra large", className: "text-2xl" },
+};
+type TermsTextSize = keyof typeof termsTextSizes;
 const TERMS_ARTICLES = [
   "Article 1 · Definitions and Open-Source License",
   "Article 2 · Permitted Scope of Use",
@@ -49,6 +57,16 @@ const TERMS_ARTICLES = [
   "Article 7 · Disclaimer and Limitation of Liability",
   "Article 8 · Changes to the Terms and Final Interpretation",
 ];
+
+function isTermsTextSize(value: string | null): value is TermsTextSize {
+  return value !== null && Object.hasOwn(termsTextSizes, value);
+}
+
+function readTermsTextSize(): TermsTextSize {
+  const saved = getLocalStorageValue(TERMS_TEXT_SIZE_KEY);
+  if (isTermsTextSize(saved)) return saved;
+  return getLocalStorageValue(TERMS_LARGE_TEXT_KEY) === "true" ? "large" : "standard";
+}
 
 function TermsArticleHeading({ number, warning }: { number: number; warning?: boolean }) {
   return (
@@ -86,7 +104,7 @@ export default function LoginPage() {
   const [status, setStatus] = useState<StatusCheck>("checking");
   const [agreed, setAgreed] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
-  const [largerTermsText, setLargerTermsText] = useState(false);
+  const [termsTextSize, setTermsTextSize] = useState<TermsTextSize>("standard");
   const [readToEnd, setReadToEnd] = useState(false);
   const [termsScrollProgress, setTermsScrollProgress] = useState(0);
   const [selectedTermsArticle, setSelectedTermsArticle] = useState(0);
@@ -143,10 +161,10 @@ export default function LoginPage() {
     };
   }, []);
 
-  function toggleTermsTextSize() {
-    const larger = !largerTermsText;
-    setLargerTermsText(larger);
-    setLocalStorageValue(TERMS_LARGE_TEXT_KEY, String(larger));
+  function changeTermsTextSize(size: string) {
+    if (!isTermsTextSize(size)) return;
+    setTermsTextSize(size);
+    setLocalStorageValue(TERMS_TEXT_SIZE_KEY, size);
   }
 
   function jumpToTermsArticle() {
@@ -399,7 +417,7 @@ export default function LoginPage() {
                 setReadToEnd(false);
                 setTermsScrollProgress(0);
                 setSelectedTermsArticle(0);
-                setLargerTermsText(getLocalStorageValue(TERMS_LARGE_TEXT_KEY) === "true");
+                setTermsTextSize(readTermsTextSize());
                 setTermsOpen(true);
               }}
               className="cursor-pointer font-medium text-primary underline decoration-primary/45 underline-offset-4 hover:decoration-primary"
@@ -469,17 +487,24 @@ export default function LoginPage() {
                 {TERMS_VERSION} · Please read all the following terms in full before signing in
               </DialogDescription>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="aria-pressed:bg-muted"
-                  aria-controls={TERMS_TEXT_ID}
-                  aria-pressed={largerTermsText}
-                  onClick={toggleTermsTextSize}
-                >
-                  Larger Terms text
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Label htmlFor={TERMS_TEXT_SIZE_ID} className="text-xs">
+                    Terms text size
+                  </Label>
+                  <NativeSelect
+                    id={TERMS_TEXT_SIZE_ID}
+                    size="sm"
+                    aria-controls={TERMS_TEXT_ID}
+                    value={termsTextSize}
+                    onChange={(event) => changeTermsTextSize(event.currentTarget.value)}
+                  >
+                    {Object.entries(termsTextSizes).map(([size, { label }]) => (
+                      <NativeSelectOption key={size} value={size}>
+                        {label}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </div>
                 <div className="flex min-w-0 max-w-full items-center gap-2">
                   <NativeSelect
                     className="min-w-0 max-w-52"
@@ -522,7 +547,7 @@ export default function LoginPage() {
             tabIndex={0}
             className={cn(
               "max-h-[60vh] space-y-5 overflow-y-auto px-6 py-5 text-muted-foreground leading-relaxed focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2",
-              largerTermsText ? "text-lg" : "text-sm",
+              termsTextSizes[termsTextSize].className,
             )}
           >
             <p className="rounded-lg border bg-muted/40 p-3 text-foreground/80">
