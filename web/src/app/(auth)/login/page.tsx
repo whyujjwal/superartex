@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowRight, ShieldCheck } from "lucide-react";
 import { flushSync } from "react-dom";
 
+import { ThemeSwitcher } from "@/components/theme-switcher";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -535,6 +536,7 @@ export default function LoginPage() {
                     Go
                   </Button>
                 </div>
+                <ThemeSwitcher className="size-7 shrink-0" />
               </div>
             </div>
           </DialogHeader>

@@ -115,6 +115,7 @@ function fixture({
     "next/navigation": { useRouter: () => router },
     "lucide-react": { AlertTriangle: "svg", ArrowRight: "svg", Eye: "svg", EyeOff: "svg", ShieldCheck: "svg" },
     sonner: { toast: { success: (message) => toasts.push(message), error: (message) => toasts.push(message) } },
+    "@/components/theme-switcher": { ThemeSwitcher: "button" },
     "@/components/ui/button": { Button: "button" },
     "@/components/ui/checkbox": { Checkbox: "input" },
     "@/components/ui/input": { Input: "input" },
