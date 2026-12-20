@@ -4,9 +4,12 @@ import { toast } from "sonner";
 
 import { auth } from "@/lib/auth";
 import {
+  getPendingSessionExpirySnooze,
   getSessionExpiryReminder,
   getSessionExpirySnooze,
   onSessionExpiryReminderChange,
+  type PendingSessionExpirySnooze,
+  setPendingSessionExpirySnooze,
 } from "@/lib/session-expiry-reminder.client";
 
 const MINUTE_MS = 60_000;
@@ -24,7 +27,7 @@ export function SessionExpiryNotice() {
   useEffect(() => {
     let token: string | null = null;
     let warned = false;
-    let snoozeUntil = 0;
+    let pendingSnooze: PendingSessionExpirySnooze | null = null;
     let warningId: ReturnType<typeof toast.warning> | undefined;
     let warningPreference: SnoozeMinutes | undefined;
     let warningSnooze: SnoozeMinutes | undefined;
@@ -33,6 +36,26 @@ export function SessionExpiryNotice() {
     function clearWarning() {
       if (warningId !== undefined) toast.dismiss(warningId);
       warningId = undefined;
+    }
+
+    function clearSnooze() {
+      if (pendingSnooze && getPendingSessionExpirySnooze() === pendingSnooze) {
+        setPendingSessionExpirySnooze(null);
+      }
+      pendingSnooze = null;
+    }
+
+    function snoozeWarning(until: number) {
+      const pending = {
+        until,
+        resume() {
+          if (pendingSnooze !== pending || auth.getToken() !== token) return;
+          clearSnooze();
+          checkExpiry();
+        },
+      };
+      pendingSnooze = pending;
+      setPendingSessionExpirySnooze(pending);
     }
 
     function showWarning(remaining: number, preferred: SnoozeMinutes) {
@@ -82,7 +105,7 @@ export function SessionExpiryNotice() {
                 // Sonner closes the current warning after a successful action.
                 warningId = undefined;
                 warned = false;
-                snoozeUntil = now + Number(shownSnooze) * MINUTE_MS;
+                snoozeWarning(now + Number(shownSnooze) * MINUTE_MS);
                 checkExpiry();
               },
             }
@@ -97,7 +120,7 @@ export function SessionExpiryNotice() {
       if (reminder === "off") {
         clearWarning();
         warned = false;
-        snoozeUntil = 0;
+        clearSnooze();
         return;
       }
 
@@ -106,7 +129,7 @@ export function SessionExpiryNotice() {
         clearWarning();
         token = currentToken;
         warned = false;
-        snoozeUntil = 0;
+        clearSnooze();
       }
 
       const now = Date.now();
@@ -115,10 +138,11 @@ export function SessionExpiryNotice() {
       if (remaining <= 0) {
         clearWarning();
         warned = true;
-        snoozeUntil = 0;
+        clearSnooze();
         return;
       }
-      const warningAt = Math.max(expiry - Number(reminder) * MINUTE_MS, snoozeUntil);
+      if (pendingSnooze && now >= pendingSnooze.until) clearSnooze();
+      const warningAt = Math.max(expiry - Number(reminder) * MINUTE_MS, pendingSnooze?.until ?? 0);
       if (warningId !== undefined && now < warningAt) {
         clearWarning();
         warned = false;
@@ -128,14 +152,14 @@ export function SessionExpiryNotice() {
       const preferredSnooze = getSessionExpirySnooze();
       if (!warned && now >= warningAt) {
         warned = true;
-        snoozeUntil = 0;
         showWarning(remaining, preferredSnooze);
       } else if (warningId !== undefined && warningPreference !== preferredSnooze) {
         showWarning(remaining, preferredSnooze);
       }
 
       const delay = warned ? remaining : warningAt - now;
-      timer = window.setTimeout(checkExpiry, Math.min(delay, remaining, MAX_TIMEOUT_MS));
+      const snoozeDelay = pendingSnooze ? pendingSnooze.until - now : remaining;
+      timer = window.setTimeout(checkExpiry, Math.min(delay, snoozeDelay, remaining, MAX_TIMEOUT_MS));
     }
 
     const unsubscribe = auth.onCrossTabSessionChange(checkExpiry);
@@ -151,6 +175,7 @@ export function SessionExpiryNotice() {
       window.removeEventListener("pageshow", checkExpiry);
       window.clearTimeout(timer);
       clearWarning();
+      clearSnooze();
     };
   }, []);
 

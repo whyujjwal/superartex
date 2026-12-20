@@ -112,6 +112,7 @@ function mount({
     notices,
     dismissals,
     timers,
+    pendingSnooze: reminder.getPendingSessionExpirySnooze,
     changeReminder: reminder.setSessionExpiryReminder,
     changeSnooze: reminder.setSessionExpirySnooze,
     updateStoredReminder(value) {
@@ -319,6 +320,39 @@ test("snooze waits a minute and closing the next warning stays permanent", () =>
   assert.equal(fixture.notices.length, 2);
 });
 
+test("resuming a live snooze returns the warning immediately without changing the next snooze", () => {
+  const fixture = mount({ expiry: now + 10 * minute, reminderMinutes: "15", snoozeMinutes: "5" });
+  assert.equal(fixture.pendingSnooze(), null);
+  assert.equal(fixture.clickSnooze().defaultPrevented, false);
+  const pending = fixture.pendingSnooze();
+  assert.equal(pending.until, now + 5 * minute);
+
+  pending.resume();
+  assert.equal(fixture.notices.length, 2);
+  assert.equal(fixture.notices[1].options.action.label, "Snooze 5 minutes");
+  assert.equal(fixture.pendingSnooze(), null);
+  assert.equal(fixture.clickSnooze().defaultPrevented, false);
+  pending.resume();
+  assert.equal(fixture.pendingSnooze().until, now + 5 * minute);
+  assert.equal(fixture.notices.length, 2);
+  fixture.advance(now + 5 * minute);
+  assert.equal(fixture.notices.length, 3);
+  assert.equal(fixture.pendingSnooze(), null);
+});
+
+test("the resume action expires when a changed reminder lead moves the next warning later", () => {
+  const fixture = mount({ expiry: now + 10 * minute, reminderMinutes: "15" });
+  assert.equal(fixture.clickSnooze().defaultPrevented, false);
+  fixture.changeReminder("5");
+  fixture.advance(now + minute - 1);
+  assert.equal(fixture.pendingSnooze().until, now + minute);
+  fixture.advance(now + minute);
+  assert.equal(fixture.pendingSnooze(), null);
+  assert.equal(fixture.notices.length, 1);
+  fixture.advance(now + 5 * minute);
+  assert.equal(fixture.notices.length, 2);
+});
+
 test("snooze requires a full extra minute before expiry, including at activation", () => {
   const tooShort = mount({ expiry: now + 2 * minute - 1 });
   assert.equal(tooShort.notices[0].options.action, undefined);
@@ -410,14 +444,19 @@ test("changing snooze preferences updates a visible warning and invalidates its 
 test("a replacement or unmount clears the snooze for the previous token", () => {
   const fixture = mount({ expiry: now + 5 * minute });
   assert.equal(fixture.clickSnooze().defaultPrevented, false);
+  const oldSnooze = fixture.pendingSnooze();
   fixture.replace("synthetic-replacement", now + 4 * minute);
   assert.equal(fixture.notices.length, 2);
+  assert.equal(fixture.pendingSnooze(), null);
   assert.equal(fixture.clickSnooze(0).defaultPrevented, true);
   fixture.advance(now + minute);
   assert.equal(fixture.notices.length, 2);
 
   assert.equal(fixture.clickSnooze().defaultPrevented, false);
+  oldSnooze.resume();
+  assert.equal(fixture.pendingSnooze().until, now + 2 * minute);
   fixture.unmount();
+  assert.equal(fixture.pendingSnooze(), null);
   fixture.advance(now + 2 * minute);
   fixture.restore();
   assert.equal(fixture.notices.length, 2);

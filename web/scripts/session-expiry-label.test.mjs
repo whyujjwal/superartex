@@ -154,6 +154,10 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     reminderMenu() {
       return render().props.children.find((child) => child.type === "submenu")?.props;
     },
+    resumeItem() {
+      return render()?.props.children.find((child) => child?.props?.children === "Resume sign-in reminder")?.props;
+    },
+    setPendingSnooze: reminder.setPendingSessionExpirySnooze,
     storageChanged(key, storageArea = localStorage) {
       window.dispatchEvent(Object.assign(new Event("storage"), { key, storageArea }));
     },
@@ -325,6 +329,33 @@ test("the five-minute snooze preference syncs independently of reminder lead and
   assert.equal(checkbox(first).checked, false);
   first.storageChanged(snoozeKey);
   assert.equal(checkbox(first).checked, true);
+});
+
+test("the account menu offers Resume only during a snooze in its own tab", () => {
+  const expiry = new Date(start + 8 * minute);
+  const preferences = [
+    [reminderKey, "15"],
+    [snoozeKey, "5"],
+  ];
+  const stored = new Map(preferences);
+  const first = mount(expiry, true, stored);
+  const otherTab = mount(expiry, true, stored);
+  const snooze = {
+    until: start + 5 * minute,
+    resume: () => first.setPendingSnooze(null),
+  };
+  assert.equal(first.resumeItem(), undefined);
+  first.setPendingSnooze(snooze);
+  assert.equal(otherTab.resumeItem(), undefined);
+  first.reopen();
+  assert.equal(first.resumeItem().onSelect, snooze.resume);
+  first.resumeItem().onSelect();
+  assert.equal(first.resumeItem(), undefined);
+  assert.deepEqual([...stored], preferences);
+
+  first.setPendingSnooze(snooze);
+  first.advance(5 * minute);
+  assert.equal(first.resumeItem(), undefined);
 });
 
 test("the 24-hour clock uses midnight as 00:00 and stays independent of UTC, countdown, and copying", async () => {

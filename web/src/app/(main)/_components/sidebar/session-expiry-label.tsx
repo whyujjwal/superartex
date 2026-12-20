@@ -18,9 +18,12 @@ import { auth } from "@/lib/auth";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import {
   DEFAULT_SESSION_EXPIRY_REMINDER,
+  getPendingSessionExpirySnooze,
   getSessionExpiryReminder,
   getSessionExpirySnooze,
+  onPendingSessionExpirySnoozeChange,
   onSessionExpiryReminderChange,
+  type PendingSessionExpirySnooze,
   SESSION_EXPIRY_REMINDER_OPTIONS,
   setSessionExpiryReminder,
   setSessionExpirySnooze,
@@ -61,6 +64,7 @@ export function SessionExpiryLabel() {
   const [use24HourClock, setUse24HourClock] = useState(false);
   const [reminder, setReminder] = useState<string>(DEFAULT_SESSION_EXPIRY_REMINDER);
   const [useLongSnooze, setUseLongSnooze] = useState(false);
+  const [pendingSnooze, setPendingSnooze] = useState<PendingSessionExpirySnooze | null>(null);
 
   useEffect(() => {
     function refreshReminder() {
@@ -68,9 +72,17 @@ export function SessionExpiryLabel() {
       setUseLongSnooze(getSessionExpirySnooze() === "5");
     }
 
+    function refreshPendingSnooze() {
+      setPendingSnooze(getPendingSessionExpirySnooze());
+    }
     const unsubscribe = onSessionExpiryReminderChange(refreshReminder);
+    const unsubscribeSnooze = onPendingSessionExpirySnoozeChange(refreshPendingSnooze);
     refreshReminder();
-    return unsubscribe;
+    refreshPendingSnooze();
+    return () => {
+      unsubscribe();
+      unsubscribeSnooze();
+    };
   }, []);
 
   useEffect(() => {
@@ -226,6 +238,9 @@ export function SessionExpiryLabel() {
           </DropdownMenuSubContent>
         </DropdownMenuPortal>
       </DropdownMenuSub>
+      {pendingSnooze && pendingSnooze.until > Date.now() && (
+        <DropdownMenuItem onSelect={pendingSnooze.resume}>Resume sign-in reminder</DropdownMenuItem>
+      )}
     </>
   );
 }
