@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { PasswordInput } from "@/components/ui/password-input";
 import { api, LoginError } from "@/lib/api";
 import { auth } from "@/lib/auth";
@@ -36,6 +37,42 @@ const TERMS_TITLE = "SUPERARTEX Terms of Use and Disclaimer";
 const TERMS_VERSION = "Version v1.1 · Effective 2026-10-11";
 const TERMS_LARGE_TEXT_KEY = "superartex_terms_large_text";
 const TERMS_TEXT_ID = "login-terms-text";
+const TERMS_END_TOLERANCE = 8;
+const TERMS_ARTICLES = [
+  "Article 1 · Definitions and Open-Source License",
+  "Article 2 · Permitted Scope of Use",
+  "Article 3 · Prohibited Conduct",
+  "Article 4 · Intellectual Property",
+  "Article 5 · Data and Privacy",
+  "Article 6 · Compliance and Legal Liability",
+  "Article 7 · Disclaimer and Limitation of Liability",
+  "Article 8 · Changes to the Terms and Final Interpretation",
+];
+
+function TermsArticleHeading({ number, warning }: { number: number; warning?: boolean }) {
+  return (
+    <h4
+      id={`${TERMS_TEXT_ID}-article-${number}`}
+      tabIndex={-1}
+      className={cn(
+        "flex items-center gap-2 font-medium focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2",
+        warning ? "text-destructive" : "text-foreground",
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "flex size-5 items-center justify-center rounded-md font-semibold text-xs",
+          warning ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground",
+        )}
+      >
+        {number}
+      </span>
+      {warning && <AlertTriangle className="size-4" aria-hidden="true" />}
+      {TERMS_ARTICLES[number - 1]}
+    </h4>
+  );
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -50,6 +87,7 @@ export default function LoginPage() {
   const [largerTermsText, setLargerTermsText] = useState(false);
   const [readToEnd, setReadToEnd] = useState(false);
   const [termsScrollProgress, setTermsScrollProgress] = useState(0);
+  const [selectedTermsArticle, setSelectedTermsArticle] = useState(0);
   const termsBodyRef = useRef<HTMLElement>(null);
   const termsTriggerRef = useRef<HTMLButtonElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -72,7 +110,7 @@ export default function LoginPage() {
       const atEnd = range <= 0 || (top > 0 && range - top <= 1);
       setTermsScrollProgress(atEnd ? 100 : Math.floor((top / range) * 100));
       // Reaching the bottom unlocks agreement even after the reader scrolls back up.
-      if (terms.scrollTop + terms.clientHeight >= terms.scrollHeight - 8) setReadToEnd(true);
+      if (terms.scrollTop + terms.clientHeight >= terms.scrollHeight - TERMS_END_TOLERANCE) setReadToEnd(true);
     };
 
     terms.addEventListener("scroll", updateProgress, { passive: true });
@@ -92,6 +130,19 @@ export default function LoginPage() {
     const larger = !largerTermsText;
     setLargerTermsText(larger);
     setLocalStorageValue(TERMS_LARGE_TEXT_KEY, String(larger));
+  }
+
+  function jumpToTermsArticle() {
+    const terms = termsBodyRef.current;
+    const heading = terms?.querySelector<HTMLElement>(`#${TERMS_TEXT_ID}-article-${selectedTermsArticle}`);
+    if (!terms || !heading) return;
+
+    const offset = heading.getBoundingClientRect().top - terms.getBoundingClientRect().top - terms.clientTop;
+    const maxScroll = terms.scrollHeight - terms.clientHeight;
+    // Leave a little room to scroll when the final article fits within the bottom of the reader.
+    const limit = readToEnd ? maxScroll : Math.max(0, maxScroll - TERMS_END_TOLERANCE - 2);
+    terms.scrollTop = Math.min(terms.scrollTop + offset, limit);
+    heading.focus({ preventScroll: true });
   }
 
   function downloadTerms() {
@@ -304,6 +355,7 @@ export default function LoginPage() {
               onClick={() => {
                 setReadToEnd(false);
                 setTermsScrollProgress(0);
+                setSelectedTermsArticle(0);
                 setLargerTermsText(getLocalStorageValue(TERMS_LARGE_TEXT_KEY) === "true");
                 setTermsOpen(true);
               }}
@@ -364,17 +416,49 @@ export default function LoginPage() {
               <DialogDescription className="text-xs">
                 {TERMS_VERSION} · Please read all the following terms in full before signing in
               </DialogDescription>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="mt-2 aria-pressed:bg-muted"
-                aria-controls={TERMS_TEXT_ID}
-                aria-pressed={largerTermsText}
-                onClick={toggleTermsTextSize}
-              >
-                Larger Terms text
-              </Button>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="aria-pressed:bg-muted"
+                  aria-controls={TERMS_TEXT_ID}
+                  aria-pressed={largerTermsText}
+                  onClick={toggleTermsTextSize}
+                >
+                  Larger Terms text
+                </Button>
+                <div className="flex min-w-0 max-w-full items-center gap-2">
+                  <NativeSelect
+                    className="min-w-0 max-w-52"
+                    size="sm"
+                    aria-label="Jump to article"
+                    aria-controls={TERMS_TEXT_ID}
+                    value={selectedTermsArticle || ""}
+                    onChange={(event) => setSelectedTermsArticle(Number(event.currentTarget.value))}
+                  >
+                    <NativeSelectOption value="" disabled>
+                      Jump to article
+                    </NativeSelectOption>
+                    {TERMS_ARTICLES.map((article, index) => (
+                      <NativeSelectOption key={article} value={index + 1}>
+                        {article}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-label="Go to selected article"
+                    aria-controls={TERMS_TEXT_ID}
+                    disabled={!selectedTermsArticle}
+                    onClick={jumpToTermsArticle}
+                  >
+                    Go
+                  </Button>
+                </div>
+              </div>
             </div>
           </DialogHeader>
 
@@ -399,12 +483,7 @@ export default function LoginPage() {
             </p>
 
             <section className="space-y-1.5">
-              <h4 className="flex items-center gap-2 font-medium text-foreground">
-                <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
-                  1
-                </span>
-                Article 1 · Definitions and Open-Source License
-              </h4>
+              <TermsArticleHeading number={1} />
               <p className="pl-7">
                 This software (SUPERARTEX) is an open-source program released under the GNU Affero General Public License
                 v3.0 (AGPL-3.0). You may freely use, copy, modify, and distribute it under that license; however, any derivative work (including online services provided to third parties over a network) must likewise be open-sourced under
@@ -413,25 +492,14 @@ export default function LoginPage() {
             </section>
 
             <section className="space-y-1.5">
-              <h4 className="flex items-center gap-2 font-medium text-foreground">
-                <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
-                  2
-                </span>
-                Article 2 · Permitted Scope of Use
-              </h4>
+              <TermsArticleHeading number={2} />
               <p className="pl-7">
                 This software is a security-testing platform. You may use it for: personal study, code research, and technical verification in environments you set up yourself; security testing of systems you own; security testing of third-party systems when you hold the owner's explicit authorization; and testing within the written scope of a bug bounty or vulnerability disclosure program, in compliance with that program's rules of engagement. You are responsible for obtaining and keeping proof of authorization, for staying inside the authorized scope, and for the safety and proportionality of every action the software takes on your behalf.
               </p>
             </section>
 
             <section className="space-y-2">
-              <h4 className="flex items-center gap-2 font-medium text-destructive">
-                <span className="flex size-5 items-center justify-center rounded-md bg-destructive/10 text-xs font-semibold text-destructive">
-                  3
-                </span>
-                <AlertTriangle className="size-4" />
-                Article 3 · Prohibited Conduct
-              </h4>
+              <TermsArticleHeading number={3} warning />
               <ul className="ml-7 list-decimal space-y-1.5 rounded-lg border border-destructive/20 bg-destructive/5 p-3 pl-8 text-foreground/80 marker:text-destructive/70">
                 <li>
                   Strictly forbidden: scanning, probing, exploiting, or attacking any system whose owner has not explicitly authorized you to test it, or exceeding the authorized scope or a program's rules of engagement once granted;
@@ -443,12 +511,7 @@ export default function LoginPage() {
             </section>
 
             <section className="space-y-1.5">
-              <h4 className="flex items-center gap-2 font-medium text-foreground">
-                <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
-                  4
-                </span>
-                Article 4 · Intellectual Property
-              </h4>
+              <TermsArticleHeading number={4} />
               <p className="pl-7">
                 The copyright and related intellectual property of this software belong to the project authors and contributors, who grant
                 you the corresponding rights within the scope of the AGPL-3.0 license. Beyond the rights expressly granted by that license, this Statement grants you no other rights, expressly or by implication.
@@ -456,24 +519,14 @@ export default function LoginPage() {
             </section>
 
             <section className="space-y-1.5">
-              <h4 className="flex items-center gap-2 font-medium text-foreground">
-                <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
-                  5
-                </span>
-                Article 5 · Data and Privacy
-              </h4>
+              <TermsArticleHeading number={5} />
               <p className="pl-7">
                 This software is a self-deployable open-source program; the authors run no centralized service and neither collect nor upload your usage data. All data you generate, process, or touch while using it stays under your control, and you are responsible for its legality and security; any consequence of improper data handling is yours to bear.
               </p>
             </section>
 
             <section className="space-y-1.5">
-              <h4 className="flex items-center gap-2 font-medium text-foreground">
-                <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
-                  6
-                </span>
-                Article 6 · Compliance and Legal Liability
-              </h4>
+              <TermsArticleHeading number={6} />
               <p className="pl-7">
                 You must comply on your own with all laws and regulations of your country or region on cybersecurity, data security and personal-information protection, computer crime, and the like (for example, laws on unauthorized access to computer systems, on personal-data protection, and on the responsibilities of security researchers and penetration testers in your jurisdiction).
                 <span className="font-medium text-foreground">
@@ -484,12 +537,7 @@ export default function LoginPage() {
             </section>
 
             <section className="space-y-1.5">
-              <h4 className="flex items-center gap-2 font-medium text-foreground">
-                <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
-                  7
-                </span>
-                Article 7 · Disclaimer and Limitation of Liability
-              </h4>
+              <TermsArticleHeading number={7} />
               <p className="pl-7">
                 This software is provided on an "AS IS" and "AS
                 AVAILABLE" basis, without any express or implied warranty, including but not limited to warranties of merchantability, fitness for a particular purpose, accuracy, and non-infringement. To the maximum extent permitted by applicable law, this software's authors and contributors are not liable for any direct, indirect, incidental, special, or consequential loss arising from using or being unable to use this software (regardless of whether it is used properly), including but not limited to data loss, system damage, business interruption, loss of profit, or legal disputes.
@@ -497,12 +545,7 @@ export default function LoginPage() {
             </section>
 
             <section className="space-y-1.5">
-              <h4 className="flex items-center gap-2 font-medium text-foreground">
-                <span className="flex size-5 items-center justify-center rounded-md bg-muted text-xs font-semibold text-muted-foreground">
-                  8
-                </span>
-                Article 8 · Changes to the Terms and Final Interpretation
-              </h4>
+              <TermsArticleHeading number={8} />
               <p className="pl-7">
                 The authors may update this Statement from time to time as laws, regulations, or project development require; the updated version ships with the project and takes effect on its publication date, and your continued use of this software means you accept the revised terms. To the extent permitted by law, the authors hold the final right of interpretation of this Statement. If any provision of this Statement is held invalid, the remaining provisions stay in effect.
               </p>

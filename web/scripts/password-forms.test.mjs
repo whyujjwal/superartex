@@ -127,6 +127,7 @@ function fixture({
       DialogTitle: "h2",
     },
     "@/components/ui/label": { Label: "label" },
+    "@/components/ui/native-select": { NativeSelect: "select", NativeSelectOption: "option" },
     "@/components/ui/password-input": passwordInput,
     "@/lib/api": {
       LoginError: authErrors.LoginError,
@@ -1091,6 +1092,69 @@ test("Terms text size is a separate browser preference and retains scroll-based 
   await setImmediate();
   reloaded.byId("agree-terms-link").onClick();
   assert.equal(toggle(reloaded)["aria-pressed"], true);
+  assert.deepEqual(form.calls, []);
+});
+
+test("jumping to a Terms article focuses the heading and leaves agreement locked until the bottom is reached", async () => {
+  const form = fixture({ login: true, authStatus: async () => ({ initialized: true }) });
+  form.render();
+  await setImmediate();
+  form.byId("agree-terms-link").onClick();
+
+  const articleSelect = () =>
+    findElement(form.render(), (element) => element.props["aria-label"] === "Jump to article").props;
+  const go = () =>
+    findElement(form.render(), (element) => element.props["aria-label"] === "Go to selected article").props;
+  const agree = () =>
+    findElement(form.render(), (element) => element.props.children === "I have read and agree to all the terms").props;
+  const focused = [];
+  const handlers = new Map();
+  const articlePositions = { 2: 300, 8: 870 };
+  const scrollBox = {
+    children: [],
+    clientHeight: 200,
+    clientTop: 1,
+    scrollHeight: 1_000,
+    scrollTop: 0,
+    addEventListener: (event, callback) => handlers.set(event, callback),
+    removeEventListener: (event) => handlers.delete(event),
+    getBoundingClientRect: () => ({ top: 100 }),
+    querySelector(selector) {
+      const number = Number(selector.replace("#login-terms-text-article-", ""));
+      const position = articlePositions[number];
+      if (position === undefined) return null;
+      return {
+        getBoundingClientRect: () => ({ top: 101 + position - this.scrollTop }),
+        focus: ({ preventScroll }) => focused.push({ number, preventScroll }),
+      };
+    },
+  };
+  const unmountTerms = form.byId("login-terms-text").ref(scrollBox);
+
+  assert.equal(go().disabled, true);
+  assert.equal(articleSelect()["aria-controls"], "login-terms-text");
+  articleSelect().onChange({ currentTarget: { value: "2" } });
+  assert.equal(go().disabled, false);
+  assert.equal(scrollBox.scrollTop, 0);
+  go().onClick();
+  assert.equal(scrollBox.scrollTop, 300);
+  assert.deepEqual(focused, [{ number: 2, preventScroll: true }]);
+
+  articleSelect().onChange({ currentTarget: { value: "8" } });
+  go().onClick();
+  handlers.get("scroll")();
+  assert.ok(scrollBox.scrollTop > 600 && scrollBox.scrollTop < 792);
+  assert.deepEqual(focused.at(-1), { number: 8, preventScroll: true });
+  assert.equal(agree().disabled, true);
+  scrollBox.scrollTop = 800;
+  handlers.get("scroll")();
+  assert.equal(agree().disabled, false);
+
+  unmountTerms();
+  form.byId("agree-terms-link").onClick();
+  assert.equal(articleSelect().value, "");
+  assert.equal(go().disabled, true);
+  assert.equal(agree().disabled, true);
   assert.deepEqual(form.calls, []);
 });
 
