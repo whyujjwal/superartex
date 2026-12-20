@@ -22,6 +22,7 @@ const minute = 60_000;
 const zoneKey = "superartex-session-expiry-time-zone";
 const clockKey = "superartex-session-expiry-clock-format";
 const reminderKey = "superartex-session-expiry-reminder-minutes";
+const snoozeKey = "superartex-session-expiry-snooze-minutes";
 
 function mount(initialExpiry, copied = true, stored = new Map()) {
   const exports = {};
@@ -35,6 +36,7 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
   let scheduled;
   let onSessionChange;
   let clockWriteBlocked = false;
+  let snoozeWriteBlocked = false;
   const writes = [];
   const feedback = [];
   class HTMLElement {}
@@ -43,6 +45,7 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     getItem: (key) => stored.get(key) ?? null,
     setItem(key, value) {
       if (key === clockKey && clockWriteBlocked) throw new Error("synthetic preference write failure");
+      if (key === snoozeKey && snoozeWriteBlocked) throw new Error("synthetic preference write failure");
       stored.set(key, value);
     },
   };
@@ -144,6 +147,9 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
       render().props.children.find((child) => child.props.children === "Use 24-hour clock for sign-in expiry")?.props,
     blockClockWrite() {
       clockWriteBlocked = true;
+    },
+    blockSnoozeWrite() {
+      snoozeWriteBlocked = true;
     },
     reminderMenu() {
       return render().props.children.find((child) => child.type === "submenu")?.props;
@@ -257,7 +263,7 @@ test("the reminder menu offers lead times up to 30 minutes and follows another t
   const stored = new Map();
   const first = mount(expiry, true, stored);
   const second = mount(expiry, true, stored);
-  const group = (label) => label.reminderMenu()?.children[1].props.children.props.children.props;
+  const group = (label) => label.reminderMenu()?.children[1].props.children.props.children[0].props;
 
   assert.equal(first.reminderMenu()?.children[0].props.children, "Sign-in reminder");
   assert.deepEqual(
@@ -289,6 +295,36 @@ test("the reminder menu offers lead times up to 30 minutes and follows another t
   stored.set(reminderKey, "invalid");
   second.storageChanged(reminderKey);
   assert.equal(group(second).value, "5");
+});
+
+test("the five-minute snooze preference syncs independently of reminder lead and survives blocked writes", () => {
+  const expiry = new Date(start + 20 * minute);
+  const stored = new Map([[reminderKey, "15"]]);
+  const first = mount(expiry, true, stored);
+  const second = mount(expiry, true, stored);
+  const checkbox = (label) => label.reminderMenu().children[1].props.children.props.children[1].props;
+
+  assert.equal(checkbox(first).children, "Snooze for 5 minutes when available");
+  assert.equal(checkbox(first).checked, false);
+  checkbox(first).onCheckedChange(true);
+  assert.equal(checkbox(first).checked, true);
+  assert.equal(stored.get(snoozeKey), "5");
+  assert.equal(stored.get(reminderKey), "15");
+
+  second.storageChanged(snoozeKey, {});
+  assert.equal(checkbox(second).checked, false);
+  second.storageChanged(snoozeKey);
+  assert.equal(checkbox(second).checked, true);
+
+  first.blockSnoozeWrite();
+  checkbox(first).onCheckedChange(false);
+  first.reopen();
+  assert.equal(checkbox(first).checked, false);
+  assert.equal(stored.get(snoozeKey), "5");
+  first.storageChanged(reminderKey);
+  assert.equal(checkbox(first).checked, false);
+  first.storageChanged(snoozeKey);
+  assert.equal(checkbox(first).checked, true);
 });
 
 test("the 24-hour clock uses midnight as 00:00 and stays independent of UTC, countdown, and copying", async () => {

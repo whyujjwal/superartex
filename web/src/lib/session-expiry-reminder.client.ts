@@ -3,14 +3,17 @@
 import { getLocalStorageValue } from "./local-storage.client";
 
 const STORAGE_KEY = "superartex-session-expiry-reminder-minutes";
+const SNOOZE_STORAGE_KEY = "superartex-session-expiry-snooze-minutes";
 const CHANGE_EVENT = "superartex-session-expiry-reminder-changed";
 
 export const SESSION_EXPIRY_REMINDER_OPTIONS = ["1", "5", "15", "30", "off"] as const;
 export const DEFAULT_SESSION_EXPIRY_REMINDER = "5";
 
 type ReminderOption = (typeof SESSION_EXPIRY_REMINDER_OPTIONS)[number];
+type SnoozeMinutes = "1" | "5";
 
 let localOverride: ReminderOption | undefined;
+let snoozeOverride: SnoozeMinutes | undefined;
 
 export function getSessionExpiryReminder(): ReminderOption {
   const saved = localOverride ?? getLocalStorageValue(STORAGE_KEY);
@@ -30,15 +33,32 @@ export function setSessionExpiryReminder(value: string) {
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
+export function getSessionExpirySnooze(): SnoozeMinutes {
+  const saved = snoozeOverride ?? getLocalStorageValue(SNOOZE_STORAGE_KEY);
+  return saved === "5" ? "5" : "1";
+}
+
+export function setSessionExpirySnooze(minutes: SnoozeMinutes) {
+  try {
+    window.localStorage.setItem(SNOOZE_STORAGE_KEY, minutes);
+    snoozeOverride = undefined;
+  } catch {
+    snoozeOverride = minutes;
+  }
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
 export function onSessionExpiryReminderChange(listener: () => void) {
   function handleStorage(event: StorageEvent) {
-    if (event.key !== STORAGE_KEY && event.key !== null) return;
+    const { key } = event;
+    if (key !== STORAGE_KEY && key !== SNOOZE_STORAGE_KEY && key !== null) return;
     try {
       if (event.storageArea !== window.localStorage) return;
     } catch {
       return;
     }
-    localOverride = undefined;
+    if (key === STORAGE_KEY || key === null) localOverride = undefined;
+    if (key === SNOOZE_STORAGE_KEY || key === null) snoozeOverride = undefined;
     listener();
   }
 

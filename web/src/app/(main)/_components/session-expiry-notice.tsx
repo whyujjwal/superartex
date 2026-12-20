@@ -3,14 +3,22 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 
 import { auth } from "@/lib/auth";
-import { getSessionExpiryReminder, onSessionExpiryReminderChange } from "@/lib/session-expiry-reminder.client";
+import {
+  getSessionExpiryReminder,
+  getSessionExpirySnooze,
+  onSessionExpiryReminderChange,
+} from "@/lib/session-expiry-reminder.client";
 
 const MINUTE_MS = 60_000;
 const WARNING_TITLE = "Your sign-in will expire soon";
 const WARNING_DESCRIPTION = "Finish any unsaved changes before signing in again.";
-const SNOOZE_DURATION_MS = 60_000;
-const MIN_SNOOZE_REMAINING_MS = SNOOZE_DURATION_MS + 60_000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
+
+type SnoozeMinutes = ReturnType<typeof getSessionExpirySnooze>;
+
+function canSnoozeFor(remaining: number, minutes: SnoozeMinutes) {
+  return remaining >= (Number(minutes) + 1) * MINUTE_MS;
+}
 
 export function SessionExpiryNotice() {
   useEffect(() => {
@@ -18,6 +26,8 @@ export function SessionExpiryNotice() {
     let warned = false;
     let snoozeUntil = 0;
     let warningId: ReturnType<typeof toast.warning> | undefined;
+    let warningPreference: SnoozeMinutes | undefined;
+    let warningSnooze: SnoozeMinutes | undefined;
     let timer: number | undefined;
 
     function clearWarning() {
@@ -25,46 +35,58 @@ export function SessionExpiryNotice() {
       warningId = undefined;
     }
 
-    function showWarning(remaining: number) {
+    function showWarning(remaining: number, preferred: SnoozeMinutes) {
+      const availableMinutes = canSnoozeFor(remaining, preferred) ? preferred : "1";
+      const shownSnooze = canSnoozeFor(remaining, availableMinutes) ? availableMinutes : undefined;
+      warningPreference = preferred;
+      warningSnooze = shownSnooze;
+
       const id = toast.warning(WARNING_TITLE, {
+        id: warningId,
         description: WARNING_DESCRIPTION,
         duration: Infinity,
         closeButton: true,
         onDismiss(dismissed) {
           if (warningId === dismissed.id) warningId = undefined;
         },
-        action:
-          remaining >= MIN_SNOOZE_REMAINING_MS
-            ? {
-                label: "Snooze 1 minute",
-                onClick(event) {
-                  if (event.defaultPrevented) return;
-                  if (warningId !== id || auth.getToken() !== token) {
-                    event.preventDefault();
-                    return;
-                  }
+        action: shownSnooze
+          ? {
+              label: shownSnooze === "5" ? "Snooze 5 minutes" : "Snooze 1 minute",
+              onClick(event) {
+                if (event.defaultPrevented) return;
+                if (
+                  warningId !== id ||
+                  warningSnooze !== shownSnooze ||
+                  getSessionExpirySnooze() !== preferred ||
+                  auth.getToken() !== token
+                ) {
+                  event.preventDefault();
+                  return;
+                }
 
-                  const now = Date.now();
-                  const expiry = auth.getSessionExpiry()?.getTime() ?? now;
-                  if (expiry - now < MIN_SNOOZE_REMAINING_MS) {
-                    event.preventDefault();
-                    if (expiry > now) {
-                      toast.warning(WARNING_TITLE, {
-                        id,
-                        description: `${WARNING_DESCRIPTION} Your sign-in expires too soon to snooze.`,
-                      });
-                    }
-                    return;
+                const now = Date.now();
+                const expiry = auth.getSessionExpiry()?.getTime() ?? now;
+                if (!canSnoozeFor(expiry - now, shownSnooze)) {
+                  event.preventDefault();
+                  if (shownSnooze === "5" && canSnoozeFor(expiry - now, "1")) {
+                    showWarning(expiry - now, preferred);
+                  } else if (expiry > now) {
+                    toast.warning(WARNING_TITLE, {
+                      id,
+                      description: `${WARNING_DESCRIPTION} Your sign-in expires too soon to snooze.`,
+                    });
                   }
+                  return;
+                }
 
-                  // Sonner closes the current warning after a successful action.
-                  warningId = undefined;
-                  warned = false;
-                  snoozeUntil = now + SNOOZE_DURATION_MS;
-                  checkExpiry();
-                },
-              }
-            : undefined,
+                // Sonner closes the current warning after a successful action.
+                warningId = undefined;
+                warned = false;
+                snoozeUntil = now + Number(shownSnooze) * MINUTE_MS;
+                checkExpiry();
+              },
+            }
+          : undefined,
       });
       warningId = id;
     }
@@ -103,10 +125,13 @@ export function SessionExpiryNotice() {
       }
       if (document.visibilityState === "hidden") return;
 
+      const preferredSnooze = getSessionExpirySnooze();
       if (!warned && now >= warningAt) {
         warned = true;
         snoozeUntil = 0;
-        showWarning(remaining);
+        showWarning(remaining, preferredSnooze);
+      } else if (warningId !== undefined && warningPreference !== preferredSnooze) {
+        showWarning(remaining, preferredSnooze);
       }
 
       const delay = warned ? remaining : warningAt - now;

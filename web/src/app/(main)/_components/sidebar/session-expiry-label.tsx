@@ -19,9 +19,11 @@ import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.
 import {
   DEFAULT_SESSION_EXPIRY_REMINDER,
   getSessionExpiryReminder,
+  getSessionExpirySnooze,
   onSessionExpiryReminderChange,
   SESSION_EXPIRY_REMINDER_OPTIONS,
   setSessionExpiryReminder,
+  setSessionExpirySnooze,
 } from "@/lib/session-expiry-reminder.client";
 import { copyText } from "@/lib/utils";
 
@@ -58,10 +60,12 @@ export function SessionExpiryLabel() {
   const [showUtc, setShowUtc] = useState(false);
   const [use24HourClock, setUse24HourClock] = useState(false);
   const [reminder, setReminder] = useState<string>(DEFAULT_SESSION_EXPIRY_REMINDER);
+  const [useLongSnooze, setUseLongSnooze] = useState(false);
 
   useEffect(() => {
     function refreshReminder() {
       setReminder(getSessionExpiryReminder());
+      setUseLongSnooze(getSessionExpirySnooze() === "5");
     }
 
     const unsubscribe = onSessionExpiryReminderChange(refreshReminder);
@@ -212,6 +216,13 @@ export function SessionExpiryLabel() {
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
+            <DropdownMenuCheckboxItem
+              checked={useLongSnooze}
+              onCheckedChange={(checked) => setSessionExpirySnooze(checked ? "5" : "1")}
+              onSelect={(event) => event.preventDefault()}
+            >
+              Snooze for 5 minutes when available
+            </DropdownMenuCheckboxItem>
           </DropdownMenuSubContent>
         </DropdownMenuPortal>
       </DropdownMenuSub>

@@ -16,8 +16,16 @@ const compiled = ts.transpileModule(readFileSync(noticeSource, "utf8"), {
 const now = 1_800_000_000_000;
 const minute = 60_000;
 const reminderKey = "superartex-session-expiry-reminder-minutes";
+const snoozeKey = "superartex-session-expiry-snooze-minutes";
 
-function mount({ expiry, hidden = false, start = true, reminderMinutes = null, storageWritesBlocked = false }) {
+function mount({
+  expiry,
+  hidden = false,
+  start = true,
+  reminderMinutes = null,
+  snoozeMinutes = null,
+  storageWritesBlocked = false,
+}) {
   let currentTime = now;
   let current = expiry == null ? null : "synthetic-original";
   let nextId = 0;
@@ -27,10 +35,14 @@ function mount({ expiry, hidden = false, start = true, reminderMinutes = null, s
   const notices = [];
   const dismissals = [];
   const localStorage = {
-    getItem: (key) => (key === reminderKey ? reminderMinutes : null),
+    getItem(key) {
+      if (key === reminderKey) return reminderMinutes;
+      return key === snoozeKey ? snoozeMinutes : null;
+    },
     setItem(key, value) {
       if (storageWritesBlocked) throw new Error("synthetic storage write failure");
       if (key === reminderKey) reminderMinutes = value;
+      if (key === snoozeKey) snoozeMinutes = value;
     },
   };
   const document = Object.assign(new EventTarget(), { visibilityState: hidden ? "hidden" : "visible" });
@@ -101,8 +113,12 @@ function mount({ expiry, hidden = false, start = true, reminderMinutes = null, s
     dismissals,
     timers,
     changeReminder: reminder.setSessionExpiryReminder,
+    changeSnooze: reminder.setSessionExpirySnooze,
     updateStoredReminder(value) {
       reminderMinutes = value;
+    },
+    updateStoredSnooze(value) {
+      snoozeMinutes = value;
     },
     storageChanged(key = reminderKey, storageArea = localStorage) {
       window.dispatchEvent(Object.assign(new Event("storage"), { key, storageArea }));
@@ -339,6 +355,56 @@ test("a snoozed warning waits for visibility and never reappears after expiry", 
   expired.visibility(false);
   assert.equal(expired.notices.length, 1);
   assert.equal(expired.timers.size, 0);
+});
+
+test("a chosen five-minute snooze keeps its deadline after another tab changes the preference", () => {
+  const fixture = mount({ expiry: now + 10 * minute, reminderMinutes: "15", snoozeMinutes: "5" });
+  assert.equal(fixture.notices[0].options.action?.label, "Snooze 5 minutes");
+  assert.equal(fixture.clickSnooze().defaultPrevented, false);
+  fixture.updateStoredSnooze("1");
+  fixture.storageChanged(snoozeKey);
+  fixture.advance(now + 5 * minute - 1);
+  assert.equal(fixture.notices.length, 1);
+  fixture.advance(now + 5 * minute);
+  assert.equal(fixture.notices.length, 2);
+  assert.equal(fixture.notices[1].options.action?.label, "Snooze 1 minute");
+});
+
+test("the five-minute snooze leaves one minute before expiry or falls back to a one-minute choice", () => {
+  const setup = { reminderMinutes: "15", snoozeMinutes: "5" };
+  const threshold = mount({ ...setup, expiry: now + 6 * minute });
+  assert.equal(threshold.notices[0].options.action?.label, "Snooze 5 minutes");
+  assert.equal(threshold.clickSnooze().defaultPrevented, false);
+  threshold.advance(now + 5 * minute);
+  assert.equal(threshold.notices[1].options.action, undefined);
+
+  const late = mount({ ...setup, expiry: now + 6 * minute });
+  late.advance(now + 1);
+  assert.equal(late.clickSnooze().defaultPrevented, true);
+  assert.equal(late.notices[0].options.action?.label, "Snooze 1 minute");
+  assert.equal(late.clickSnooze().defaultPrevented, false);
+  late.advance(now + minute);
+  assert.equal(late.notices.length, 1);
+  late.advance(now + minute + 1);
+  assert.equal(late.notices.length, 2);
+  assert.equal(late.notices[1].options.action?.label, "Snooze 1 minute");
+});
+
+test("changing snooze preferences updates a visible warning and invalidates its previous action", () => {
+  const fixture = mount({ expiry: now + 10 * minute, reminderMinutes: "15" });
+  const oldAction = fixture.notices[0].options.action;
+  fixture.changeSnooze("5");
+  assert.equal(fixture.notices.length, 1);
+  assert.equal(fixture.notices[0].options.action?.label, "Snooze 5 minutes");
+  const event = new Event("click", { cancelable: true });
+  oldAction.onClick(event);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(fixture.clickSnooze().defaultPrevented, false);
+
+  const replacement = mount({ expiry: now + 10 * minute, reminderMinutes: "15", snoozeMinutes: "5" });
+  replacement.replace("synthetic-replacement", now + 9 * minute);
+  assert.equal(replacement.clickSnooze(0).defaultPrevented, true);
+  assert.equal(replacement.clickSnooze(1).defaultPrevented, false);
 });
 
 test("a replacement or unmount clears the snooze for the previous token", () => {
