@@ -1351,9 +1351,37 @@ test("Terms Find highlights literal matches across inline elements without scrol
     },
   };
   const unmountTerms = form.byId("login-terms-text").ref(terms);
+  const findToggle = () => control("Find in Terms");
+  let focused = false;
+  let selected = false;
+  const search = { focus: () => (focused = true), select: () => (selected = true) };
+  const dialog = () => findElement(form.render(), (element) => element.props.onEscapeKeyDown).props;
+  const pressFind = (options = {}) => {
+    let prevented = false;
+    dialog().onKeyDown({
+      key: "f",
+      ctrlKey: true,
+      metaKey: false,
+      nativeEvent: {},
+      target: terms,
+      currentTarget: { contains: (target) => target === terms || target === search },
+      preventDefault: () => (prevented = true),
+      ...options,
+    });
+    return prevented;
+  };
 
   assert.equal(control("Search Terms"), undefined);
-  control("Find in Terms").onClick();
+  assert.equal(findToggle()["aria-keyshortcuts"], "Control+F Meta+F");
+  assert.equal(pressFind({ target: {} }), false);
+  assert.equal(pressFind({ altKey: true }), false);
+  assert.equal(pressFind({ shiftKey: true }), false);
+  assert.equal(pressFind({ metaKey: true }), false);
+  assert.equal(pressFind({ nativeEvent: { isComposing: true } }), false);
+  assert.equal(pressFind({ repeat: true }), true);
+  assert.equal(control("Search Terms"), undefined);
+  assert.equal(pressFind(), true);
+  control("Search Terms").ref.current = search;
   control("Search Terms").onChange({ target: { value: "A+B" } });
   assert.ok(status("2 matches"));
   assert.equal(terms.scrollTop, 175);
@@ -1385,10 +1413,14 @@ test("Terms Find highlights literal matches across inline elements without scrol
   assert.equal(terms.scrollTop, 300);
   assert.ok(status("Match 1 of 2"));
   assert.deepEqual([...currentHighlight()], [ranges[0]]);
+  assert.equal(pressFind({ ctrlKey: false, metaKey: true, target: search }), true);
+  assert.equal(focused, true);
+  assert.equal(selected, true);
+  assert.equal(control("Search Terms").value, "A+B");
+  assert.ok(status("Match 1 of 2"));
+  assert.equal(terms.scrollTop, 300);
 
-  let focused = false;
-  const search = { focus: () => (focused = true) };
-  control("Search Terms").ref.current = search;
+  focused = false;
   control("Clear Terms search").onClick();
   assert.equal(control("Search Terms").value, "");
   assert.equal(control("Clear Terms search").disabled, true);
@@ -1397,8 +1429,7 @@ test("Terms Find highlights literal matches across inline elements without scrol
   assert.equal(termsHighlights.size, 0);
 
   control("Search Terms").onChange({ target: { value: "A+B" } });
-  const escapeTerms = (event) =>
-    findElement(form.render(), (element) => element.props.onEscapeKeyDown).props.onEscapeKeyDown(event);
+  const escapeTerms = (event) => dialog().onEscapeKeyDown(event);
   const pressEscape = (options = {}) => {
     let preventsClosing = false;
     escapeTerms({ ...options, target: search, preventDefault: () => (preventsClosing = true) });

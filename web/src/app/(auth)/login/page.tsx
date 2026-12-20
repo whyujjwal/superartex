@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
@@ -264,6 +264,30 @@ export default function LoginPage() {
       if (termsFindOpen) changeTermsQuery("");
     });
     if (!termsFindOpen) termsFindInputRef.current?.focus({ preventScroll: true });
+  }
+
+  function handleTermsFindShortcut(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (
+      !termsOpen ||
+      event.defaultPrevented ||
+      event.ctrlKey === event.metaKey ||
+      event.altKey ||
+      event.shiftKey ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      event.key.toLowerCase() !== "f" ||
+      !event.currentTarget.contains(event.target as Node)
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    if (event.repeat) return;
+    if (!termsFindOpen) toggleTermsFind();
+    else {
+      termsFindInputRef.current?.focus({ preventScroll: true });
+      termsFindInputRef.current?.select();
+    }
   }
 
   function navigateTermsMatch(step: 1 | -1) {
@@ -649,6 +673,7 @@ export default function LoginPage() {
         <DialogContent
           data-expanded={termsExpanded}
           onEscapeKeyDown={handleTermsFindEscape}
+          onKeyDown={handleTermsFindShortcut}
           className={cn(
             "grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 transition-none sm:max-w-2xl",
             termsExpanded && "h-dvh max-h-dvh max-w-none grid-rows-[auto_minmax(6rem,1fr)_auto] rounded-none sm:max-w-4xl",
@@ -741,6 +766,7 @@ export default function LoginPage() {
                   variant="outline"
                   aria-controls={termsFindOpen ? TERMS_FIND_ID : undefined}
                   aria-expanded={termsFindOpen}
+                  aria-keyshortcuts="Control+F Meta+F"
                   onClick={toggleTermsFind}
                 >
                   Find in Terms
