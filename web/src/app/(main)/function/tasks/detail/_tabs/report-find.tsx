@@ -205,6 +205,7 @@ export function ReportFind({
   report,
   queryInput,
   shortcutHintId,
+  onReturnToPreview,
   selectedHeading,
   nextHeading,
 }: {
@@ -213,10 +214,12 @@ export function ReportFind({
   report: string;
   queryInput: React.RefObject<HTMLInputElement | null>;
   shortcutHintId?: string;
+  onReturnToPreview?: () => void;
   selectedHeading?: HTMLHeadingElement;
   nextHeading?: HTMLHeadingElement;
 }) {
   const queryId = React.useId();
+  const returnToPreviewHintId = React.useId();
   const matchNumberId = React.useId();
   const matchNumberErrorId = React.useId();
   const matchJump = React.useRef<HTMLDivElement>(null);
@@ -230,6 +233,7 @@ export function ReportFind({
   const { matchCase, wholeWords, headingsOnly, skipCodeBlocks, highlightAll } = findOptions;
   const indexed = React.useRef<{ report: string; blocks: TextBlock[] } | null>(null);
   const term = query.trim();
+  const canReturnToPreview = !query && Boolean(onReturnToPreview);
   const sectionStart = selectedSectionOnly ? selectedHeading : undefined;
   const sectionEnd = sectionStart ? nextHeading : undefined;
   const hasCustomOptions =
@@ -373,6 +377,11 @@ export function ReportFind({
           <span className="sr-only">Press slash to focus Find in report.</span>
         </span>
       )}
+      {canReturnToPreview && (
+        <span id={returnToPreviewHintId} className="sr-only">
+          Press Escape to return to the report preview.
+        </span>
+      )}
       <Input
         id={queryId}
         ref={queryInput}
@@ -384,11 +393,22 @@ export function ReportFind({
         value={query}
         onChange={(event) => setQuery(event.currentTarget.value)}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return;
-          if (event.key === "Escape" && query) {
+          if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          if (event.key === "Escape") {
+            if (
+              event.repeat ||
+              event.altKey ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.shiftKey ||
+              (!query && !onReturnToPreview)
+            ) {
+              return;
+            }
             event.preventDefault();
             event.stopPropagation();
-            clearSearch();
+            if (query) clearSearch();
+            else onReturnToPreview?.();
             return;
           }
           if (event.key !== "Enter") return;
@@ -397,6 +417,7 @@ export function ReportFind({
         }}
         className="w-56 min-w-0 max-w-full appearance-none [&::-webkit-search-cancel-button]:hidden"
         aria-controls={previewId}
+        aria-describedby={canReturnToPreview ? returnToPreviewHintId : undefined}
         aria-keyshortcuts={shortcutHintId ? REPORT_FIND_SHORTCUT_KEY : undefined}
       />
       <Button type="button" size="sm" variant="outline" disabled={!query} onClick={clearSearch}>

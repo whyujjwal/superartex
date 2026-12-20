@@ -638,6 +638,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
                 sectionNumber={sectionNumber}
                 onSectionLinkConsumed={onSectionLinkConsumed}
                 onHidePreview={hidePreviewFromShortcut}
+                onFocusPreview={skipToReportText}
                 markedPosition={snapshot?.markedPosition ?? null}
                 onReadingMarkChange={changeReadingMark}
                 onCopySection={(text, trigger) => void copyReportText(text, "section text", trigger)}
@@ -876,6 +877,7 @@ function ReportPreview({
   sectionNumber,
   onSectionLinkConsumed,
   onHidePreview,
+  onFocusPreview,
   markedPosition,
   onReadingMarkChange,
   onCopySection,
@@ -893,6 +895,7 @@ function ReportPreview({
   sectionNumber?: number;
   onSectionLinkConsumed?: () => void;
   onHidePreview: () => void;
+  onFocusPreview: () => void;
   markedPosition: ReportScrollPosition | null;
   onReadingMarkChange: (position: ReportScrollPosition | null) => void;
   onCopySection: (text: string, trigger: HTMLButtonElement) => void;
@@ -1617,6 +1620,7 @@ function ReportPreview({
         report={report}
         queryInput={queryInput}
         shortcutHintId={shortcutHintId}
+        onReturnToPreview={workspaceShortcutsEnabled ? onFocusPreview : undefined}
         selectedHeading={selectedHeading}
         nextHeading={nextHeading}
       />
