@@ -59,6 +59,7 @@ const defaultReportPrivacy: ReportPrivacy = { hideByDefault: false, hideInBackgr
 const REPORT_PREVIEW_FIRST_HEADING_LEVEL = 3;
 const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
 const REPORT_READING_CONTROLS_EXPANDED_KEY = "superartex_report_reading_controls_expanded";
+const REPORT_OUTLINE_EXPANDED_KEY = "superartex_report_outline_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
 const REPORT_TEXT_SIZE_KEY = "superartex_report_text_size";
 const REPORT_LIMIT_LINE_WIDTH_KEY = "superartex_report_limit_line_width";
@@ -702,6 +703,52 @@ function useReportReaderChoice<Value extends string | boolean>(
   return [choice, update] as const;
 }
 
+function ReportControlsDisclosure({
+  storageKey,
+  label,
+  children,
+}: {
+  storageKey: string;
+  label: string;
+  children: React.ReactNode;
+}) {
+  const id = React.useId();
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const panel = React.useRef<HTMLDivElement>(null);
+  const focusBeforeCollapse = React.useCallback((nextExpanded: boolean) => {
+    const button = trigger.current;
+    if (!nextExpanded && button && panel.current?.contains(button.ownerDocument.activeElement)) {
+      button.focus({ preventScroll: true });
+    }
+  }, []);
+  const [expanded, setExpanded] = useReportReaderChoice(storageKey, true, reportToggleChoices, focusBeforeCollapse);
+
+  return (
+    <>
+      <Button
+        ref={trigger}
+        type="button"
+        size="sm"
+        variant="outline"
+        aria-expanded={expanded}
+        aria-controls={id}
+        onClick={() => setExpanded(!expanded)}
+      >
+        {label}
+        <ChevronDownIcon aria-hidden="true" className={expanded ? "rotate-180" : undefined} />
+      </Button>
+      <div
+        id={id}
+        ref={panel}
+        hidden={!expanded}
+        className={expanded ? "flex flex-wrap items-center gap-2" : undefined}
+      >
+        {children}
+      </div>
+    </>
+  );
+}
+
 function ReportPreview({
   report,
   titleId,
@@ -740,13 +787,10 @@ function ReportPreview({
   const selectId = React.useId();
   const sectionFilterId = React.useId();
   const textSizeId = React.useId();
-  const readingControlsId = React.useId();
   const findShortcutDescriptionId = React.useId();
   const hideShortcutDescriptionId = React.useId();
   const sectionFilterInput = React.useRef<HTMLInputElement>(null);
   const queryInput = React.useRef<HTMLInputElement>(null);
-  const readingControls = React.useRef<HTMLDivElement>(null);
-  const readingControlsDisclosure = React.useRef<HTMLButtonElement>(null);
   const workspaceShortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
   const singleKeyShortcutsEnabled = usePreferencesStore((state) => state.singleKeyShortcutsEnabled);
   const shortcutHintId = workspaceShortcutsEnabled && singleKeyShortcutsEnabled ? findShortcutDescriptionId : undefined;
@@ -767,18 +811,6 @@ function ReportPreview({
     reportToggleChoices,
   );
   const [highContrast, setHighContrast] = useReportReaderChoice(REPORT_HIGH_CONTRAST_KEY, false, reportToggleChoices);
-  const focusBeforeCollapsingControls = React.useCallback((nextExpanded: boolean) => {
-    const trigger = readingControlsDisclosure.current;
-    if (!nextExpanded && trigger && readingControls.current?.contains(trigger.ownerDocument.activeElement)) {
-      trigger.focus({ preventScroll: true });
-    }
-  }, []);
-  const [readingControlsExpanded, setReadingControlsExpanded] = useReportReaderChoice(
-    REPORT_READING_CONTROLS_EXPANDED_KEY,
-    true,
-    reportToggleChoices,
-    focusBeforeCollapsingControls,
-  );
   const [hasCodeBlocks, setHasCodeBlocks] = React.useState(false);
   const [outline, setOutline] = React.useState<ReportSection[] | null>(null);
   const sections = outline ?? [];
@@ -1048,7 +1080,7 @@ function ReportPreview({
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {sections.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
+          <ReportControlsDisclosure storageKey={REPORT_OUTLINE_EXPANDED_KEY} label="Report outline">
             {sections.length > 1 && (
               <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor={sectionFilterId} className="font-medium text-sm">
@@ -1195,27 +1227,10 @@ function ReportPreview({
             <Button type="button" size="sm" variant="outline" onClick={() => onPrintOutline(getOutlineText())}>
               Print report outline
             </Button>
-          </div>
+          </ReportControlsDisclosure>
         )}
         <div className="ms-auto flex flex-wrap items-center gap-2">
-          <Button
-            ref={readingControlsDisclosure}
-            type="button"
-            size="sm"
-            variant="outline"
-            aria-expanded={readingControlsExpanded}
-            aria-controls={readingControlsId}
-            onClick={() => setReadingControlsExpanded(!readingControlsExpanded)}
-          >
-            Reading controls
-            <ChevronDownIcon aria-hidden="true" className={readingControlsExpanded ? "rotate-180" : undefined} />
-          </Button>
-          <div
-            id={readingControlsId}
-            ref={readingControls}
-            hidden={!readingControlsExpanded}
-            className={readingControlsExpanded ? "flex flex-wrap items-center gap-2" : undefined}
-          >
+          <ReportControlsDisclosure storageKey={REPORT_READING_CONTROLS_EXPANDED_KEY} label="Reading controls">
             <div className="flex flex-wrap items-center gap-2">
               <label htmlFor={textSizeId} className="font-medium text-sm">
                 Report text size
@@ -1323,7 +1338,7 @@ function ReportPreview({
             <p role="status" className="sr-only">
               {readingMarkStatus}
             </p>
-          </div>
+          </ReportControlsDisclosure>
           <Button
             type="button"
             size="sm"
