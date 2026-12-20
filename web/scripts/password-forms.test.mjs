@@ -121,6 +121,7 @@ function fixture({
       ArrowRight: "svg",
       ChevronDown: "svg",
       ChevronUp: "svg",
+      Copy: "svg",
       Eye: "svg",
       EyeOff: "svg",
       ShieldCheck: "svg",
@@ -1456,7 +1457,7 @@ test("Terms Find highlights literal matches across inline elements without scrol
   assert.deepEqual(form.calls, []);
 });
 
-test("copying the Terms includes its title and version and preserves sign-in and agreement state", async () => {
+test("copying the Terms or an identified article preserves sign-in and agreement state", async () => {
   const writes = [];
   const write = Promise.withResolvers();
   const form = fixture({
@@ -1464,7 +1465,7 @@ test("copying the Terms includes its title and version and preserves sign-in and
     authStatus: async () => ({ initialized: true }),
     copyText(text, trigger) {
       writes.push({ text, trigger });
-      return writes.length === 1 ? write.promise : Promise.resolve(false);
+      return writes.length === 1 ? write.promise : Promise.resolve(writes.length > 2);
     },
   });
   form.render();
@@ -1473,12 +1474,17 @@ test("copying the Terms includes its title and version and preserves sign-in and
   form.byId("agree-terms-link").onClick();
 
   const trigger = { isConnected: true };
+  const clauses = [{ innerText: "  First synthetic clause. " }, { innerText: "Second synthetic clause." }];
+  const section = {
+    querySelectorAll: () => [{ tagName: "OL", querySelectorAll: () => clauses }],
+  };
   const terms = Object.assign(new EventTarget(), {
     children: [],
     clientHeight: 200,
     scrollHeight: 1000,
     scrollTop: 125,
     innerText: "  Synthetic terms text.  ",
+    querySelector: (selector) => (selector === "#login-terms-text-article-3" ? { parentElement: section } : null),
   });
   const unmountTerms = form.byId("login-terms-text").ref(terms);
   const getButton = (label) => findElement(form.render(), (element) => element.props.children === label)?.props;
@@ -1500,6 +1506,32 @@ test("copying the Terms includes its title and version and preserves sign-in and
   await setImmediate();
   assert.equal(hasStatus("Terms copied."), false);
   assert.equal(hasStatus("Could not copy the terms."), true);
+
+  const articleSelect = () =>
+    findElement(form.render(), (element) => element.props["aria-label"] === "Jump to article").props;
+  const copyArticle = () =>
+    findElement(form.render(), (element) => element.props["aria-label"] === "Copy selected article").props;
+  assert.equal(copyArticle().disabled, true);
+  articleSelect().onChange({ currentTarget: { value: "3" } });
+  assert.equal(copyArticle().disabled, false);
+  copyArticle().onClick({ currentTarget: trigger });
+  await setImmediate();
+  assert.deepEqual(writes.at(-1), {
+    text: [
+      "SUPERARTEX Terms of Use and Disclaimer",
+      "Version v1.1 · Effective 2026-10-11",
+      "",
+      "Excerpt",
+      "Article 3 · Prohibited Conduct",
+      "",
+      "1. First synthetic clause.",
+      "2. Second synthetic clause.",
+      "",
+    ].join("\n"),
+    trigger,
+  });
+  assert.equal(hasStatus("Article 3 copied."), true);
+
   assert.equal(terms.scrollTop, 125);
   assert.equal(getButton("I have read and agree to all the terms").disabled, true);
   assert.equal(form.byId("password").value, "synthetic password draft");

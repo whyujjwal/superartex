@@ -4,7 +4,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useRe
 
 import { useRouter } from "next/navigation";
 
-import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp, ShieldCheck, XIcon } from "lucide-react";
+import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp, Copy, ShieldCheck, XIcon } from "lucide-react";
 import { flushSync } from "react-dom";
 
 import { ThemeSwitcher } from "@/components/theme-switcher";
@@ -225,9 +225,13 @@ export default function LoginPage() {
     if (terms) scrollTermsTo(terms, top, readToEnd);
   }
 
+  function selectedTermsHeading() {
+    return termsBodyRef.current?.querySelector<HTMLElement>(`#${TERMS_TEXT_ID}-article-${selectedTermsArticle}`);
+  }
+
   function jumpToTermsArticle() {
     const terms = termsBodyRef.current;
-    const heading = terms?.querySelector<HTMLElement>(`#${TERMS_TEXT_ID}-article-${selectedTermsArticle}`);
+    const heading = selectedTermsHeading();
     if (!terms || !heading) return;
 
     const offset = heading.getBoundingClientRect().top - terms.getBoundingClientRect().top - terms.clientTop;
@@ -339,13 +343,29 @@ export default function LoginPage() {
     return text ? [TERMS_TITLE, TERMS_VERSION, "", text, ""].join("\n") : "";
   }
 
-  async function copyTerms(trigger: HTMLButtonElement) {
+  function getTermsArticleText() {
+    const heading = TERMS_ARTICLES[selectedTermsArticle - 1];
+    const section = selectedTermsHeading()?.parentElement;
+    if (!heading || !section) return "";
+    const body = Array.from(section.querySelectorAll<HTMLElement>(":scope > p, :scope > ol"), (part) => {
+      if (part.tagName !== "OL") return part.innerText.trim();
+      return Array.from(part.querySelectorAll<HTMLElement>(":scope > li"), (item, index) =>
+        `${index + 1}. ${item.innerText.trim()}`,
+      ).join("\n");
+    }).join("\n\n");
+    return body ? [TERMS_TITLE, TERMS_VERSION, "", "Excerpt", heading, "", body, ""].join("\n") : "";
+  }
+
+  async function copyTerms(trigger: HTMLButtonElement, scope: "document" | "article" = "document") {
     const request = ++termsCopyRequest.current;
-    const documentText = getTermsText();
+    const articleOnly = scope === "article";
+    const label = articleOnly ? `Article ${selectedTermsArticle}` : "Terms";
+    const failure = articleOnly ? `Could not copy article ${selectedTermsArticle}.` : "Could not copy the terms.";
+    const documentText = articleOnly ? getTermsArticleText() : getTermsText();
     setTermsActionStatus("");
     const copied = documentText ? await copyText(documentText, trigger) : false;
     if (request === termsCopyRequest.current && trigger.isConnected) {
-      setTermsActionStatus(copied ? "Terms copied." : "Could not copy the terms.");
+      setTermsActionStatus(copied ? `${label} copied.` : failure);
     }
   }
 
@@ -748,6 +768,17 @@ export default function LoginPage() {
                   >
                     Go
                   </Button>
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="outline"
+                    aria-label="Copy selected article"
+                    title="Copy selected article"
+                    disabled={!selectedTermsArticle}
+                    onClick={(event) => void copyTerms(event.currentTarget, "article")}
+                  >
+                    <Copy aria-hidden="true" />
+                  </Button>
                 </div>
                 <ThemeSwitcher className="size-7 shrink-0" />
                 <Button
@@ -881,14 +912,14 @@ export default function LoginPage() {
 
             <section className="space-y-2">
               <TermsArticleHeading number={3} warning />
-              <ul className="ml-7 list-decimal space-y-1.5 rounded-lg border border-destructive/20 bg-destructive/5 p-3 pl-8 text-foreground/80 marker:text-destructive/70">
+              <ol className="ml-7 list-decimal space-y-1.5 rounded-lg border border-destructive/20 bg-destructive/5 p-3 pl-8 text-foreground/80 marker:text-destructive/70">
                 <li>
                   Strictly forbidden: scanning, probing, exploiting, or attacking any system whose owner has not explicitly authorized you to test it, or exceeding the authorized scope or a program's rules of engagement once granted;
                 </li>
                 <li>Strictly forbidden: using this software for illegal intrusion, data theft, extortion, denial of service (DoS/DDoS), or any destructive or criminal activity;</li>
                 <li>Strictly forbidden: removing, tampering with, or circumventing any copyright, license, or security notice in this software or its output;</li>
                 <li>Strictly forbidden: engaging in any conduct that violates the laws, regulations, or regulatory rules of your country or region.</li>
-              </ul>
+              </ol>
             </section>
 
             <section className="space-y-1.5">
