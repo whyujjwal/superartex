@@ -19,14 +19,24 @@ const headingSelector = "h1, h2, h3, h4, h5, h6";
 const blockSelector = `p, li, pre, blockquote, th, td, ${headingSelector}`;
 const hiddenSelector = '[hidden], [aria-hidden="true"], .sr-only';
 const wordCharacterClass = String.raw`[\p{L}\p{N}\p{M}_]`;
+const latinAccentClusters = /\p{Script=Latin}\p{M}*/gu;
 
-type TextBlock = { element: Element; isCodeBlock: boolean; text: string; segments: { node: Text; start: number }[] };
+type AccentOffset = { start: number; end: number; originalStart: number; originalEnd: number };
+type AccentFold = { text: string; offsets: AccentOffset[] };
+type TextBlock = {
+  element: Element;
+  isCodeBlock: boolean;
+  text: string;
+  segments: { node: Text; start: number }[];
+  accentFold?: AccentFold;
+};
 type Match = { block: TextBlock; start: number; end: number };
 const initialSelection = { index: 0, scrollRequested: false };
 const emptyResults = { matches: [] as Match[], matchNumber: "", invalidMatchNumber: false };
 
 const defaultFindOptions = {
   matchCase: false,
+  ignoreAccents: false,
   wholeWords: false,
   headingsOnly: false,
   skipCodeBlocks: false,
@@ -51,6 +61,7 @@ function readRememberedFindOptions(): FindOptions | null {
     }
     const {
       matchCase,
+      ignoreAccents = defaultFindOptions.ignoreAccents,
       wholeWords,
       headingsOnly,
       skipCodeBlocks,
@@ -60,6 +71,7 @@ function readRememberedFindOptions(): FindOptions | null {
     } = value as Record<string, unknown>;
     if (
       typeof matchCase === "boolean" &&
+      typeof ignoreAccents === "boolean" &&
       typeof wholeWords === "boolean" &&
       typeof headingsOnly === "boolean" &&
       typeof skipCodeBlocks === "boolean" &&
@@ -67,7 +79,16 @@ function readRememberedFindOptions(): FindOptions | null {
       typeof wrapNavigation === "boolean" &&
       typeof keepReadingPosition === "boolean"
     ) {
-      return { matchCase, wholeWords, headingsOnly, skipCodeBlocks, highlightAll, wrapNavigation, keepReadingPosition };
+      return {
+        matchCase,
+        ignoreAccents,
+        wholeWords,
+        headingsOnly,
+        skipCodeBlocks,
+        highlightAll,
+        wrapNavigation,
+        keepReadingPosition,
+      };
     }
   } catch {
     // Stored preferences can be malformed.
@@ -99,22 +120,57 @@ function getSectionBlocks(blocks: TextBlock[], heading: HTMLHeadingElement, next
   return start >= 0 && end > start ? blocks.slice(start, end) : [];
 }
 
+function foldLatinAccents(cluster: string) {
+  if (cluster.length === 1 && cluster.charCodeAt(0) < 128) return cluster;
+  return cluster.normalize("NFD").replace(/(?=\p{Diacritic})\p{M}/gu, "");
+}
+
+function foldBlockAccents(text: string): AccentFold {
+  const offsets: AccentOffset[] = [];
+  let removed = 0;
+  const folded = text.replace(latinAccentClusters, (cluster: string, originalStart: number) => {
+    const replacement = foldLatinAccents(cluster);
+    if (replacement === cluster) return cluster;
+
+    // Keep only changed clusters. The most recent correction accounts for all earlier shifts.
+    const start = originalStart - removed;
+    const end = start + replacement.length;
+    const originalEnd = originalStart + cluster.length;
+    offsets.push({ start, end, originalStart, originalEnd });
+    removed = originalEnd - end;
+    return replacement;
+  });
+  return { text: folded, offsets };
+}
+
+function originalAccentOffset(offsets: AccentOffset[], offset: number, boundary: "start" | "end") {
+  let low = 0;
+  let high = offsets.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (offsets[middle].start <= offset) low = middle + 1;
+    else high = middle;
+  }
+  const correction = offsets[low - 1];
+  if (!correction) return offset;
+  if (offset >= correction.end) return offset + correction.originalEnd - correction.end;
+  if (offset === correction.start || boundary === "start") return correction.originalStart;
+  return correction.originalEnd;
+}
+
 function findMatches(
   blocks: TextBlock[],
   query: string,
   {
     matchCase,
+    ignoreAccents,
     wholeWords,
     headingsOnly,
     skipCodeBlocks,
-  }: {
-    matchCase: boolean;
-    wholeWords: boolean;
-    headingsOnly: boolean;
-    skipCodeBlocks: boolean;
-  },
+  }: Pick<FindOptions, "matchCase" | "ignoreAccents" | "wholeWords" | "headingsOnly" | "skipCodeBlocks">,
 ) {
-  const words = query.split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const searchTerm = ignoreAccents ? query.replace(latinAccentClusters, foldLatinAccents) : query;
+  const words = searchTerm.split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const phrase = words.join("\\s+");
   const source = wholeWords ? `(?<!${wordCharacterClass})${phrase}(?!${wordCharacterClass})` : phrase;
   const pattern = new RegExp(source, matchCase ? "gu" : "giu");
@@ -122,8 +178,16 @@ function findMatches(
   for (const block of blocks) {
     if (skipCodeBlocks && block.isCodeBlock) continue;
     if (headingsOnly && !block.element.matches(headingSelector)) continue;
-    for (const match of block.text.matchAll(pattern)) {
-      matches.push({ block, start: match.index, end: match.index + match[0].length });
+    if (ignoreAccents) block.accentFold ??= foldBlockAccents(block.text);
+    const folded = ignoreAccents ? block.accentFold : undefined;
+    for (const match of (folded?.text ?? block.text).matchAll(pattern)) {
+      const start = match.index;
+      const end = start + match[0].length;
+      matches.push({
+        block,
+        start: folded ? originalAccentOffset(folded.offsets, start, "start") : start,
+        end: folded ? originalAccentOffset(folded.offsets, end, "end") : end,
+      });
     }
   }
   return matches;
@@ -281,8 +345,16 @@ export function ReportFind({
   const [{ matches, matchNumber, invalidMatchNumber }, setResults] = React.useState(emptyResults);
   const [selection, selectMatch] = React.useState(initialSelection);
   const { index } = selection;
-  const { matchCase, wholeWords, headingsOnly, skipCodeBlocks, highlightAll, wrapNavigation, keepReadingPosition } =
-    findOptions;
+  const {
+    matchCase,
+    ignoreAccents,
+    wholeWords,
+    headingsOnly,
+    skipCodeBlocks,
+    highlightAll,
+    wrapNavigation,
+    keepReadingPosition,
+  } = findOptions;
   const scrollToResult = !keepReadingPosition || selection.scrollRequested;
   const indexed = React.useRef<{ report: string; blocks: TextBlock[] } | null>(null);
   const term = query.trim();
@@ -301,6 +373,7 @@ export function ReportFind({
   const sectionEnd = sectionStart ? nextHeading : undefined;
   const hasCustomOptions =
     matchCase ||
+    ignoreAccents ||
     wholeWords ||
     headingsOnly ||
     skipCodeBlocks ||
@@ -344,7 +417,7 @@ export function ReportFind({
       const blocks = sectionStart
         ? getSectionBlocks(indexed.current.blocks, sectionStart, sectionEnd)
         : indexed.current.blocks;
-      nextMatches = findMatches(blocks, term, { matchCase, wholeWords, headingsOnly, skipCodeBlocks });
+      nextMatches = findMatches(blocks, term, { matchCase, ignoreAccents, wholeWords, headingsOnly, skipCodeBlocks });
     }
 
     const jump = matchJump.current;
@@ -363,6 +436,7 @@ export function ReportFind({
     report,
     term,
     matchCase,
+    ignoreAccents,
     wholeWords,
     headingsOnly,
     skipCodeBlocks,
@@ -554,6 +628,16 @@ export function ReportFind({
           onPressedChange={(next) => changeFindOptions({ matchCase: next })}
         >
           Match case
+        </Toggle>
+        <Toggle
+          size="sm"
+          variant="outline"
+          aria-controls={previewId}
+          title="Ignore accents on Latin letters"
+          pressed={ignoreAccents}
+          onPressedChange={(next) => changeFindOptions({ ignoreAccents: next })}
+        >
+          Ignore accents
         </Toggle>
         <Toggle
           size="sm"
