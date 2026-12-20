@@ -87,6 +87,47 @@ const reportTextSizes = [
 ] as const;
 const reportTextSizeValues = reportTextSizes.map(({ value }) => value);
 
+type ReportReadingSettings = {
+  expanded: boolean;
+  wrapCode: boolean;
+  wrapLongText: boolean;
+  textSize: (typeof reportTextSizeValues)[number];
+  limitLineWidth: boolean;
+  extraLineSpacing: boolean;
+  highContrast: boolean;
+};
+const defaultReportReadingSettings: ReportReadingSettings = {
+  expanded: false,
+  wrapCode: false,
+  wrapLongText: false,
+  textSize: "standard",
+  limitLineWidth: false,
+  extraLineSpacing: false,
+  highContrast: false,
+};
+const reportReadingStorageKeys = [
+  REPORT_PREVIEW_EXPANDED_KEY,
+  REPORT_WRAP_CODE_LINES_KEY,
+  REPORT_WRAP_LONG_TEXT_KEY,
+  REPORT_TEXT_SIZE_KEY,
+  REPORT_LIMIT_LINE_WIDTH_KEY,
+  REPORT_EXTRA_LINE_SPACING_KEY,
+  REPORT_HIGH_CONTRAST_KEY,
+];
+function normalizeStoredReportReadingSetting(key: string, stored: string | null) {
+  if (key === REPORT_TEXT_SIZE_KEY) return reportTextSizeValues.find((size) => size === stored) ?? "standard";
+  return stored === "true";
+}
+
+function readReportReadingSettingsStorage() {
+  return reportReadingStorageKeys.map((key) => normalizeStoredReportReadingSetting(key, getLocalStorageValue(key)));
+}
+
+type ReportReadingSettingsUndo = {
+  settings: ReportReadingSettings;
+  storage: ReturnType<typeof readReportReadingSettingsStorage>;
+};
+
 type ReportTabProps = {
   taskId: string;
   sectionNumber?: number;
@@ -868,6 +909,8 @@ function ReportPreview({
   const hideShortcutDescriptionId = React.useId();
   const sectionFilterInput = React.useRef<HTMLInputElement>(null);
   const queryInput = React.useRef<HTMLInputElement>(null);
+  const resetReadingButton = React.useRef<HTMLButtonElement>(null);
+  const undoReadingButton = React.useRef<HTMLButtonElement>(null);
   const workspaceShortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
   const singleKeyShortcutsEnabled = usePreferencesStore((state) => state.singleKeyShortcutsEnabled);
   const shortcutHintId = workspaceShortcutsEnabled && singleKeyShortcutsEnabled ? findShortcutDescriptionId : undefined;
@@ -897,6 +940,7 @@ function ReportPreview({
   const [selectedSection, setSelectedSection] = React.useState("");
   const [jumpHistory, setJumpHistory] = React.useState(emptyReportJumpHistory);
   const [readingMarkStatus, setReadingMarkStatus] = React.useState("");
+  const [readingSettingsUndo, setReadingSettingsUndo] = React.useState<ReportReadingSettingsUndo | null>(null);
   const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
   const filterTerm = normalizeSectionFilter(sectionFilter);
   // Skip a leading Markdown H1 when finding the section level. Another H1 still makes that level eligible.
@@ -931,6 +975,38 @@ function ReportPreview({
     limitLineWidth ||
     extraLineSpacing ||
     highContrast;
+
+  const discardReadingSettingsUndo = React.useCallback(() => {
+    const undo = undoReadingButton.current;
+    if (undo && undo.ownerDocument.activeElement === undo) resetReadingButton.current?.focus({ preventScroll: true });
+    setReadingSettingsUndo(null);
+  }, []);
+
+  React.useLayoutEffect(() => {
+    if (!readingSettingsUndo) return;
+    if (hasCustomReadingSettings) {
+      discardReadingSettingsUndo();
+      return;
+    }
+
+    function handleStorage(event: StorageEvent) {
+      try {
+        if (event.storageArea !== window.localStorage) return;
+      } catch {
+        return;
+      }
+
+      const changed = reportReadingStorageKeys.some(
+        (key, index) =>
+          (event.key === null || event.key === key) &&
+          normalizeStoredReportReadingSetting(key, event.newValue) !== readingSettingsUndo?.storage[index],
+      );
+      if (changed) discardReadingSettingsUndo();
+    }
+
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, [readingSettingsUndo, hasCustomReadingSettings, discardReadingSettingsUndo]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Read the rendered report again when its content changes.
   React.useLayoutEffect(() => {
@@ -1162,15 +1238,36 @@ function ReportPreview({
     input.focus();
   }
 
+  function applyReadingSettings(settings: ReportReadingSettings) {
+    setExpanded(settings.expanded);
+    setWrapCode(settings.wrapCode);
+    setWrapLongText(settings.wrapLongText);
+    setTextSize(settings.textSize);
+    setLimitLineWidth(settings.limitLineWidth);
+    setExtraLineSpacing(settings.extraLineSpacing);
+    setHighContrast(settings.highContrast);
+  }
+
   function resetReadingSettings() {
     if (!hasCustomReadingSettings) return;
-    setExpanded(false);
-    setWrapCode(false);
-    setWrapLongText(false);
-    setTextSize("standard");
-    setLimitLineWidth(false);
-    setExtraLineSpacing(false);
-    setHighContrast(false);
+    const settings = { expanded, wrapCode, wrapLongText, textSize, limitLineWidth, extraLineSpacing, highContrast };
+    applyReadingSettings(defaultReportReadingSettings);
+    setReadingSettingsUndo({ settings, storage: readReportReadingSettingsStorage() });
+  }
+
+  function undoReadingSettingsReset() {
+    if (!readingSettingsUndo) return;
+    discardReadingSettingsUndo();
+    if (
+      hasCustomReadingSettings ||
+      readReportReadingSettingsStorage().some((value, index) => value !== readingSettingsUndo.storage[index])
+    ) {
+      toast.info("Reading settings changed before they could be restored.");
+      return;
+    }
+
+    applyReadingSettings(readingSettingsUndo.settings);
+    toast.success("Reading settings restored.");
   }
 
   return (
@@ -1407,6 +1504,7 @@ function ReportPreview({
               {expanded ? "Compact preview" : "Expand preview"}
             </Button>
             <Button
+              ref={resetReadingButton}
               type="button"
               size="sm"
               variant="ghost"
@@ -1417,6 +1515,18 @@ function ReportPreview({
             >
               Reset reading settings
             </Button>
+            {readingSettingsUndo && (
+              <Button
+                ref={undoReadingButton}
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-controls={previewId}
+                onClick={undoReadingSettingsReset}
+              >
+                Undo reading settings reset
+              </Button>
+            )}
             <Button type="button" size="sm" variant="outline" aria-controls={previewId} onClick={markReadingPosition}>
               Mark reading position
             </Button>
