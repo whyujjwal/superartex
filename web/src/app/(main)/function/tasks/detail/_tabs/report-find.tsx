@@ -29,6 +29,7 @@ const defaultFindOptions = {
   headingsOnly: false,
   skipCodeBlocks: false,
   highlightAll: false,
+  wrapNavigation: true,
 };
 type FindOptions = typeof defaultFindOptions;
 
@@ -38,18 +39,30 @@ function readRememberedFindOptions(): FindOptions | null {
 
   try {
     const value: unknown = JSON.parse(text);
-    if (!value || typeof value !== "object" || Object.keys(value).length !== Object.keys(defaultFindOptions).length) {
+    if (
+      !value ||
+      typeof value !== "object" ||
+      Object.keys(value).some((key) => !Object.hasOwn(defaultFindOptions, key))
+    ) {
       return null;
     }
-    const { matchCase, wholeWords, headingsOnly, skipCodeBlocks, highlightAll } = value as Record<string, unknown>;
+    const {
+      matchCase,
+      wholeWords,
+      headingsOnly,
+      skipCodeBlocks,
+      highlightAll,
+      wrapNavigation = defaultFindOptions.wrapNavigation,
+    } = value as Record<string, unknown>;
     if (
       typeof matchCase === "boolean" &&
       typeof wholeWords === "boolean" &&
       typeof headingsOnly === "boolean" &&
       typeof skipCodeBlocks === "boolean" &&
-      typeof highlightAll === "boolean"
+      typeof highlightAll === "boolean" &&
+      typeof wrapNavigation === "boolean"
     ) {
-      return { matchCase, wholeWords, headingsOnly, skipCodeBlocks, highlightAll };
+      return { matchCase, wholeWords, headingsOnly, skipCodeBlocks, highlightAll, wrapNavigation };
     }
   } catch {
     // Stored preferences can be malformed.
@@ -240,11 +253,12 @@ export function ReportFind({
   const [{ matches, matchNumber, invalidMatchNumber }, setResults] = React.useState(emptyResults);
   const [selection, selectMatch] = React.useState(initialSelection);
   const { index } = selection;
-  const { matchCase, wholeWords, headingsOnly, skipCodeBlocks, highlightAll } = findOptions;
+  const { matchCase, wholeWords, headingsOnly, skipCodeBlocks, highlightAll, wrapNavigation } = findOptions;
   const indexed = React.useRef<{ report: string; blocks: TextBlock[] } | null>(null);
   const term = query.trim();
   const canReturnToPreview = !query && previewShortcutsEnabled;
   const canReadMatch = Boolean(matches[index]);
+  const canNavigateMatches = matches.length > 1;
   const readMatchShortcut = canReadMatch && previewShortcutsEnabled ? REPORT_READ_MATCH_SHORTCUT : undefined;
   const queryHintId =
     (canReturnToPreview && returnToPreviewHintId) || (readMatchShortcut && readMatchHintId) || undefined;
@@ -254,7 +268,7 @@ export function ReportFind({
   const sectionStart = selectedSectionOnly ? selectedHeading : undefined;
   const sectionEnd = sectionStart ? nextHeading : undefined;
   const hasCustomOptions =
-    matchCase || wholeWords || headingsOnly || skipCodeBlocks || selectedSectionOnly || highlightAll;
+    matchCase || wholeWords || headingsOnly || skipCodeBlocks || selectedSectionOnly || highlightAll || !wrapNavigation;
 
   React.useLayoutEffect(() => {
     const remembered = readRememberedFindOptions();
@@ -328,9 +342,13 @@ export function ReportFind({
     if (container && highlightAll && matches.length) return highlightMatches(container, matches);
   }, [highlightAll, matches, preview]);
 
-  function moveMatch(step: number) {
-    if (matches.length < 2) return;
-    selectMatch(({ index }) => ({ index: (index + step + matches.length) % matches.length }));
+  function moveMatch(step: -1 | 1) {
+    if (!canNavigateMatches) return;
+    selectMatch((current) => {
+      const next = current.index + step;
+      if (next >= 0 && next < matches.length) return { index: next };
+      return wrapNavigation ? { index: (next + matches.length) % matches.length } : current;
+    });
   }
 
   function readCurrentMatch() {
@@ -537,6 +555,15 @@ export function ReportFind({
         >
           Highlight all matches
         </Toggle>
+        <Toggle
+          size="sm"
+          variant="outline"
+          aria-controls={previewId}
+          pressed={wrapNavigation}
+          onPressedChange={(next) => changeFindOptions({ wrapNavigation: next })}
+        >
+          Wrap match navigation
+        </Toggle>
         <Toggle size="sm" variant="outline" pressed={rememberFindOptions} onPressedChange={changeRememberFindOptions}>
           Remember Find options
         </Toggle>
@@ -551,10 +578,28 @@ export function ReportFind({
         >
           Reset Find options
         </Button>
-        <Button type="button" size="sm" variant="outline" disabled={matches.length < 2} onClick={() => moveMatch(-1)}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="aria-disabled:opacity-50"
+          aria-controls={previewId}
+          disabled={!canNavigateMatches}
+          aria-disabled={canNavigateMatches && !wrapNavigation && index === 0 ? true : undefined}
+          onClick={() => moveMatch(-1)}
+        >
           Previous match
         </Button>
-        <Button type="button" size="sm" variant="outline" disabled={matches.length < 2} onClick={() => moveMatch(1)}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="aria-disabled:opacity-50"
+          aria-controls={previewId}
+          disabled={!canNavigateMatches}
+          aria-disabled={canNavigateMatches && !wrapNavigation && index === matches.length - 1 ? true : undefined}
+          onClick={() => moveMatch(1)}
+        >
           Next match
         </Button>
         <Button
