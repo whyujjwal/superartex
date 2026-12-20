@@ -63,6 +63,12 @@ const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
 const REPORT_TEXT_SIZE_KEY = "superartex_report_text_size";
 const REPORT_LIMIT_LINE_WIDTH_KEY = "superartex_report_limit_line_width";
 const REPORT_EXTRA_LINE_SPACING_KEY = "superartex_report_extra_line_spacing";
+const REPORT_HIGH_CONTRAST_KEY = "superartex_report_high_contrast";
+const reportHighContrastPalette = [
+  "bg-white text-foreground dark:bg-black",
+  "[--foreground:#000] [--muted-foreground:#000] [--muted:#f3f4f6] [--border:#646464] [--primary:#1e3a8a] [--ring:#1e3a8a]",
+  "dark:[--foreground:#fff] dark:[--muted-foreground:#fff] dark:[--muted:#242424] dark:[--border:#a3a3a3] dark:[--primary:#bae6fd] dark:[--ring:#bae6fd]",
+].join(" ");
 const reportToggleChoices = [false, true] as const;
 const reportTextSizes = [
   { value: "standard", label: "Standard", className: "" },
@@ -760,6 +766,7 @@ function ReportPreview({
     false,
     reportToggleChoices,
   );
+  const [highContrast, setHighContrast] = useReportReaderChoice(REPORT_HIGH_CONTRAST_KEY, false, reportToggleChoices);
   const focusBeforeCollapsingControls = React.useCallback((nextExpanded: boolean) => {
     const trigger = readingControlsDisclosure.current;
     if (!nextExpanded && trigger && readingControls.current?.contains(trigger.ownerDocument.activeElement)) {
@@ -807,7 +814,7 @@ function ReportPreview({
   const previousSection = visibleIndex > 0 ? filteredSections[visibleIndex - 1] : undefined;
   const nextSection = filteredSections[visibleIndex + 1];
   const hasCustomReadingSettings =
-    expanded || wrapCode || textSize !== "standard" || limitLineWidth || extraLineSpacing;
+    expanded || wrapCode || textSize !== "standard" || limitLineWidth || extraLineSpacing || highContrast;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Read the rendered report again when its content changes.
   React.useLayoutEffect(() => {
@@ -1034,6 +1041,7 @@ function ReportPreview({
     setTextSize("standard");
     setLimitLineWidth(false);
     setExtraLineSpacing(false);
+    setHighContrast(false);
   }
 
   return (
@@ -1243,6 +1251,15 @@ function ReportPreview({
               size="sm"
               variant="outline"
               aria-controls={previewId}
+              pressed={highContrast}
+              onPressedChange={setHighContrast}
+            >
+              High contrast report text
+            </Toggle>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
               pressed={limitLineWidth}
               onPressedChange={setLimitLineWidth}
             >
@@ -1370,6 +1387,7 @@ function ReportPreview({
         className={cn(
           expanded ? "max-h-[85dvh]" : "max-h-[60vh]",
           "overflow-auto rounded-md border bg-muted/20 p-4 focus-visible:outline-2 focus-visible:outline-ring",
+          highContrast && reportHighContrastPalette,
           "[&::highlight(superartex-report-match)]:bg-amber-200 [&::highlight(superartex-report-match)]:text-black [&::highlight(superartex-report-match)]:underline",
           "[&::highlight(superartex-report-matches)]:bg-sky-200 [&::highlight(superartex-report-matches)]:text-slate-950",
           "[&_[data-report-match]]:outline-2 [&_[data-report-match]]:outline-ring [&_[data-report-matches]:not([data-report-match])]:bg-sky-500/20",
