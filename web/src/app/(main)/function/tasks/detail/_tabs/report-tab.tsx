@@ -48,6 +48,13 @@ type ReportSection = {
 type ReportScrollPosition = { top: number; left: number };
 type ReportJumpHistory = { previous: readonly ReportScrollPosition[]; next: readonly ReportScrollPosition[] };
 type ReportPrivacy = { hideByDefault: boolean; hideInBackground: boolean; hideOnWindowBlur: boolean };
+type ReportPreviewHiddenReason = keyof typeof reportPreviewHiddenMessages;
+const reportPreviewHiddenMessages = {
+  manual: undefined,
+  default: "Your privacy settings hide report previews by default.",
+  background: "This tab was hidden.",
+  window: "This window was out of focus.",
+};
 const reportCopySuccess = {
   markdown: "Markdown copied",
   "plain text": "Plain text copied",
@@ -158,11 +165,12 @@ function isReportWindowUnfocused() {
   return document.visibilityState === "hidden" || !document.hasFocus();
 }
 
-function shouldHideForBackground(privacy: ReportPrivacy) {
-  return (
-    (privacy.hideInBackground && document.visibilityState === "hidden") ||
-    (privacy.hideOnWindowBlur && isReportWindowUnfocused())
-  );
+function getBackgroundHideReason(privacy: ReportPrivacy) {
+  if ((privacy.hideInBackground || privacy.hideOnWindowBlur) && document.visibilityState === "hidden") {
+    return "background";
+  }
+  if (privacy.hideOnWindowBlur && !document.hasFocus()) return "window";
+  return false;
 }
 
 function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabProps) {
@@ -170,7 +178,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   const [copiedReport, setCopiedReport] = React.useState<string>();
   const [reportPrivacy, setReportPrivacy] = React.useState(defaultReportPrivacy);
   const currentReportPrivacy = React.useRef(reportPrivacy);
-  const [previewHidden, setPreviewHidden] = React.useState<boolean | null>(null);
+  const [previewHiddenReason, setPreviewHiddenReason] = React.useState<ReportPreviewHiddenReason | false | null>(null);
   const [preservePrintOutlet, setPreservePrintOutlet] = React.useState(false);
   const mounted = React.useRef(false);
   const reportCard = React.useRef<HTMLDivElement>(null);
@@ -191,7 +199,8 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   const refreshMessage = state.status === "ready" ? state.refreshMessage : undefined;
   const refreshStatus = loading && hasLoaded ? "Refreshing report…" : refreshMessage;
   const report = snapshot?.text ?? "";
-  const reportVisible = Boolean(report) && previewHidden === false;
+  const reportVisible = Boolean(report) && previewHiddenReason === false;
+  const previewHiddenMessage = previewHiddenReason && reportPreviewHiddenMessages[previewHiddenReason];
   const safeTaskId = taskId.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 80) || "unknown";
   const reportFileStem = `task-${safeTaskId}-report`;
   const canPrint = reportVisible || preservePrintOutlet;
@@ -338,7 +347,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     setState((current) => (current.status === "loading" ? current : { status: "loading", snapshot: current.snapshot }));
   }
 
-  const hidePreview = React.useCallback((keepPrintOutlet = false) => {
+  const hidePreview = React.useCallback((reason: ReportPreviewHiddenReason = "manual", keepPrintOutlet = false) => {
     const container = preview.current;
     if (container && !hiddenScrollPosition.current) {
       hiddenScrollPosition.current = { top: container.scrollTop, left: container.scrollLeft };
@@ -347,7 +356,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     clearTimeout(copyTimeout.current);
     setCopiedReport(undefined);
     setPreservePrintOutlet(keepPrintOutlet);
-    setPreviewHidden(true);
+    setPreviewHiddenReason((current) => current || reason);
   }, []);
 
   const updateReportPrivacy = React.useCallback((next: ReportPrivacy) => {
@@ -366,7 +375,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   React.useLayoutEffect(() => {
     const initial = readReportPrivacy() ?? currentReportPrivacy.current;
     updateReportPrivacy(initial);
-    setPreviewHidden(initial.hideByDefault || shouldHideForBackground(initial));
+    setPreviewHiddenReason(initial.hideByDefault ? "default" : getBackgroundHideReason(initial));
     let restoreDisclosureFocus = false;
     let waitForWindowFocus = false;
 
@@ -385,12 +394,12 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
       if (ownerDocument.activeElement === ownerDocument.body) button.focus({ preventScroll: true });
     }
 
-    function concealPreview(windowUnfocused = false) {
+    function concealPreview(reason: ReportPreviewHiddenReason, windowUnfocused = false) {
       const card = reportCard.current;
       const active = card?.ownerDocument.activeElement;
       const focusedInCard = active && card?.contains(active);
       // Native printing may move focus to its dialog before reading the print outlet.
-      flushSync(() => hidePreview(windowUnfocused && isPrinting()));
+      flushSync(() => hidePreview(reason, windowUnfocused && isPrinting()));
       if (focusedInCard && !active.isConnected) {
         restoreDisclosureFocus = true;
         waitForWindowFocus = windowUnfocused;
@@ -406,8 +415,12 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
       const windowUnfocused = next.hideOnWindowBlur && isReportWindowUnfocused();
       const hideForWindowBlur =
         next.hideOnWindowBlur && (restoredFromCache || (!previous.hideOnWindowBlur && windowUnfocused));
-      if (enabledDefault || hideForWindowBlur || (next.hideInBackground && (restoredFromCache || enabledWhileHidden))) {
-        concealPreview(windowUnfocused);
+      const hideForBackground = next.hideInBackground && (restoredFromCache || enabledWhileHidden);
+      if (enabledDefault) {
+        concealPreview("default", windowUnfocused);
+      } else if (hideForBackground || hideForWindowBlur) {
+        const reason = restoredFromCache || document.visibilityState === "hidden" ? "background" : "window";
+        concealPreview(reason, windowUnfocused);
       }
       updateReportPrivacy(next);
     }
@@ -434,12 +447,12 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     function onVisibilityChange() {
       const { hideInBackground, hideOnWindowBlur } = currentReportPrivacy.current;
       if (document.visibilityState === "hidden" && (hideInBackground || hideOnWindowBlur)) {
-        concealPreview(hideOnWindowBlur);
+        concealPreview("background", hideOnWindowBlur);
       } else restoreFocusWhenVisible();
     }
 
     function onWindowBlur(event: FocusEvent) {
-      if (event.target === window && currentReportPrivacy.current.hideOnWindowBlur) concealPreview(true);
+      if (event.target === window && currentReportPrivacy.current.hideOnWindowBlur) concealPreview("window", true);
     }
 
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -458,7 +471,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
 
   function togglePreview() {
     if (reportVisible) hidePreview();
-    else if (!shouldHideForBackground(reportPrivacy)) setPreviewHidden(false);
+    else if (!getBackgroundHideReason(reportPrivacy)) setPreviewHiddenReason(false);
   }
 
   function changeReadingMark(markedPosition: ReportScrollPosition | null) {
@@ -482,19 +495,21 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   function changeHidePreviewsByDefault(next: boolean) {
     updateReportPrivacy({ ...currentReportPrivacy.current, hideByDefault: next });
     setLocalStorageValue(HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY, String(next));
-    if (next) hidePreview();
+    if (next) hidePreview("default");
   }
 
   function changeHidePreviewInBackground(next: boolean) {
     updateReportPrivacy({ ...currentReportPrivacy.current, hideInBackground: next });
     setLocalStorageValue(HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY, String(next));
-    if (next && document.visibilityState === "hidden") hidePreview();
+    if (next && document.visibilityState === "hidden") hidePreview("background");
   }
 
   function changeHidePreviewOnWindowBlur(next: boolean) {
     updateReportPrivacy({ ...currentReportPrivacy.current, hideOnWindowBlur: next });
     setLocalStorageValue(HIDE_REPORT_PREVIEWS_ON_WINDOW_BLUR_KEY, String(next));
-    if (next && isReportWindowUnfocused()) hidePreview(isPrinting());
+    if (next && isReportWindowUnfocused()) {
+      hidePreview(document.visibilityState === "hidden" ? "background" : "window", isPrinting());
+    }
   }
 
   return (
@@ -653,7 +668,8 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
               />
             ) : (
               <p role="status" className="rounded-md border border-dashed p-4 text-muted-foreground text-sm">
-                Report preview is hidden.
+                <span className="block">Report preview is hidden.</span>
+                {previewHiddenMessage && <span className="block">{previewHiddenMessage}</span>}
               </p>
             )}
           </div>
