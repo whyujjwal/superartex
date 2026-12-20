@@ -1757,6 +1757,7 @@ function ReportPreview({
         previewId={previewId}
         sections={outline}
         onNavigateToSection={navigateToSection}
+        onCopySectionLink={onCopySectionLink}
       />
       {workspaceShortcutsEnabled && (
         <p id={hideShortcutDescriptionId} className="sr-only">
@@ -1808,15 +1809,18 @@ function ReportReadingProgress({
   previewId,
   sections,
   onNavigateToSection,
+  onCopySectionLink,
 }: {
   preview: React.RefObject<HTMLElement | null>;
   previewId: string;
   sections: ReportSection[] | null;
   onNavigateToSection: (section: ReportSection) => void;
+  onCopySectionLink: (number: number, trigger: HTMLButtonElement) => void;
 }) {
   const [percent, setPercent] = React.useState<number | null>(null);
   const [currentSection, setCurrentSection] = React.useState<ReportSection | null>(null);
   const sectionStartButton = React.useRef<HTMLButtonElement>(null);
+  const sectionLinkButton = React.useRef<HTMLButtonElement>(null);
 
   // Resolve refreshed headings before the button can use a stale outline index.
   React.useLayoutEffect(() => {
@@ -1824,8 +1828,10 @@ function ReportReadingProgress({
     if (!container) return;
 
     const updateReadingSection = (section: ReportSection | null) => {
-      const button = sectionStartButton.current;
-      if (!section && button && button.ownerDocument.activeElement === button) container.focus({ preventScroll: true });
+      const focused = sectionStartButton.current?.ownerDocument.activeElement;
+      if (!section && focused && (focused === sectionStartButton.current || focused === sectionLinkButton.current)) {
+        container.focus({ preventScroll: true });
+      }
       setCurrentSection(section);
     };
 
@@ -1864,23 +1870,41 @@ function ReportReadingProgress({
   return (
     <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-xs sm:flex-nowrap">
       {currentSection && (
-        <div className="flex min-w-0 basis-full items-center gap-2 sm:flex-1">
-          <p className="flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap">
+        <div className="flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 sm:flex-1">
+          <p className="flex min-w-0 basis-full items-center gap-1 whitespace-nowrap sm:flex-1 sm:basis-32">
             <span className="shrink-0">Current section</span>{" "}
             <span className="min-w-0 truncate font-medium text-foreground" title={currentSection.label}>
               {currentSection.label}
             </span>
           </p>
-          <Button
-            ref={sectionStartButton}
-            type="button"
-            size="xs"
-            variant="outline"
-            aria-controls={previewId}
-            onClick={() => onNavigateToSection(currentSection)}
-          >
-            Go to section start
-          </Button>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <Button
+              ref={sectionStartButton}
+              type="button"
+              size="xs"
+              variant="outline"
+              aria-controls={previewId}
+              onClick={() => onNavigateToSection(currentSection)}
+            >
+              Go to section start
+            </Button>
+            <Button
+              ref={sectionLinkButton}
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={(event) => {
+                if (
+                  sections?.[currentSection.index] === currentSection &&
+                  preview.current?.contains(currentSection.heading)
+                ) {
+                  onCopySectionLink(currentSection.index + 1, event.currentTarget);
+                }
+              }}
+            >
+              Copy current section link
+            </Button>
+          </div>
         </div>
       )}
       <label className="ms-auto flex shrink-0 items-center gap-2 whitespace-nowrap">
