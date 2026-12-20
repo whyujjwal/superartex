@@ -1140,6 +1140,63 @@ test("Terms text size is a separate browser preference and retains scroll-based 
   assert.deepEqual(form.calls, []);
 });
 
+test("expanding the Terms keeps the reader and requires reaching the bottom to agree", async () => {
+  const localPreferences = new Map();
+  const form = fixture({ login: true, authStatus: async () => ({ initialized: true }), localPreferences });
+  form.render();
+  await setImmediate();
+  const open = () => form.byId("agree-terms-link").onClick();
+  const toggle = () =>
+    findElement(form.render(), (element) => element.props.children === "Expand Terms reader").props;
+  const dialog = () => findElement(form.render(), (element) => element.props.onOpenAutoFocus).props;
+  const terms = () => form.byId("login-terms-text");
+  const agree = () =>
+    findElement(form.render(), (element) => element.props.children === "I have read and agree to all the terms").props;
+
+  open();
+  const attachTerms = terms().ref;
+  const reader = {
+    children: [],
+    get clientHeight() {
+      return toggle()["aria-pressed"] ? 350 : 200;
+    },
+    scrollHeight: 1_000,
+    scrollTop: 400,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  };
+  const detachTerms = attachTerms(reader);
+  assert.equal(dialog()["data-expanded"], false);
+  assert.equal(toggle()["aria-controls"], "login-terms-text");
+
+  toggle().onClick();
+  assert.equal(dialog()["data-expanded"], true);
+  assert.doesNotMatch(terms().className, /max-h-\[60vh\]/);
+  assert.equal(reader.scrollTop, 400);
+  assert.equal(agree().disabled, true);
+  toggle().onClick();
+  assert.equal(dialog()["data-expanded"], false);
+  assert.match(terms().className, /max-h-\[60vh\]/);
+  assert.equal(reader.scrollTop, 400);
+
+  reader.scrollTop = 750;
+  form.resize();
+  toggle().onClick();
+  form.resize();
+  assert.equal(reader.scrollTop, 640);
+  assert.equal(agree().disabled, true);
+  reader.scrollTop = 650;
+  form.resize();
+  assert.equal(agree().disabled, false);
+  detachTerms();
+
+  open();
+  assert.equal(toggle()["aria-pressed"], false);
+  assert.equal(agree().disabled, true);
+  assert.deepEqual([...localPreferences], []);
+  assert.deepEqual(form.calls, []);
+});
+
 test("jumping to a Terms article focuses the heading and leaves agreement locked until the bottom is reached", async () => {
   const form = fixture({ login: true, authStatus: async () => ({ initialized: true }) });
   form.render();

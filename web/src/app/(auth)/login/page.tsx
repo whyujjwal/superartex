@@ -105,6 +105,7 @@ export default function LoginPage() {
   const [status, setStatus] = useState<StatusCheck>("checking");
   const [agreed, setAgreed] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
+  const [termsExpanded, setTermsExpanded] = useState(false);
   const [termsTextSize, setTermsTextSize] = useState<TermsTextSize>("standard");
   const [readToEnd, setReadToEnd] = useState(false);
   const [termsScrollProgress, setTermsScrollProgress] = useState(0);
@@ -166,6 +167,19 @@ export default function LoginPage() {
     if (!isTermsTextSize(size)) return;
     setTermsTextSize(size);
     setLocalStorageValue(TERMS_TEXT_SIZE_KEY, size);
+  }
+
+  function toggleTermsReader() {
+    const terms = termsBodyRef.current;
+    const top = terms?.scrollTop ?? 0;
+
+    flushSync(() => setTermsExpanded(!termsExpanded));
+    if (!terms) return;
+
+    const range = Math.max(0, terms.scrollHeight - terms.clientHeight);
+    // Keep resizing from unlocking agreement simply by clamping to the new bottom.
+    const limit = readToEnd ? range : Math.max(0, range - TERMS_END_TOLERANCE - 2);
+    terms.scrollTop = Math.min(top, limit);
   }
 
   function jumpToTermsArticle() {
@@ -419,6 +433,7 @@ export default function LoginPage() {
                 setTermsScrollProgress(0);
                 setSelectedTermsArticle(0);
                 setTermsTextSize(readTermsTextSize());
+                setTermsExpanded(false);
                 setTermsOpen(true);
               }}
               className="cursor-pointer font-medium text-primary underline decoration-primary/45 underline-offset-4 hover:decoration-primary"
@@ -464,7 +479,11 @@ export default function LoginPage() {
         }}
       >
         <DialogContent
-          className="grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 sm:max-w-2xl"
+          data-expanded={termsExpanded}
+          className={cn(
+            "grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 transition-none sm:max-w-2xl",
+            termsExpanded && "h-dvh max-h-dvh max-w-none grid-rows-[auto_minmax(6rem,1fr)_auto] rounded-none sm:max-w-4xl",
+          )}
           onOpenAutoFocus={(event) => {
             const terms = termsBodyRef.current;
             if (!terms) return;
@@ -537,6 +556,16 @@ export default function LoginPage() {
                   </Button>
                 </div>
                 <ThemeSwitcher className="size-7 shrink-0" />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-controls={TERMS_TEXT_ID}
+                  aria-pressed={termsExpanded}
+                  onClick={toggleTermsReader}
+                >
+                  Expand Terms reader
+                </Button>
               </div>
             </div>
           </DialogHeader>
@@ -548,7 +577,8 @@ export default function LoginPage() {
             // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need focus inside the scrollable Terms.
             tabIndex={0}
             className={cn(
-              "max-h-[60vh] space-y-5 overflow-y-auto px-6 py-5 text-muted-foreground leading-relaxed focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2",
+              "space-y-5 overflow-y-auto px-6 py-5 text-muted-foreground leading-relaxed focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2",
+              termsExpanded ? "mx-auto w-[calc(100%-2rem)] sm:w-full sm:max-w-2xl" : "max-h-[60vh]",
               termsTextSizes[termsTextSize].className,
             )}
           >
