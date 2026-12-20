@@ -5,34 +5,32 @@ import { getLocalStorageValue } from "./local-storage.client";
 const STORAGE_KEY = "superartex-session-expiry-reminder-minutes";
 const CHANGE_EVENT = "superartex-session-expiry-reminder-changed";
 
-export const SESSION_EXPIRY_REMINDER_MINUTES = ["1", "5", "15"] as const;
-export const DEFAULT_SESSION_EXPIRY_REMINDER_MINUTES = "5";
+export const SESSION_EXPIRY_REMINDER_OPTIONS = ["1", "5", "15", "off"] as const;
+export const DEFAULT_SESSION_EXPIRY_REMINDER = "5";
 
-type ReminderMinutes = (typeof SESSION_EXPIRY_REMINDER_MINUTES)[number];
+type ReminderOption = (typeof SESSION_EXPIRY_REMINDER_OPTIONS)[number];
 
-let localOverride: ReminderMinutes | undefined;
+let localOverride: ReminderOption | undefined;
 
-export function getSessionExpiryReminderMinutes(): ReminderMinutes {
+export function getSessionExpiryReminder(): ReminderOption {
   const saved = localOverride ?? getLocalStorageValue(STORAGE_KEY);
-  return (
-    SESSION_EXPIRY_REMINDER_MINUTES.find((minutes) => minutes === saved) ?? DEFAULT_SESSION_EXPIRY_REMINDER_MINUTES
-  );
+  return SESSION_EXPIRY_REMINDER_OPTIONS.find((option) => option === saved) ?? DEFAULT_SESSION_EXPIRY_REMINDER;
 }
 
-export function setSessionExpiryReminderMinutes(value: string) {
-  const minutes = SESSION_EXPIRY_REMINDER_MINUTES.find((choice) => choice === value);
-  if (minutes === undefined) return;
+export function setSessionExpiryReminder(value: string) {
+  const option = SESSION_EXPIRY_REMINDER_OPTIONS.find((choice) => choice === value);
+  if (option === undefined) return;
 
   try {
-    window.localStorage.setItem(STORAGE_KEY, minutes);
+    window.localStorage.setItem(STORAGE_KEY, option);
     localOverride = undefined;
   } catch {
-    localOverride = minutes;
+    localOverride = option;
   }
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
-export function onSessionExpiryReminderMinutesChange(listener: () => void) {
+export function onSessionExpiryReminderChange(listener: () => void) {
   function handleStorage(event: StorageEvent) {
     if (event.key !== STORAGE_KEY && event.key !== null) return;
     try {

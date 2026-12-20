@@ -3,10 +3,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 
 import { auth } from "@/lib/auth";
-import {
-  getSessionExpiryReminderMinutes,
-  onSessionExpiryReminderMinutesChange,
-} from "@/lib/session-expiry-reminder.client";
+import { getSessionExpiryReminder, onSessionExpiryReminderChange } from "@/lib/session-expiry-reminder.client";
 
 const MINUTE_MS = 60_000;
 const WARNING_TITLE = "Your sign-in will expire soon";
@@ -74,6 +71,14 @@ export function SessionExpiryNotice() {
 
     function checkExpiry() {
       window.clearTimeout(timer);
+      const reminder = getSessionExpiryReminder();
+      if (reminder === "off") {
+        clearWarning();
+        warned = false;
+        snoozeUntil = 0;
+        return;
+      }
+
       const currentToken = auth.getToken();
       if (token !== currentToken) {
         clearWarning();
@@ -91,7 +96,7 @@ export function SessionExpiryNotice() {
         snoozeUntil = 0;
         return;
       }
-      const warningAt = Math.max(expiry - Number(getSessionExpiryReminderMinutes()) * MINUTE_MS, snoozeUntil);
+      const warningAt = Math.max(expiry - Number(reminder) * MINUTE_MS, snoozeUntil);
       if (warningId !== undefined && now < warningAt) {
         clearWarning();
         warned = false;
@@ -109,7 +114,7 @@ export function SessionExpiryNotice() {
     }
 
     const unsubscribe = auth.onCrossTabSessionChange(checkExpiry);
-    const unsubscribeReminder = onSessionExpiryReminderMinutesChange(checkExpiry);
+    const unsubscribeReminder = onSessionExpiryReminderChange(checkExpiry);
     document.addEventListener("visibilitychange", checkExpiry);
     window.addEventListener("pageshow", checkExpiry);
     // Cancel the pending check if React replays this effect before the first warning can open.

@@ -235,7 +235,7 @@ test("the UTC preference stays in the account menu, persists on reopen, and sync
   assert.equal(second.timeZoneCheckbox().checked, false);
 });
 
-test("the reminder menu offers three lead times and follows another tab's choice", () => {
+test("the reminder menu offers three lead times and Off and follows another tab's choice", () => {
   const expiry = new Date(start + 20 * minute);
   const stored = new Map();
   const first = mount(expiry, true, stored);
@@ -245,8 +245,9 @@ test("the reminder menu offers three lead times and follows another tab's choice
   assert.equal(first.reminderMenu()?.children[0].props.children, "Sign-in reminder");
   assert.deepEqual(
     Array.from(group(first).children, (child) => child.props.value),
-    ["1", "5", "15"],
+    ["1", "5", "15", "off"],
   );
+  assert.equal(group(first).children.at(-1).props.children, "Off");
   assert.equal(group(first).value, "5");
   group(first).onValueChange("15");
   assert.equal(stored.get(reminderKey), "15");
@@ -258,6 +259,14 @@ test("the reminder menu offers three lead times and follows another tab's choice
   second.storageChanged(reminderKey);
   assert.equal(group(second).value, "15");
   assert.equal(group(mount(expiry, true, stored)).value, "15");
+
+  group(first).onValueChange("off");
+  assert.equal(stored.get(reminderKey), "off");
+  assert.equal(group(first).value, "off");
+  assert.deepEqual(readLabel(first.render()), { exact: expiry.toISOString(), remaining: "20 minutes left" });
+  second.storageChanged(reminderKey);
+  assert.equal(group(second).value, "off");
+  assert.equal(group(mount(expiry, true, stored)).value, "off");
 
   stored.set(reminderKey, "invalid");
   second.storageChanged(reminderKey);

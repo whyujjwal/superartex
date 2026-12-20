@@ -17,7 +17,7 @@ const now = 1_800_000_000_000;
 const minute = 60_000;
 const reminderKey = "superartex-session-expiry-reminder-minutes";
 
-function mount({ expiry, hidden = false, start = true, reminderMinutes = null }) {
+function mount({ expiry, hidden = false, start = true, reminderMinutes = null, storageWritesBlocked = false }) {
   let currentTime = now;
   let current = expiry == null ? null : "synthetic-original";
   let nextId = 0;
@@ -29,6 +29,7 @@ function mount({ expiry, hidden = false, start = true, reminderMinutes = null })
   const localStorage = {
     getItem: (key) => (key === reminderKey ? reminderMinutes : null),
     setItem(key, value) {
+      if (storageWritesBlocked) throw new Error("synthetic storage write failure");
       if (key === reminderKey) reminderMinutes = value;
     },
   };
@@ -99,7 +100,7 @@ function mount({ expiry, hidden = false, start = true, reminderMinutes = null })
     notices,
     dismissals,
     timers,
-    changeReminder: reminder.setSessionExpiryReminderMinutes,
+    changeReminder: reminder.setSessionExpiryReminder,
     updateStoredReminder(value) {
       reminderMinutes = value;
     },
@@ -160,6 +161,51 @@ test("a saved 15-minute lead schedules the warning at the earlier boundary", () 
   assert.equal(fixture.notices.length, 0);
   fixture.advance(now + 5 * minute);
   assert.equal(fixture.notices.length, 1);
+});
+
+test("a saved Off preference pauses warning work and re-enabling schedules the current sign-in", () => {
+  const fixture = mount({ expiry: now + 8 * minute, reminderMinutes: "off" });
+  fixture.advance(now + 3 * minute);
+  fixture.restore();
+  assert.equal(fixture.notices.length, 0);
+  assert.equal(fixture.timers.size, 0);
+
+  fixture.changeReminder("1");
+  fixture.advance(now + 7 * minute - 1);
+  assert.equal(fixture.notices.length, 0);
+  fixture.advance(now + 7 * minute);
+  assert.equal(fixture.notices.length, 1);
+  assert.equal(fixture.notices[0].options.action, undefined);
+});
+
+test("turning off a visible reminder dismisses it even if storage writes are blocked", () => {
+  const fixture = mount({ expiry: now + 5 * minute, storageWritesBlocked: true });
+  assert.equal(fixture.notices.length, 1);
+  fixture.changeReminder("off");
+  assert.deepEqual(fixture.dismissals, [1]);
+  assert.equal(fixture.timers.size, 0);
+  assert.equal(fixture.clickSnooze().defaultPrevented, true);
+
+  fixture.changeReminder("5");
+  assert.equal(fixture.notices.length, 2);
+});
+
+test("turning off reminders from another tab clears a pending snooze", () => {
+  const fixture = mount({ expiry: now + 5 * minute });
+  assert.equal(fixture.clickSnooze().defaultPrevented, false);
+  fixture.updateStoredReminder("off");
+  fixture.storageChanged(reminderKey, {});
+  assert.equal(fixture.timers.size, 1);
+  fixture.storageChanged();
+  assert.equal(fixture.timers.size, 0);
+  fixture.advance(now + minute / 2);
+
+  fixture.visibility(true);
+  fixture.updateStoredReminder("5");
+  fixture.storageChanged();
+  assert.equal(fixture.notices.length, 1);
+  fixture.visibility(false);
+  assert.equal(fixture.notices.length, 2);
 });
 
 test("lead changes reschedule immediately and rearm a reminder moved later", () => {

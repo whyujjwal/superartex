@@ -17,11 +17,11 @@ import {
 import { auth } from "@/lib/auth";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import {
-  DEFAULT_SESSION_EXPIRY_REMINDER_MINUTES,
-  getSessionExpiryReminderMinutes,
-  onSessionExpiryReminderMinutesChange,
-  SESSION_EXPIRY_REMINDER_MINUTES,
-  setSessionExpiryReminderMinutes,
+  DEFAULT_SESSION_EXPIRY_REMINDER,
+  getSessionExpiryReminder,
+  onSessionExpiryReminderChange,
+  SESSION_EXPIRY_REMINDER_OPTIONS,
+  setSessionExpiryReminder,
 } from "@/lib/session-expiry-reminder.client";
 import { copyText } from "@/lib/utils";
 
@@ -53,15 +53,15 @@ function getTimeLeft(milliseconds: number): { text: string; nextUpdateIn?: numbe
 export function SessionExpiryLabel() {
   const [session, setSession] = useState<{ expiry: Date; timeLeft: string } | null>(null);
   const [showUtc, setShowUtc] = useState(false);
-  const [reminderMinutes, setReminderMinutes] = useState<string>(DEFAULT_SESSION_EXPIRY_REMINDER_MINUTES);
+  const [reminder, setReminder] = useState<string>(DEFAULT_SESSION_EXPIRY_REMINDER);
 
   useEffect(() => {
-    function refreshReminderMinutes() {
-      setReminderMinutes(getSessionExpiryReminderMinutes());
+    function refreshReminder() {
+      setReminder(getSessionExpiryReminder());
     }
 
-    const unsubscribe = onSessionExpiryReminderMinutesChange(refreshReminderMinutes);
-    refreshReminderMinutes();
+    const unsubscribe = onSessionExpiryReminderChange(refreshReminder);
+    refreshReminder();
     return unsubscribe;
   }, []);
 
@@ -169,10 +169,10 @@ export function SessionExpiryLabel() {
         <DropdownMenuSubTrigger>Sign-in reminder</DropdownMenuSubTrigger>
         <DropdownMenuPortal>
           <DropdownMenuSubContent>
-            <DropdownMenuRadioGroup value={reminderMinutes} onValueChange={setSessionExpiryReminderMinutes}>
-              {SESSION_EXPIRY_REMINDER_MINUTES.map((minutes) => (
-                <DropdownMenuRadioItem key={minutes} value={minutes}>
-                  {minutes} {minutes === "1" ? "minute" : "minutes"} before
+            <DropdownMenuRadioGroup value={reminder} onValueChange={setSessionExpiryReminder}>
+              {SESSION_EXPIRY_REMINDER_OPTIONS.map((option) => (
+                <DropdownMenuRadioItem key={option} value={option}>
+                  {option === "off" ? "Off" : `${option} ${option === "1" ? "minute" : "minutes"} before`}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
