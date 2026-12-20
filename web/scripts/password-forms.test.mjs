@@ -113,7 +113,16 @@ function fixture({
     "react/jsx-runtime": jsxRuntime,
     "react-dom": { flushSync: (callback) => callback() },
     "next/navigation": { useRouter: () => router },
-    "lucide-react": { AlertTriangle: "svg", ArrowRight: "svg", Eye: "svg", EyeOff: "svg", ShieldCheck: "svg" },
+    "lucide-react": {
+      AlertTriangle: "svg",
+      ArrowRight: "svg",
+      ChevronDown: "svg",
+      ChevronUp: "svg",
+      Eye: "svg",
+      EyeOff: "svg",
+      ShieldCheck: "svg",
+      XIcon: "svg",
+    },
     sonner: { toast: { success: (message) => toasts.push(message), error: (message) => toasts.push(message) } },
     "@/components/theme-switcher": { ThemeSwitcher: "button" },
     "@/components/ui/button": { Button: "button" },
@@ -1356,6 +1365,30 @@ test("Terms Find searches literal text across inline elements without scrolling 
   control("Next match").onClick();
   assert.equal(terms.scrollTop, 300);
   assert.ok(status("Match 1 of 2"));
+
+  let focused = false;
+  const search = { focus: () => (focused = true) };
+  control("Search Terms").ref.current = search;
+  control("Clear Terms search").onClick();
+  assert.equal(control("Search Terms").value, "");
+  assert.equal(control("Clear Terms search").disabled, true);
+  assert.equal(focused, true);
+  assert.equal(terms.scrollTop, 300);
+
+  control("Search Terms").onChange({ target: { value: "A+B" } });
+  const escapeTerms = (event) =>
+    findElement(form.render(), (element) => element.props.onEscapeKeyDown).props.onEscapeKeyDown(event);
+  const pressEscape = (options = {}) => {
+    let preventsClosing = false;
+    escapeTerms({ ...options, target: search, preventDefault: () => (preventsClosing = true) });
+    return preventsClosing;
+  };
+  assert.equal(pressEscape({ isComposing: true }), true);
+  assert.equal(control("Search Terms").value, "A+B");
+  assert.equal(pressEscape(), true);
+  assert.equal(control("Search Terms").value, "");
+  assert.equal(pressEscape({ repeat: true }), true);
+  assert.equal(pressEscape(), false);
 
   control("Find in Terms").onClick();
   assert.equal(control("Search Terms"), undefined);

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
-import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp, ShieldCheck, XIcon } from "lucide-react";
 import { flushSync } from "react-dom";
 
 import { ThemeSwitcher } from "@/components/theme-switcher";
@@ -236,6 +236,23 @@ export default function LoginPage() {
     setTermsQuery(query);
     setTermsMatches(findTermsMatches(termsBodyRef.current, query));
     setTermsMatchIndex(null);
+  }
+
+  function clearTermsSearch() {
+    changeTermsQuery("");
+    termsFindInputRef.current?.focus({ preventScroll: true });
+  }
+
+  function handleTermsFindEscape(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.target !== termsFindInputRef.current) return;
+    if (event.repeat || event.isComposing || event.keyCode === 229) {
+      event.preventDefault();
+      return;
+    }
+    if (!termsQuery || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+
+    event.preventDefault();
+    clearTermsSearch();
   }
 
   function toggleTermsFind() {
@@ -563,6 +580,7 @@ export default function LoginPage() {
       >
         <DialogContent
           data-expanded={termsExpanded}
+          onEscapeKeyDown={handleTermsFindEscape}
           className={cn(
             "grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 transition-none sm:max-w-2xl",
             termsExpanded && "h-dvh max-h-dvh max-w-none grid-rows-[auto_minmax(6rem,1fr)_auto] rounded-none sm:max-w-4xl",
@@ -666,10 +684,10 @@ export default function LoginPage() {
                       type="search"
                       aria-label="Search Terms"
                       aria-controls={TERMS_TEXT_ID}
-                      aria-keyshortcuts="Enter Shift+Enter"
+                      aria-keyshortcuts={termsQuery ? "Enter Shift+Enter Escape" : "Enter Shift+Enter"}
                       placeholder="Search Terms"
                       maxLength={256}
-                      className="h-7 w-36 min-w-0 text-sm"
+                      className="h-7 w-36 min-w-0 appearance-none text-sm [&::-webkit-search-cancel-button]:hidden"
                       value={termsQuery}
                       onChange={(event) => changeTermsQuery(event.target.value)}
                       onKeyDown={(event) => {
@@ -688,6 +706,16 @@ export default function LoginPage() {
                         navigateTermsMatch(event.shiftKey ? -1 : 1);
                       }}
                     />
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="outline"
+                      aria-label="Clear Terms search"
+                      disabled={!termsQuery}
+                      onClick={clearTermsSearch}
+                    >
+                      <XIcon aria-hidden="true" />
+                    </Button>
                     <Button
                       type="button"
                       size="icon-xs"
