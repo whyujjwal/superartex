@@ -1346,6 +1346,16 @@ function ReportPreview({
     focusReportPreview(container);
   }
 
+  function jumpToReadingPercentage(percentage: number) {
+    const container = preview.current;
+    if (!container) return;
+    const scrollRange = container.scrollHeight - container.clientHeight;
+    if (scrollRange <= 0) return;
+
+    jumpPreviewTo(container, (scrollRange * percentage) / 100);
+    focusReportPreview(container);
+  }
+
   function jumpPreviewTo(
     container: HTMLElement,
     top: number,
@@ -1817,6 +1827,7 @@ function ReportPreview({
         sections={outline}
         onNavigateToSection={navigateToSection}
         onCopySectionLink={onCopySectionLink}
+        onJumpToPercentage={jumpToReadingPercentage}
       />
       {workspaceShortcutsEnabled && (
         <p id={hideShortcutDescriptionId} className="sr-only">
@@ -1869,17 +1880,25 @@ function ReportReadingProgress({
   sections,
   onNavigateToSection,
   onCopySectionLink,
+  onJumpToPercentage,
 }: {
   preview: React.RefObject<HTMLElement | null>;
   previewId: string;
   sections: ReportSection[] | null;
   onNavigateToSection: (section: ReportSection) => void;
   onCopySectionLink: (number: number, trigger: HTMLButtonElement) => void;
+  onJumpToPercentage: (percentage: number) => void;
 }) {
   const [percent, setPercent] = React.useState<number | null>(null);
   const [currentSection, setCurrentSection] = React.useState<ReportSection | null>(null);
+  const [targetPercentage, setTargetPercentage] = React.useState("");
+  const [invalidPercentage, setInvalidPercentage] = React.useState(false);
   const sectionStartButton = React.useRef<HTMLButtonElement>(null);
   const sectionLinkButton = React.useRef<HTMLButtonElement>(null);
+  const percentageControls = React.useRef<HTMLDivElement>(null);
+  const percentageInput = React.useRef<HTMLInputElement>(null);
+  const percentageId = `${previewId}-jump-percentage`;
+  const percentageErrorId = `${percentageId}-error`;
 
   // Resolve refreshed headings before the button can use a stale outline index.
   React.useLayoutEffect(() => {
@@ -1897,8 +1916,13 @@ function ReportReadingProgress({
     const updateProgress = () => {
       const scrollRange = container.scrollHeight - container.clientHeight;
       if (scrollRange <= 0) {
+        if (percentageControls.current?.contains(container.ownerDocument.activeElement)) {
+          container.focus({ preventScroll: true });
+        }
         setPercent(null);
         updateReadingSection(null);
+        setTargetPercentage("");
+        setInvalidPercentage(false);
         return;
       }
       const fraction = Math.min(1, Math.max(0, container.scrollTop / scrollRange));
@@ -1926,8 +1950,22 @@ function ReportReadingProgress({
 
   if (percent === null) return null;
 
+  function submitPercentageJump() {
+    const value = targetPercentage.trim();
+    const percentage = Number(value);
+    if (!/^\d{1,3}$/.test(value) || percentage > 100) {
+      setInvalidPercentage(true);
+      percentageInput.current?.focus({ preventScroll: true });
+      return;
+    }
+
+    setTargetPercentage("");
+    setInvalidPercentage(false);
+    onJumpToPercentage(percentage);
+  }
+
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-xs sm:flex-nowrap">
+    <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs">
       {currentSection && (
         <div className="flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 sm:flex-1">
           <p className="flex min-w-0 basis-full items-center gap-1 whitespace-nowrap sm:flex-1 sm:basis-32">
@@ -1973,6 +2011,56 @@ function ReportReadingProgress({
           {percent}%
         </span>
       </label>
+      <div ref={percentageControls} className="flex flex-wrap items-center gap-2">
+        <label htmlFor={percentageId} className="font-medium">
+          Reading percentage
+        </label>
+        <Input
+          ref={percentageInput}
+          id={percentageId}
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          className="h-7 w-14"
+          value={targetPercentage}
+          aria-controls={previewId}
+          aria-invalid={invalidPercentage || undefined}
+          aria-describedby={invalidPercentage ? percentageErrorId : undefined}
+          onChange={(event) => {
+            setTargetPercentage(event.currentTarget.value);
+            setInvalidPercentage(false);
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.key !== "Enter" ||
+              event.repeat ||
+              event.defaultPrevented ||
+              event.nativeEvent.isComposing ||
+              event.nativeEvent.keyCode === 229 ||
+              event.altKey ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.shiftKey
+            ) {
+              return;
+            }
+
+            event.preventDefault();
+            event.stopPropagation();
+            submitPercentageJump();
+          }}
+        />
+        <Button type="button" size="xs" variant="outline" aria-controls={previewId} onClick={submitPercentageJump}>
+          Go to percentage
+        </Button>
+        <p
+          id={percentageErrorId}
+          role="status"
+          className={invalidPercentage ? "basis-full text-destructive" : "sr-only"}
+        >
+          {invalidPercentage ? "Enter a whole number from 0 to 100." : ""}
+        </p>
+      </div>
     </div>
   );
 }
