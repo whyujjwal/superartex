@@ -65,8 +65,13 @@ export function normalizeAppearanceFilter(text: string) {
 }
 
 export function matchesAppearanceFilter(key: PreferenceKey, normalizedFilter: string) {
+  const settingLabel = normalizeAppearanceFilter(appearanceLabels[key]);
+  const optionTerms = normalizedFilter.split(" ").filter((term) => !settingLabel.includes(term));
   return (
-    normalizeAppearanceFilter(appearanceLabels[key]).includes(normalizedFilter) ||
-    appearanceOptions[key].some(({ label }) => normalizeAppearanceFilter(label).includes(normalizedFilter))
+    optionTerms.length === 0 ||
+    appearanceOptions[key].some(({ label }) => {
+      const optionLabel = normalizeAppearanceFilter(label);
+      return optionTerms.every((term) => optionLabel.includes(term));
+    })
   );
 }
