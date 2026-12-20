@@ -46,6 +46,7 @@ type ReportSection = {
   level: number;
 };
 type ReportScrollPosition = { top: number; left: number };
+type ReportJumpHistory = { previous: readonly ReportScrollPosition[]; next: readonly ReportScrollPosition[] };
 type ReportPrivacy = { hideByDefault: boolean; hideInBackground: boolean };
 const reportCopySuccess = {
   markdown: "Markdown copied",
@@ -57,6 +58,8 @@ const HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY = "superartex_hide_report_previews_by_
 const HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY = "superartex_hide_report_previews_in_background";
 const defaultReportPrivacy: ReportPrivacy = { hideByDefault: false, hideInBackground: false };
 const REPORT_PREVIEW_FIRST_HEADING_LEVEL = 3;
+const REPORT_JUMP_HISTORY_LIMIT = 20;
+const emptyReportJumpHistory: ReportJumpHistory = { previous: [], next: [] };
 const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
 const REPORT_READING_CONTROLS_EXPANDED_KEY = "superartex_report_reading_controls_expanded";
 const REPORT_OUTLINE_EXPANDED_KEY = "superartex_report_outline_expanded";
@@ -817,7 +820,7 @@ function ReportPreview({
   const [sectionFilter, setSectionFilter] = React.useState("");
   const [topLevelOnly, setTopLevelOnly] = React.useState(false);
   const [selectedSection, setSelectedSection] = React.useState("");
-  const [previousPosition, setPreviousPosition] = React.useState<ReportScrollPosition | null>(null);
+  const [jumpHistory, setJumpHistory] = React.useState(emptyReportJumpHistory);
   const [readingMarkStatus, setReadingMarkStatus] = React.useState("");
   const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
   const filterTerm = normalizeSectionFilter(sectionFilter);
@@ -881,7 +884,7 @@ function ReportPreview({
     setOutline(nextSections);
     setSectionFilter("");
     setSelectedSection("");
-    setPreviousPosition(null);
+    setJumpHistory(emptyReportJumpHistory);
     setReadingMarkStatus("");
     return observeReportTables(container);
   }, [preview, report]);
@@ -1001,16 +1004,28 @@ function ReportPreview({
   ) {
     container.scrollTop = top;
     if (container.scrollTop !== position.top || container.scrollLeft !== position.left) {
-      setPreviousPosition(position);
+      setJumpHistory(({ previous }) => ({
+        previous: [...previous, position].slice(-REPORT_JUMP_HISTORY_LIMIT),
+        next: [],
+      }));
     }
   }
 
-  function returnToPreviousPosition() {
+  function returnToRecordedPosition(direction: keyof ReportJumpHistory) {
     const container = preview.current;
-    if (!container || !previousPosition) return;
-    container.scrollTop = previousPosition.top;
-    container.scrollLeft = previousPosition.left;
-    setPreviousPosition(null);
+    const positions = jumpHistory[direction];
+    const position = positions.at(-1);
+    if (!container || !position) return;
+
+    const from = { top: container.scrollTop, left: container.scrollLeft };
+    const otherDirection = direction === "previous" ? "next" : "previous";
+    container.scrollTop = position.top;
+    container.scrollLeft = position.left;
+    setJumpHistory({
+      ...jumpHistory,
+      [direction]: positions.slice(0, -1),
+      [otherDirection]: [...jumpHistory[otherDirection], from],
+    });
     focusReportPreview(container);
   }
 
@@ -1363,10 +1378,21 @@ function ReportPreview({
             variant="outline"
             className="aria-disabled:opacity-50"
             aria-controls={previewId}
-            aria-disabled={previousPosition === null}
-            onClick={returnToPreviousPosition}
+            aria-disabled={jumpHistory.previous.length === 0}
+            onClick={() => returnToRecordedPosition("previous")}
           >
             Return to previous position
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="aria-disabled:opacity-50"
+            aria-controls={previewId}
+            aria-disabled={jumpHistory.next.length === 0}
+            onClick={() => returnToRecordedPosition("next")}
+          >
+            Return to next position
           </Button>
         </div>
       </div>
