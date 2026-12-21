@@ -1571,8 +1571,8 @@ test("Terms Find highlights literal matches and can restore the reading position
       ?.props;
   const status = (label) =>
     findElement(form.render(), (element) => element.props.role === "status" && element.props.children === label);
-  const block = (top, pieces, article) => {
-    const element = { top };
+  const block = (top, pieces, article, heading = false) => {
+    const element = { top, heading };
     const section = { firstElementChild: { id: `login-terms-text-article-${article}` } };
     element.nodes = pieces.map(([data, hidden]) => ({
       data,
@@ -1595,6 +1595,7 @@ test("Terms Find highlights literal matches and can restore the reading position
         ["B inline", false],
       ],
       1,
+      true,
     ),
     block(
       560,
@@ -1606,6 +1607,7 @@ test("Terms Find highlights literal matches and can restore the reading position
     ),
     block(880, [["A+B near the bottom", false]], 4),
   ];
+  const selectBlocks = (items, selector) => (selector === "h4" ? items.filter((item) => item.heading) : items);
   const ranges = [];
   const handlers = new Map();
   let readerFocused = false;
@@ -1619,11 +1621,16 @@ test("Terms Find highlights literal matches and can restore the reading position
     addEventListener: (event, callback) => handlers.set(event, callback),
     removeEventListener: (event) => handlers.delete(event),
     getBoundingClientRect: () => ({ top: 100 }),
-    querySelectorAll: () => blocks,
+    querySelectorAll: (selector) => selectBlocks(blocks, selector),
     querySelector(selector) {
       const index = { "#login-terms-text-article-1": 0, "#login-terms-text-article-2": 1 }[selector];
       if (index === undefined) return null;
-      return { parentElement: { ownerDocument: this.ownerDocument, querySelectorAll: () => [blocks[index]] } };
+      return {
+        parentElement: {
+          ownerDocument: this.ownerDocument,
+          querySelectorAll: (query) => selectBlocks([blocks[index]], query),
+        },
+      };
     },
     contains: (element) => blocks.includes(element),
     ownerDocument: {
@@ -1799,10 +1806,28 @@ test("Terms Find highlights literal matches and can restore the reading position
   onlyArticle().onClick();
   assert.ok(status("2 matches"));
   assert.match(optionLabel(4), /\(1 match\)$/);
+  const onlyTitles = () => control("Article titles only");
+  onlyTitles().onClick();
+  assert.equal(onlyTitles()["aria-pressed"], true);
+  assert.ok(status("1 match"));
+  assert.match(optionLabel(1), /\(1 match\)$/);
+  assert.doesNotMatch(optionLabel(4), /match\)$/);
+  assert.equal(terms.scrollTop, afterJump);
+  onlyArticle().onClick();
+  assert.ok(status("0 matches"));
+  selectArticle("1");
+  assert.ok(status("1 match"));
+  control("Reset Terms Find options").onClick();
+  assert.equal(onlyTitles()["aria-pressed"], false);
+  assert.equal(control("Search Terms").value, "A+B");
+  assert.ok(status("2 matches"));
+  selectArticle("2");
+  onlyTitles().onClick();
   onlyArticle().onClick();
   findToggle().onClick();
   findToggle().onClick();
   assert.equal(onlyArticle()["aria-pressed"], false);
+  assert.equal(onlyTitles()["aria-pressed"], false);
 
   const wholeWords = () => control("Whole words only");
   const matchCase = () => control("Match case");
@@ -1876,6 +1901,7 @@ test("remembered Terms Find saves only the two matching options and honors optin
   casing(first).onClick();
   control(first, "Jump to article").onChange({ currentTarget: { value: "3" } });
   control(first, "Selected article only").onClick();
+  control(first, "Article titles only").onClick();
   assert.equal(localPreferences.size, 0);
   button(first).onClick();
   assert.deepEqual(JSON.parse(localPreferences.get(key)), { wholeWords: true, matchCase: true });
@@ -1885,6 +1911,7 @@ test("remembered Terms Find saves only the two matching options and honors optin
   assert.equal(button(first)["aria-pressed"], true);
   assert.equal(control(first, "Search Terms").value, "Private synthetic search");
   assert.equal(control(first, "Selected article only")["aria-pressed"], false);
+  assert.equal(control(first, "Article titles only")["aria-pressed"], false);
   assert.equal(control(first, "Jump to article").value, 3);
   assert.deepEqual(JSON.parse(localPreferences.get(key)), { wholeWords: false, matchCase: false });
   whole(first).onClick();
@@ -1901,6 +1928,7 @@ test("remembered Terms Find saves only the two matching options and honors optin
   assert.equal(casing(reloaded)["aria-pressed"], false);
   assert.equal(control(reloaded, "Search Terms").value, "");
   assert.equal(control(reloaded, "Selected article only")["aria-pressed"], false);
+  assert.equal(control(reloaded, "Article titles only")["aria-pressed"], false);
   button(reloaded).onClick();
   assert.equal(localPreferences.has(key), false);
   assert.equal(whole(reloaded)["aria-pressed"], true);

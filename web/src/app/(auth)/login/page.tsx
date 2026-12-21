@@ -138,7 +138,7 @@ function scrollTermsTo(terms: HTMLElement, top: number, readToEnd: boolean) {
 function findTermsMatches(
   terms: HTMLElement | null,
   query: string,
-  { wholeWords, matchCase }: { wholeWords: boolean; matchCase: boolean },
+  { wholeWords, matchCase, headingsOnly }: TermsFindOptions & { headingsOnly: boolean },
 ): Range[] {
   const literal = query.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (!terms || !literal) return [];
@@ -147,7 +147,7 @@ function findTermsMatches(
   const pattern = new RegExp(source, matchCase ? "gu" : "giu");
   const doc = terms.ownerDocument;
   const matches: Range[] = [];
-  for (const block of terms.querySelectorAll("h4, p, li")) {
+  for (const block of terms.querySelectorAll(headingsOnly ? "h4" : "h4, p, li")) {
     const walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT);
     const segments: { node: Text; offset: number }[] = [];
     let text = "";
@@ -222,6 +222,7 @@ export default function LoginPage() {
   const [termsActionStatus, setTermsActionStatus] = useState("");
   const [termsFindOpen, setTermsFindOpen] = useState(false);
   const [termsArticleOnly, setTermsArticleOnly] = useState(false);
+  const [termsHeadingsOnly, setTermsHeadingsOnly] = useState(false);
   const [termsFindOptions, setTermsFindOptions] = useState(defaultTermsFindOptions);
   const [rememberTermsFind, setRememberTermsFind] = useState(false);
   const [termsQuery, setTermsQuery] = useState("");
@@ -245,7 +246,8 @@ export default function LoginPage() {
   const secondsLeft = cooldown?.seconds ?? 0;
   const canClearPassword = !loading && password.length > 0;
   const termsTextCustomized = termsTextSize !== "standard" || termsExtraLineSpacing || termsHighContrast;
-  const termsFindCustomized = termsArticleOnly || termsFindOptions.wholeWords || termsFindOptions.matchCase;
+  const termsFindCustomized =
+    termsArticleOnly || termsHeadingsOnly || termsFindOptions.wholeWords || termsFindOptions.matchCase;
   const currentTermsArticleLabel = TERMS_ARTICLES[currentTermsArticle - 1] ?? "Introduction";
 
   function clearPassword() {
@@ -491,13 +493,14 @@ export default function LoginPage() {
     query: string,
     {
       article = termsArticleOnly ? selectedTermsArticle : 0,
+      headingsOnly = termsHeadingsOnly,
       wholeWords = termsFindOptions.wholeWords,
       matchCase = termsFindOptions.matchCase,
     } = {},
   ) {
     const root = article ? (getTermsArticleHeading(article)?.parentElement ?? null) : termsBodyRef.current;
     setTermsQuery(query);
-    setTermsMatches(findTermsMatches(root, query, { wholeWords, matchCase }));
+    setTermsMatches(findTermsMatches(root, query, { wholeWords, matchCase, headingsOnly }));
     setTermsMatchIndex(null);
   }
 
@@ -515,10 +518,16 @@ export default function LoginPage() {
     changeTermsQuery(termsQuery, { article: next ? selectedTermsArticle : 0 });
   }
 
-  function changeTermsFindOptions(changes: Partial<TermsFindOptions>, article?: number) {
+  function toggleTermsHeadingsOnly() {
+    const next = !termsHeadingsOnly;
+    setTermsHeadingsOnly(next);
+    changeTermsQuery(termsQuery, { headingsOnly: next });
+  }
+
+  function changeTermsFindOptions(changes: Partial<TermsFindOptions>, scope?: { article: number; headingsOnly: boolean }) {
     const next = { ...termsFindOptions, ...changes };
     setTermsFindOptions(next);
-    changeTermsQuery(termsQuery, { ...next, article });
+    changeTermsQuery(termsQuery, { ...next, ...scope });
     if (!rememberTermsFind) return;
 
     const saved = readTermsFindOptions();
@@ -531,7 +540,8 @@ export default function LoginPage() {
   function resetTermsFindOptions() {
     if (!termsFindCustomized) return;
     setTermsArticleOnly(false);
-    changeTermsFindOptions(defaultTermsFindOptions, 0);
+    setTermsHeadingsOnly(false);
+    changeTermsFindOptions(defaultTermsFindOptions, { article: 0, headingsOnly: false });
   }
 
   function toggleRememberTermsFind() {
@@ -564,6 +574,7 @@ export default function LoginPage() {
   function closeTermsFind() {
     setTermsFindOpen(false);
     setTermsArticleOnly(false);
+    setTermsHeadingsOnly(false);
     setTermsFindOptions(defaultTermsFindOptions);
     setRememberTermsFind(false);
     changeTermsQuery("");
@@ -1350,6 +1361,16 @@ export default function LoginPage() {
                       onClick={toggleTermsArticleScope}
                     >
                       Selected article only
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-controls={TERMS_TEXT_ID}
+                      aria-pressed={termsHeadingsOnly}
+                      onClick={toggleTermsHeadingsOnly}
+                    >
+                      Article titles only
                     </Button>
                     <Button
                       type="button"
