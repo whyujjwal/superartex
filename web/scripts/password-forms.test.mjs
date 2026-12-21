@@ -1110,6 +1110,8 @@ test("Terms text size and line spacing are separate browser preferences and pres
   const textSize = (view = form) => view.byId("login-terms-text-size");
   const spacing = (view = form) =>
     findElement(view.render(), (element) => element.props.children === "Extra line spacing").props;
+  const resetText = (view = form) =>
+    findElement(view.render(), (element) => element.props["aria-label"] === "Reset Terms text settings").props;
   const terms = () => form.byId("login-terms-text");
   const progress = () => findElement(form.render(), (element) => element.type === "progress").props.value;
   const agree = () =>
@@ -1117,6 +1119,9 @@ test("Terms text size and line spacing are separate browser preferences and pres
   assert.equal(textSize().value, "standard");
   assert.equal(textSize()["aria-controls"], "login-terms-text");
   assert.equal(spacing()["aria-pressed"], false);
+  assert.equal(resetText()["aria-disabled"], true);
+  resetText().onClick();
+  assert.equal(localPreferences.size, 0);
   assert.match(terms().className, /\btext-sm\b/);
   assert.match(terms().className, /\bleading-relaxed\b/);
 
@@ -1146,6 +1151,17 @@ test("Terms text size and line spacing are separate browser preferences and pres
     ["superartex_terms_text_size", "extra-large"],
     ["superartex_terms_extra_line_spacing", "true"],
   ]);
+  assert.equal(resetText()["aria-disabled"], false);
+  resetText().onClick();
+  assert.equal(textSize().value, "standard");
+  assert.equal(spacing()["aria-pressed"], false);
+  assert.equal(resetText()["aria-disabled"], true);
+  assert.equal(scrollBox.scrollTop, 400);
+  assert.equal(agree().disabled, true);
+  assert.equal(localPreferences.get("superartex_terms_text_size"), "standard");
+  assert.equal(localPreferences.get("superartex_terms_extra_line_spacing"), "false");
+  textSize().onChange({ currentTarget: { value: "extra-large" } });
+  spacing().onClick();
   scrollBox.scrollHeight = 1_200;
   form.resize();
   assert.equal(progress(), 40);
@@ -1173,7 +1189,7 @@ test("Terms text size and line spacing are separate browser preferences and pres
   localPreferences.set("superartex_terms_large_text", "true");
   reloaded.byId("agree-terms-link").onClick();
   assert.equal(textSize(reloaded).value, "large");
-  textSize(reloaded).onChange({ currentTarget: { value: "standard" } });
+  resetText(reloaded).onClick();
   reloaded.byId("agree-terms-link").onClick();
   assert.equal(textSize(reloaded).value, "standard");
   assert.deepEqual(form.calls, []);

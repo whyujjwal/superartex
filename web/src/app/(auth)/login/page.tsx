@@ -177,6 +177,7 @@ export default function LoginPage() {
   const cooldownDeadline = cooldown?.deadline;
   const secondsLeft = cooldown?.seconds ?? 0;
   const canClearPassword = !loading && password.length > 0;
+  const termsTextCustomized = termsTextSize !== "standard" || termsExtraLineSpacing;
   const currentTermsArticleLabel = TERMS_ARTICLES[currentTermsArticle - 1] ?? "Introduction";
 
   function clearPassword() {
@@ -256,14 +257,30 @@ export default function LoginPage() {
 
   function changeTermsTextSize(size: string) {
     if (!isTermsTextSize(size)) return;
+    setTermsActionStatus("");
     setTermsTextSize(size);
     setLocalStorageValue(TERMS_TEXT_SIZE_KEY, size);
   }
 
   function toggleTermsLineSpacing() {
     const next = !termsExtraLineSpacing;
-    resizeTermsReader(() => setTermsExtraLineSpacing(next));
+    resizeTermsReader(() => {
+      setTermsActionStatus("");
+      setTermsExtraLineSpacing(next);
+    });
     setLocalStorageValue(TERMS_EXTRA_LINE_SPACING_KEY, String(next));
+  }
+
+  function resetTermsText() {
+    if (!termsTextCustomized) return;
+    termsCopyRequest.current++;
+    resizeTermsReader(() => {
+      setTermsTextSize("standard");
+      setTermsExtraLineSpacing(false);
+      setTermsActionStatus("Terms text settings reset.");
+    });
+    setLocalStorageValue(TERMS_TEXT_SIZE_KEY, "standard");
+    setLocalStorageValue(TERMS_EXTRA_LINE_SPACING_KEY, "false");
   }
 
   function resizeTermsReader(update: () => void, position?: number) {
@@ -831,6 +848,18 @@ export default function LoginPage() {
                   onClick={toggleTermsLineSpacing}
                 >
                   Extra line spacing
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="aria-disabled:opacity-50"
+                  aria-controls={TERMS_TEXT_ID}
+                  aria-disabled={!termsTextCustomized}
+                  aria-label="Reset Terms text settings"
+                  onClick={resetTermsText}
+                >
+                  Reset text
                 </Button>
                 <div className="flex min-w-0 max-w-full items-center gap-2">
                   <NativeSelect
