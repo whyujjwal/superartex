@@ -108,6 +108,7 @@ const emptyReportJumpHistory: ReportJumpHistory = { previous: [], next: [] };
 const REPORT_PREVIEW_EXPANDED_KEY = "superartex_report_preview_expanded";
 const REPORT_READING_CONTROLS_EXPANDED_KEY = "superartex_report_reading_controls_expanded";
 const REPORT_OUTLINE_EXPANDED_KEY = "superartex_report_outline_expanded";
+const REPORT_BLOCKS_EXPANDED_KEY = "superartex_report_blocks_expanded";
 const REPORT_PRIVACY_CONTROLS_EXPANDED_KEY = "superartex_report_privacy_controls_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
 const REPORT_LIMIT_CODE_HEIGHT_KEY = "superartex_report_limit_code_height";
@@ -1390,6 +1391,11 @@ function ReportPreview({
   const selectedBlock = filteredBlocks[filteredBlockIndex];
   const previousBlock = filteredBlocks[filteredBlockIndex - 1];
   const nextBlock = filteredBlocks[filteredBlockIndex + 1];
+  const blockPickerCount =
+    filteredBlocks.length === visibleBlocks.length
+      ? `${visibleBlocks.length} ${visibleBlocks.length === 1 ? "block" : "blocks"}`
+      : `${filteredBlocks.length} of ${visibleBlocks.length} blocks`;
+  const blockPickerSummary = selectedBlock ? `${blockPickerCount} · ${selectedBlock.label} selected` : blockPickerCount;
   const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
   const filterTerms = getSectionFilterTerms(sectionFilter, matchSectionPhrase);
   const hasSectionFilter = filterTerms.length > 0;
@@ -2350,90 +2356,96 @@ function ReportPreview({
             </p>
           </ReportControlsDisclosure>
           {visibleBlocks.length > 0 && (
-            <div ref={blockPicker} className="flex flex-wrap items-center gap-2">
-              {canFilterBlocks && (
-                <div className="flex max-w-full flex-wrap items-center gap-2">
-                  <label htmlFor={blockTypeSelectId} className="font-medium text-sm">
-                    Report block type
-                  </label>
-                  <NativeSelect
-                    ref={blockTypeSelect}
-                    id={blockTypeSelectId}
-                    aria-controls={blockSelectId}
-                    size="sm"
-                    className="w-32 min-w-0 max-w-full"
-                    value={activeBlockType}
-                    onChange={(event) => setBlockTypeFilter(event.currentTarget.value as ReportBlockTypeFilter)}
-                  >
-                    <NativeSelectOption value="all">All</NativeSelectOption>
-                    <NativeSelectOption value="Table">Tables</NativeSelectOption>
-                    <NativeSelectOption value="Code block">Code blocks</NativeSelectOption>
-                  </NativeSelect>
-                </div>
-              )}
-              <label htmlFor={blockSelectId} className="font-medium text-sm">
-                Jump to report block
-              </label>
-              <NativeSelect
-                ref={blockSelect}
-                id={blockSelectId}
-                title="Choose a table or code block to jump to it or limit Find results."
-                size="sm"
-                className="w-52 min-w-0 max-w-full"
-                value={selectedBlock ? selectedBlockIndex : ""}
-                onChange={(event) => {
-                  setSelectedBlockIndex(event.currentTarget.value);
-                  setBlockJumpStatus("");
-                }}
+            <div ref={blockPicker} className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+              <ReportControlsDisclosure
+                storageKey={REPORT_BLOCKS_EXPANDED_KEY}
+                label="Report blocks"
+                collapsedSummary={blockPickerSummary}
               >
-                <NativeSelectOption value="" disabled>
-                  Select a block
-                </NativeSelectOption>
-                {filteredBlocks.map(({ index, label, sizeLabel }) => (
-                  <NativeSelectOption key={label} value={String(index)}>
-                    {label} · {sizeLabel}
+                {canFilterBlocks && (
+                  <div className="flex max-w-full flex-wrap items-center gap-2">
+                    <label htmlFor={blockTypeSelectId} className="font-medium text-sm">
+                      Report block type
+                    </label>
+                    <NativeSelect
+                      ref={blockTypeSelect}
+                      id={blockTypeSelectId}
+                      aria-controls={blockSelectId}
+                      size="sm"
+                      className="w-32 min-w-0 max-w-full"
+                      value={activeBlockType}
+                      onChange={(event) => setBlockTypeFilter(event.currentTarget.value as ReportBlockTypeFilter)}
+                    >
+                      <NativeSelectOption value="all">All</NativeSelectOption>
+                      <NativeSelectOption value="Table">Tables</NativeSelectOption>
+                      <NativeSelectOption value="Code block">Code blocks</NativeSelectOption>
+                    </NativeSelect>
+                  </div>
+                )}
+                <label htmlFor={blockSelectId} className="font-medium text-sm">
+                  Jump to report block
+                </label>
+                <NativeSelect
+                  ref={blockSelect}
+                  id={blockSelectId}
+                  title="Choose a table or code block to jump to it or limit Find results."
+                  size="sm"
+                  className="w-52 min-w-0 max-w-full"
+                  value={selectedBlock ? selectedBlockIndex : ""}
+                  onChange={(event) => {
+                    setSelectedBlockIndex(event.currentTarget.value);
+                    setBlockJumpStatus("");
+                  }}
+                >
+                  <NativeSelectOption value="" disabled>
+                    Select a block
                   </NativeSelectOption>
-                ))}
-              </NativeSelect>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                aria-controls={previewId}
-                disabled={!selectedBlock}
-                onClick={() => jumpToBlock(selectedBlock)}
-              >
-                Go to block
-              </Button>
-              {visibleBlocks.length > 1 && (
-                <div ref={blockNavigation} className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="aria-disabled:opacity-50"
-                    aria-controls={previewId}
-                    aria-disabled={!previousBlock}
-                    onClick={() => jumpToBlock(previousBlock, true)}
-                  >
-                    Previous block
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="aria-disabled:opacity-50"
-                    aria-controls={previewId}
-                    aria-disabled={!nextBlock}
-                    onClick={() => jumpToBlock(nextBlock, true)}
-                  >
-                    Next block
-                  </Button>
-                </div>
-              )}
-              <p role="status" className="sr-only">
-                {blockJumpStatus}
-              </p>
+                  {filteredBlocks.map(({ index, label, sizeLabel }) => (
+                    <NativeSelectOption key={label} value={String(index)}>
+                      {label} · {sizeLabel}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-controls={previewId}
+                  disabled={!selectedBlock}
+                  onClick={() => jumpToBlock(selectedBlock)}
+                >
+                  Go to block
+                </Button>
+                {visibleBlocks.length > 1 && (
+                  <div ref={blockNavigation} className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="aria-disabled:opacity-50"
+                      aria-controls={previewId}
+                      aria-disabled={!previousBlock}
+                      onClick={() => jumpToBlock(previousBlock, true)}
+                    >
+                      Previous block
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="aria-disabled:opacity-50"
+                      aria-controls={previewId}
+                      aria-disabled={!nextBlock}
+                      onClick={() => jumpToBlock(nextBlock, true)}
+                    >
+                      Next block
+                    </Button>
+                  </div>
+                )}
+                <p role="status" className="sr-only">
+                  {blockJumpStatus}
+                </p>
+              </ReportControlsDisclosure>
             </div>
           )}
           <Button
