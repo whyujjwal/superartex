@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { toast } from "sonner";
 
@@ -16,6 +16,7 @@ const appearanceKeys = Object.keys(appearanceLabels) as PreferenceKey[];
 
 export function useAppearanceReview(appearance: PreferenceValueMap, settings: ImportedAppearanceSettings | null) {
   const [excludedKeys, setExcludedKeys] = useState<PreferenceKey[]>([]);
+  const [selectedOnly, setSelectedOnly] = useState(false);
   const includedSettings = settings
     ? appearanceKeys.flatMap((key) => {
         const next = settings[key];
@@ -44,9 +45,14 @@ export function useAppearanceReview(appearance: PreferenceValueMap, settings: Im
     matchingSettings,
     hasSettings: settings !== null,
     selectedKeys,
+    selectedOnly,
+    setSelectedOnly,
     canApply,
     serializeSelectedChanges: () => (settings ? serializeAppearanceChangesFile(settings, selectedKeys) : null),
-    resetSelection: () => setExcludedKeys([]),
+    resetSelection: () => {
+      setExcludedKeys([]);
+      setSelectedOnly(false);
+    },
     setSelected: (key: PreferenceKey, selected: boolean) =>
       setExcludedKeys((keys) => (selected ? keys.filter((existing) => existing !== key) : [...keys, key])),
     setAllSelected,
@@ -56,11 +62,14 @@ export function useAppearanceReview(appearance: PreferenceValueMap, settings: Im
 
 export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof useAppearanceReview> }) {
   const id = useId();
+  const selectedOnlyControl = useRef<HTMLButtonElement>(null);
   const {
     changes,
     matchingSettings,
     hasSettings,
     selectedKeys,
+    selectedOnly,
+    setSelectedOnly,
     canApply,
     serializeSelectedChanges,
     setSelected,
@@ -69,8 +78,10 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
   } = review;
   const selectionCount = `${selectedKeys.length} of ${changes.length} ${changes.length === 1 ? "change" : "changes"} selected`;
   const matchingCount = matchingSettings.length;
-  const selectedComparison = changes
-    .filter(({ key }) => selectedKeys.includes(key))
+  const selectedChanges = changes.filter(({ key }) => selectedKeys.includes(key));
+  const showSelectedOnly = selectedOnly && changes.length > 0;
+  const visibleChanges = showSelectedOnly ? selectedChanges : changes;
+  const selectedComparison = selectedChanges
     .map(
       ({ key, current, next }) =>
         `${appearanceLabels[key]}: ${appearanceValueLabel(key, current)} → ${appearanceValueLabel(key, next)}`,
@@ -81,6 +92,9 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
     : undefined;
   let status = "No appearance changes.";
   if (changes.length) status = canApply ? "Changes on apply" : "Select at least one change to apply.";
+  if (showSelectedOnly && selectedChanges.length === 0) {
+    status = "No selected changes. Turn off the filter to show all changes.";
+  }
   let allChecked: boolean | "indeterminate" = false;
   if (selectedKeys.length > 0) allChecked = selectedKeys.length === changes.length ? true : "indeterminate";
 
@@ -127,15 +141,31 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
             >
               Invert selection
             </Button>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                ref={selectedOnlyControl}
+                id={`${id}-selected-only`}
+                checked={showSelectedOnly}
+                onCheckedChange={(checked) => setSelectedOnly(checked === true)}
+                aria-controls={`${id}-changes`}
+              />
+              <Label htmlFor={`${id}-selected-only`} className="text-xs">
+                Show selected changes only
+              </Label>
+            </div>
           </div>
           <dl id={`${id}-changes`} className="space-y-1">
-            {changes.map(({ key, current, next }) => (
+            {visibleChanges.map(({ key, current, next }) => (
               <div key={key}>
                 <dt className="flex items-center gap-2">
                   <Checkbox
                     id={`${id}-${key}`}
                     checked={selectedKeys.includes(key)}
-                    onCheckedChange={(checked) => setSelected(key, checked === true)}
+                    onCheckedChange={(checked) => {
+                      const selected = checked === true;
+                      if (!selected && showSelectedOnly) selectedOnlyControl.current?.focus();
+                      setSelected(key, selected);
+                    }}
                     aria-describedby={`${id}-${key}-change`}
                   />
                   <Label htmlFor={`${id}-${key}`} className="text-xs">
@@ -153,7 +183,7 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
           </dl>
         </>
       )}
-      {matchingCount > 0 && (
+      {matchingCount > 0 && !showSelectedOnly && (
         <details>
           <summary className="cursor-pointer font-medium">
             {matchingCount === 1
