@@ -130,7 +130,7 @@ const reportHighContrastPalette = [
   "dark:[--foreground:#fff] dark:[--muted-foreground:#fff] dark:[--muted:#242424] dark:[--border:#a3a3a3] dark:[--primary:#bae6fd] dark:[--ring:#bae6fd]",
 ].join(" ");
 const reportToggleChoices = [false, true] as const;
-const sectionFilterJumpHint = "Press Enter to jump to the first matching section.";
+const sectionFilterJumpHint = "Press Enter for the first matching section or Shift+Enter for the last.";
 const reportTextSizes = [
   { value: "standard", label: "Standard", className: "" },
   { value: "large", label: "Large", className: "[&_.text-xs]:text-sm [&_.text-sm]:text-base [&_.text-base]:text-lg" },
@@ -1413,8 +1413,8 @@ function ReportPreview({
         (section) => (!topLevelFilter || section.level === topLevel) && matchesSectionFilter(section, filterTerms),
       )
     : sections;
-  const firstFilteredSection = hasSectionFilter ? filteredSections[0] : undefined;
   const noSectionsMatch = filteredSections.length === 0;
+  const canJumpToFilteredSection = hasSectionFilter && !noSectionsMatch;
   let sectionFilterStatus = "";
   if (isOutlineFiltered) {
     sectionFilterStatus = noSectionsMatch
@@ -1623,13 +1623,15 @@ function ReportPreview({
       event.nativeEvent.keyCode === 229 ||
       event.altKey ||
       event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey
+      event.metaKey
     ) {
       return;
     }
-    const clearFilter = event.key === "Escape" && Boolean(sectionFilter);
-    const section = event.key === "Enter" && !event.repeat ? firstFilteredSection : undefined;
+    const clearFilter = event.key === "Escape" && !event.shiftKey && Boolean(sectionFilter);
+    let section: ReportSection | undefined;
+    if (event.key === "Enter" && !event.repeat && canJumpToFilteredSection) {
+      section = event.shiftKey ? filteredSections.at(-1) : filteredSections[0];
+    }
     if (!clearFilter && !section) return;
 
     event.preventDefault();
@@ -1966,9 +1968,9 @@ function ReportPreview({
                     className="w-full appearance-none pe-8 [&::-webkit-search-cancel-button]:hidden"
                     value={sectionFilter}
                     aria-controls={selectId}
-                    aria-describedby={firstFilteredSection ? sectionFilterJumpHintId : undefined}
-                    aria-keyshortcuts={firstFilteredSection ? "Enter" : undefined}
-                    title={firstFilteredSection ? sectionFilterJumpHint : undefined}
+                    aria-describedby={canJumpToFilteredSection ? sectionFilterJumpHintId : undefined}
+                    aria-keyshortcuts={canJumpToFilteredSection ? "Enter Shift+Enter" : undefined}
+                    title={canJumpToFilteredSection ? sectionFilterJumpHint : undefined}
                     onChange={(event) => changeSectionFilter(event.currentTarget.value)}
                     onKeyDown={handleSectionFilterKeyDown}
                   />
@@ -1986,7 +1988,7 @@ function ReportPreview({
                     </Button>
                   )}
                 </div>
-                {firstFilteredSection && (
+                {canJumpToFilteredSection && (
                   <span id={sectionFilterJumpHintId} className="sr-only">
                     {sectionFilterJumpHint}
                   </span>
