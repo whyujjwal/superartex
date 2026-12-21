@@ -101,6 +101,7 @@ const REPORT_PRIVACY_CONTROLS_EXPANDED_KEY = "superartex_report_privacy_controls
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
 const REPORT_LIMIT_CODE_HEIGHT_KEY = "superartex_report_limit_code_height";
 const REPORT_KEEP_TABLE_HEADERS_KEY = "superartex_report_keep_table_headers";
+const REPORT_SHADE_TABLE_ROWS_KEY = "superartex_report_shade_table_rows";
 const REPORT_WRAP_LONG_TEXT_KEY = "superartex_report_wrap_long_text";
 const REPORT_TEXT_SIZE_KEY = "superartex_report_text_size";
 const REPORT_SERIF_TEXT_KEY = "superartex_report_serif_text";
@@ -131,6 +132,7 @@ type ReportReadingSettings = {
   wrapCode: boolean;
   limitCodeHeight: boolean;
   keepTableHeaders: boolean;
+  shadeTableRows: boolean;
   wrapLongText: boolean;
   textSize: (typeof reportTextSizeValues)[number];
   serifText: boolean;
@@ -144,6 +146,7 @@ const defaultReportReadingSettings: ReportReadingSettings = {
   wrapCode: false,
   limitCodeHeight: false,
   keepTableHeaders: false,
+  shadeTableRows: false,
   wrapLongText: false,
   textSize: "standard",
   serifText: false,
@@ -157,6 +160,7 @@ const reportReadingStorageKeys = [
   REPORT_WRAP_CODE_LINES_KEY,
   REPORT_LIMIT_CODE_HEIGHT_KEY,
   REPORT_KEEP_TABLE_HEADERS_KEY,
+  REPORT_SHADE_TABLE_ROWS_KEY,
   REPORT_WRAP_LONG_TEXT_KEY,
   REPORT_TEXT_SIZE_KEY,
   REPORT_SERIF_TEXT_KEY,
@@ -1176,6 +1180,11 @@ function ReportPreview({
     false,
     reportToggleChoices,
   );
+  const [shadeTableRows, setShadeTableRows] = useReportReaderChoice(
+    REPORT_SHADE_TABLE_ROWS_KEY,
+    false,
+    reportToggleChoices,
+  );
   const [wrapLongText, setWrapLongText] = useReportReaderChoice(REPORT_WRAP_LONG_TEXT_KEY, false, reportToggleChoices);
   const [textSize, setTextSize] = useReportReaderChoice(REPORT_TEXT_SIZE_KEY, "standard", reportTextSizeValues);
   const [serifText, setSerifText] = useReportReaderChoice(REPORT_SERIF_TEXT_KEY, false, reportToggleChoices);
@@ -1252,6 +1261,7 @@ function ReportPreview({
     wrapCode ||
     limitCodeHeight ||
     keepTableHeaders ||
+    shadeTableRows ||
     wrapLongText ||
     textSize !== "standard" ||
     serifText ||
@@ -1581,6 +1591,7 @@ function ReportPreview({
     setWrapCode(settings.wrapCode);
     setLimitCodeHeight(settings.limitCodeHeight);
     setKeepTableHeaders(settings.keepTableHeaders);
+    setShadeTableRows(settings.shadeTableRows);
     setWrapLongText(settings.wrapLongText);
     setTextSize(settings.textSize);
     setSerifText(settings.serifText);
@@ -1597,6 +1608,7 @@ function ReportPreview({
       wrapCode,
       limitCodeHeight,
       keepTableHeaders,
+      shadeTableRows,
       wrapLongText,
       textSize,
       serifText,
@@ -1902,15 +1914,26 @@ function ReportPreview({
               </>
             )}
             {hasTables && (
-              <Toggle
-                size="sm"
-                variant="outline"
-                aria-controls={previewId}
-                pressed={keepTableHeaders}
-                onPressedChange={setKeepTableHeaders}
-              >
-                Keep table headers visible
-              </Toggle>
+              <>
+                <Toggle
+                  size="sm"
+                  variant="outline"
+                  aria-controls={previewId}
+                  pressed={keepTableHeaders}
+                  onPressedChange={setKeepTableHeaders}
+                >
+                  Keep table headers visible
+                </Toggle>
+                <Toggle
+                  size="sm"
+                  variant="outline"
+                  aria-controls={previewId}
+                  pressed={shadeTableRows}
+                  onPressedChange={setShadeTableRows}
+                >
+                  Shade alternate table rows
+                </Toggle>
+              </>
             )}
             <Button
               type="button"
@@ -2122,6 +2145,7 @@ function ReportPreview({
             "[&_[data-report-sticky-table-header]>table>thead]:z-10",
             "[&_[data-report-sticky-table-header]>table>thead]:bg-muted",
           ],
+          shadeTableRows && "[&_[data-report-table-scroll]>table>tbody>tr:nth-child(even)]:bg-muted",
           extraLineSpacing && "[&_:is(p,li,pre,code,th,td)]:leading-[1.9]",
           extraLetterSpacing && [
             "[&_:is(h1,h2,h3,h4,h5,h6,p,li,th,td)]:tracking-[0.08em]",
