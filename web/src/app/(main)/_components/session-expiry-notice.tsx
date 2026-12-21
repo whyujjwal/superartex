@@ -4,12 +4,14 @@ import { toast } from "sonner";
 
 import { auth } from "@/lib/auth";
 import {
+  getDismissedSessionExpiryReminder,
   getPendingSessionExpirySnooze,
   getSessionExpiryReminder,
   getSessionExpirySnooze,
   isSessionExpiryReminderPaused,
   onSessionExpiryReminderChange,
   type PendingSessionExpirySnooze,
+  setDismissedSessionExpiryReminder,
   setPendingSessionExpirySnooze,
 } from "@/lib/session-expiry-reminder.client";
 
@@ -44,14 +46,24 @@ export function SessionExpiryNotice() {
     let token: string | null = null;
     let warned = false;
     let pendingSnooze: PendingSessionExpirySnooze | null = null;
+    let reopenDismissedWarning: (() => void) | null = null;
     let warningId: ReturnType<typeof toast.warning> | undefined;
     let warningPreference: SnoozeMinutes | undefined;
     let warningSnooze: SnoozeMinutes | undefined;
     let timer: number | undefined;
 
+    function clearDismissedWarning() {
+      if (reopenDismissedWarning && getDismissedSessionExpiryReminder() === reopenDismissedWarning) {
+        setDismissedSessionExpiryReminder(null);
+      }
+      reopenDismissedWarning = null;
+    }
+
     function clearWarning() {
-      if (warningId !== undefined) toast.dismiss(warningId);
+      const id = warningId;
       warningId = undefined;
+      if (id !== undefined) toast.dismiss(id);
+      clearDismissedWarning();
     }
 
     function clearSnooze() {
@@ -88,7 +100,16 @@ export function SessionExpiryNotice() {
         duration: Infinity,
         closeButton: true,
         onDismiss(dismissed) {
-          if (warningId === dismissed.id) warningId = undefined;
+          if (warningId !== dismissed.id) return;
+          warningId = undefined;
+          const reopen = () => {
+            if (reopenDismissedWarning !== reopen || auth.getToken() !== token) return;
+            clearDismissedWarning();
+            warned = false;
+            checkExpiry();
+          };
+          reopenDismissedWarning = reopen;
+          setDismissedSessionExpiryReminder(reopen);
         },
         action: shownSnooze
           ? {
@@ -154,9 +175,13 @@ export function SessionExpiryNotice() {
       }
       if (pendingSnooze && now >= pendingSnooze.until) clearSnooze();
       const warningAt = Math.max(expiry - Number(reminder) * MINUTE_MS, pendingSnooze?.until ?? 0);
-      if (warningId !== undefined && now < warningAt) {
-        clearWarning();
-        warned = false;
+      if (now < warningAt) {
+        if (warningId !== undefined) {
+          clearWarning();
+          warned = false;
+        } else {
+          clearDismissedWarning();
+        }
       }
       if (document.visibilityState === "hidden") return;
 

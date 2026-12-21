@@ -113,6 +113,7 @@ function mount({
     dismissals,
     timers,
     pendingSnooze: reminder.getPendingSessionExpirySnooze,
+    dismissedReminder: reminder.getDismissedSessionExpiryReminder,
     changeReminder: reminder.setSessionExpiryReminder,
     pauseReminder: reminder.setSessionExpiryReminderPaused,
     changeSnooze: reminder.setSessionExpirySnooze,
@@ -364,6 +365,59 @@ test("snooze waits a minute and closing the next warning stays permanent", () =>
   fixture.visibility(true);
   fixture.visibility(false);
   assert.equal(fixture.notices.length, 2);
+});
+
+test("a manually dismissed warning can be reopened once while the session is active", () => {
+  const fixture = mount({ expiry: now + 8 * minute, reminderMinutes: "15", snoozeMinutes: "5" });
+  assert.equal(fixture.dismissedReminder(), null);
+  fixture.closeWarning();
+  const reopen = fixture.dismissedReminder();
+  assert.ok(reopen);
+  fixture.restore();
+  fixture.visibility(true);
+  fixture.visibility(false);
+  assert.equal(fixture.notices.length, 1);
+
+  reopen();
+  assert.equal(fixture.notices.length, 2);
+  assert.equal(fixture.notices[1].options.action.label, "Snooze 5 minutes");
+  assert.equal(fixture.dismissedReminder(), null);
+  reopen();
+  assert.equal(fixture.notices.length, 2);
+
+  fixture.closeWarning();
+  const afterExpiry = fixture.dismissedReminder();
+  fixture.advance(now + 8 * minute);
+  assert.equal(fixture.dismissedReminder(), null);
+  afterExpiry();
+  assert.equal(fixture.notices.length, 2);
+});
+
+test("a stale reopen action clears on session replacement, a later lead time, or temporary pause", () => {
+  const options = { expiry: now + 8 * minute, reminderMinutes: "15" };
+  const replaced = mount(options);
+  replaced.closeWarning();
+  const oldReopen = replaced.dismissedReminder();
+  replaced.replace("synthetic-replacement", now + 9 * minute);
+  assert.equal(replaced.dismissedReminder(), null);
+  oldReopen();
+  assert.equal(replaced.notices.length, 2);
+
+  const movedLater = mount(options);
+  movedLater.closeWarning();
+  const movedReopen = movedLater.dismissedReminder();
+  movedLater.changeReminder("1");
+  assert.equal(movedLater.dismissedReminder(), null);
+  movedReopen();
+  assert.equal(movedLater.notices.length, 1);
+
+  const paused = mount(options);
+  paused.closeWarning();
+  const pausedReopen = paused.dismissedReminder();
+  paused.pauseReminder(true);
+  assert.equal(paused.dismissedReminder(), null);
+  pausedReopen();
+  assert.equal(paused.notices.length, 1);
 });
 
 test("resuming a live snooze returns the warning immediately without changing the next snooze", () => {

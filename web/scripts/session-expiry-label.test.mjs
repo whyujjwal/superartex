@@ -188,6 +188,10 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     resumeItem() {
       return render()?.props.children.find((child) => child?.props?.children === "Resume sign-in reminder")?.props;
     },
+    showDismissedItem() {
+      return findAction("Show sign-in reminder again");
+    },
+    setDismissedReminder: reminder.setDismissedSessionExpiryReminder,
     setPendingSnooze: reminder.setPendingSessionExpirySnooze,
     storageChanged(key, storageArea = localStorage) {
       window.dispatchEvent(Object.assign(new Event("storage"), { key, storageArea }));
@@ -547,6 +551,29 @@ test("the reminder menu shows a tab-only pause without changing saved reminder c
   assert.equal(pause(mount(expiry, true, stored)).checked, false);
   pause(first).onCheckedChange(false);
   assert.equal(readReminderSummary(first), "15 minutes before");
+});
+
+test("the account menu can show a dismissed reminder only in the current tab", () => {
+  const expiry = new Date(start + 8 * minute);
+  const stored = new Map([[reminderKey, "15"]]);
+  const first = mount(expiry, true, stored);
+  const otherTab = mount(expiry, true, stored);
+  const reopen = () => first.setDismissedReminder(null);
+
+  assert.equal(first.showDismissedItem(), undefined);
+  first.setDismissedReminder(reopen);
+  assert.equal(readReminderSummary(first), "Dismissed");
+  assert.equal(otherTab.showDismissedItem(), undefined);
+  first.reopen();
+  assert.equal(first.showDismissedItem().onSelect, reopen);
+  first.showDismissedItem().onSelect();
+  assert.equal(first.showDismissedItem(), undefined);
+  assert.equal(readReminderSummary(first), "15 minutes before");
+
+  first.setDismissedReminder(reopen);
+  first.advance(8 * minute);
+  assert.equal(first.showDismissedItem(), undefined);
+  assert.equal(readReminderSummary(first), "Expired");
 });
 
 test("the account menu offers Resume only during a snooze in its own tab", () => {

@@ -5,7 +5,7 @@ import { getLocalStorageValue } from "./local-storage.client";
 const STORAGE_KEY = "superartex-session-expiry-reminder-minutes";
 const SNOOZE_STORAGE_KEY = "superartex-session-expiry-snooze-minutes";
 const CHANGE_EVENT = "superartex-session-expiry-reminder-changed";
-const PENDING_SNOOZE_CHANGE_EVENT = "superartex-session-expiry-pending-snooze-changed";
+const NOTICE_CHANGE_EVENT = "superartex-session-expiry-notice-changed";
 
 export const SESSION_EXPIRY_REMINDER_OPTIONS = ["1", "5", "15", "30", "off"] as const;
 export const DEFAULT_SESSION_EXPIRY_REMINDER = "5";
@@ -18,6 +18,7 @@ let localOverride: ReminderOption | undefined;
 let snoozeOverride: SnoozeMinutes | undefined;
 let reminderPaused = false;
 let pendingSnooze: PendingSessionExpirySnooze | null = null;
+let reopenDismissedReminder: (() => void) | null = null;
 
 export function getSessionExpiryReminder(): ReminderOption {
   const saved = localOverride ?? getLocalStorageValue(STORAGE_KEY);
@@ -69,12 +70,22 @@ export function getPendingSessionExpirySnooze() {
 export function setPendingSessionExpirySnooze(next: PendingSessionExpirySnooze | null) {
   if (next === pendingSnooze) return;
   pendingSnooze = next;
-  window.dispatchEvent(new Event(PENDING_SNOOZE_CHANGE_EVENT));
+  window.dispatchEvent(new Event(NOTICE_CHANGE_EVENT));
 }
 
-export function onPendingSessionExpirySnoozeChange(listener: () => void) {
-  window.addEventListener(PENDING_SNOOZE_CHANGE_EVENT, listener);
-  return () => window.removeEventListener(PENDING_SNOOZE_CHANGE_EVENT, listener);
+export function getDismissedSessionExpiryReminder() {
+  return reopenDismissedReminder;
+}
+
+export function setDismissedSessionExpiryReminder(reopen: (() => void) | null) {
+  if (reopenDismissedReminder === reopen) return;
+  reopenDismissedReminder = reopen;
+  window.dispatchEvent(new Event(NOTICE_CHANGE_EVENT));
+}
+
+export function onSessionExpiryNoticeChange(listener: () => void) {
+  window.addEventListener(NOTICE_CHANGE_EVENT, listener);
+  return () => window.removeEventListener(NOTICE_CHANGE_EVENT, listener);
 }
 
 export function onSessionExpiryReminderChange(listener: () => void) {

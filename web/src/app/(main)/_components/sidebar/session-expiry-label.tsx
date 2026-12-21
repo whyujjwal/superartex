@@ -18,11 +18,12 @@ import { auth } from "@/lib/auth";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import {
   DEFAULT_SESSION_EXPIRY_REMINDER,
+  getDismissedSessionExpiryReminder,
   getPendingSessionExpirySnooze,
   getSessionExpiryReminder,
   getSessionExpirySnooze,
   isSessionExpiryReminderPaused,
-  onPendingSessionExpirySnoozeChange,
+  onSessionExpiryNoticeChange,
   onSessionExpiryReminderChange,
   type PendingSessionExpirySnooze,
   SESSION_EXPIRY_REMINDER_OPTIONS,
@@ -106,6 +107,7 @@ export function SessionExpiryLabel() {
     expiry: Date;
     timeLeft: string;
     pendingSnooze: PendingSessionExpirySnooze | null;
+    reopenDismissedReminder: (() => void) | null;
   } | null>(null);
   const [showUtc, setShowUtc] = useState(false);
   const [use24HourClock, setUse24HourClock] = useState(false);
@@ -227,7 +229,8 @@ export function SessionExpiryLabel() {
       const now = Date.now();
       const { text: timeLeft, nextUpdateIn } = getTimeLeft(expiry.getTime() - now);
       const pendingSnooze = getPendingSessionExpirySnooze();
-      setSession({ expiry, timeLeft, pendingSnooze });
+      const reopenDismissedReminder = getDismissedSessionExpiryReminder();
+      setSession({ expiry, timeLeft, pendingSnooze, reopenDismissedReminder });
       if (nextUpdateIn !== undefined) {
         const snoozeTimeLeft = pendingSnooze && getSnoozeTimeLeft(pendingSnooze.until - now);
         timer = window.setTimeout(refresh, Math.min(nextUpdateIn, snoozeTimeLeft?.nextUpdateIn ?? Infinity));
@@ -235,33 +238,32 @@ export function SessionExpiryLabel() {
     }
 
     const unsubscribe = auth.onCrossTabSessionChange(refresh);
-    const unsubscribeSnooze = onPendingSessionExpirySnoozeChange(refresh);
+    const unsubscribeNotice = onSessionExpiryNoticeChange(refresh);
     document.addEventListener("visibilitychange", refresh);
     refresh();
     return () => {
       document.removeEventListener("visibilitychange", refresh);
       unsubscribe();
-      unsubscribeSnooze();
+      unsubscribeNotice();
       window.clearTimeout(timer);
     };
   }, []);
 
   if (!session) return null;
-  const { expiry, timeLeft, pendingSnooze } = session;
+  const { expiry, timeLeft, pendingSnooze, reopenDismissedReminder } = session;
   const timestamp = countdownOnly || timeHidden ? null : expiry.toISOString();
   const now = Date.now();
   const expired = expiry.getTime() <= now;
-  const activeSnooze =
-    !expired && !reminderPaused && reminder !== "off" && pendingSnooze && pendingSnooze.until > now
-      ? pendingSnooze
-      : null;
+  const reminderEnabled = !expired && !reminderPaused && reminder !== "off";
+  const activeSnooze = reminderEnabled && pendingSnooze && pendingSnooze.until > now ? pendingSnooze : null;
+  const showDismissedReminder = reminderEnabled && !activeSnooze && reopenDismissedReminder;
   let reminderSummary = reminderLeadLabel(reminder);
   if (expired) reminderSummary = "Expired";
   else if (reminderPaused) reminderSummary = "Paused in this tab";
   else if (activeSnooze) {
     const snoozeTimeLeft = timeHidden ? null : getSnoozeTimeLeft(activeSnooze.until - now);
     reminderSummary = snoozeTimeLeft ? `Snoozed · ${snoozeTimeLeft.text}` : "Snoozed";
-  }
+  } else if (showDismissedReminder) reminderSummary = "Dismissed";
 
   function changeTimeZone(checked: boolean) {
     setShowUtc(checked);
@@ -459,6 +461,9 @@ export function SessionExpiryLabel() {
       </DropdownMenuSub>
       {activeSnooze && (
         <DropdownMenuItem onSelect={activeSnooze.resume}>Resume sign-in reminder</DropdownMenuItem>
+      )}
+      {showDismissedReminder && (
+        <DropdownMenuItem onSelect={showDismissedReminder}>Show sign-in reminder again</DropdownMenuItem>
       )}
     </>
   );
