@@ -26,6 +26,7 @@ import {
 } from "@/lib/new-password";
 import { cn } from "@/lib/utils";
 
+const MATCHING_CURRENT_PASSWORD = "Choose a different password from the current one.";
 const WRONG_CURRENT_PASSWORD = "Current password is wrong";
 const SAFE_SERVER_ERRORS = new Set([
   WRONG_CURRENT_PASSWORD,
@@ -81,7 +82,9 @@ export function ChangePasswordDialog({
   const submitButton = React.useRef<HTMLButtonElement>(null);
   const { isValid, lengthInvalid, confirmationMismatch, lengthMessage, lengthAnnouncement, confirmationMessage } =
     getNewPasswordFeedback(newPassword, confirmPassword);
-  const canSubmit = Boolean(oldPassword) && isValid;
+  const matchesCurrentPassword = Boolean(oldPassword) && oldPassword === newPassword;
+  const newPasswordInvalid = lengthInvalid || matchesCurrentPassword;
+  const canSubmit = Boolean(oldPassword) && isValid && !matchesCurrentPassword;
   const canClear = !saving && Boolean(oldPassword || newPassword || confirmPassword);
   const wrongPassword = submissionError === WRONG_CURRENT_PASSWORD;
   const submitLabel = submissionError ? "Retry change" : "Confirm change";
@@ -226,7 +229,7 @@ export function ChangePasswordDialog({
                 autoComplete="new-password"
                 required
                 aria-describedby="cp-new-requirements cp-new-feedback"
-                aria-invalid={lengthInvalid || undefined}
+                aria-invalid={newPasswordInvalid || undefined}
                 value={newPassword}
                 disabled={saving}
                 onChange={(e) => {
@@ -240,12 +243,12 @@ export function ChangePasswordDialog({
               </p>
               <p
                 id="cp-new-feedback"
-                className={cn("text-xs", lengthInvalid ? "text-destructive" : "text-muted-foreground")}
+                className={cn("text-xs", newPasswordInvalid ? "text-destructive" : "text-muted-foreground")}
               >
-                {lengthMessage}
+                {matchesCurrentPassword ? MATCHING_CURRENT_PASSWORD : lengthMessage}
               </p>
               <p role="status" className="sr-only">
-                {lengthAnnouncement}
+                {matchesCurrentPassword ? MATCHING_CURRENT_PASSWORD : lengthAnnouncement}
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" size="sm" variant="outline" onClick={handleGenerate} disabled={saving}>

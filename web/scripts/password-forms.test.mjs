@@ -402,6 +402,38 @@ test("new password guidance applies the server's character and UTF-8 byte limits
   assert.equal(dialog.calls.length, 0);
 });
 
+test("change password rejects an unchanged password inline and accepts a different one", async () => {
+  const dialog = fixture();
+  const password = "synthetic same password";
+  const guidance = "Choose a different password from the current one.";
+  dialog.input("cp-old", password);
+  dialog.input("cp-new", password);
+  dialog.input("cp-confirm", password);
+
+  assert.equal(dialog.byId("cp-old")["aria-invalid"], undefined);
+  assert.equal(dialog.byId("cp-new")["aria-invalid"], true);
+  assert.equal(dialog.byId("cp-confirm")["aria-invalid"], undefined);
+  assert.equal(dialog.byId("cp-confirm-feedback").children, "Passwords match.");
+  const [, feedbackId] = dialog.byId("cp-new")["aria-describedby"].split(" ");
+  assertLengthFeedback(dialog, feedbackId, guidance, guidance);
+  assert.equal(dialog.submitDisabled(), true);
+  await dialog.submit();
+  assert.deepEqual(dialog.calls, []);
+
+  dialog.input("cp-old", "synthetic current password");
+  assert.equal(dialog.byId("cp-new")["aria-invalid"], undefined);
+  assertLengthFeedback(dialog, feedbackId, "Length requirements met.", "Length requirements met.");
+  dialog.input("cp-old", password);
+  dialog.input("cp-new", "synthetic replacement password");
+  assert.equal(dialog.byId("cp-new")["aria-invalid"], undefined);
+  assert.equal(dialog.byId("cp-confirm")["aria-invalid"], true);
+  assert.equal(dialog.submitDisabled(), true);
+  dialog.input("cp-confirm", "synthetic replacement password");
+  assert.equal(dialog.submitDisabled(), false);
+  await dialog.submit();
+  assert.deepEqual(dialog.calls, [[password, "synthetic replacement password"]]);
+});
+
 test("confirmation feedback clears when passwords match and only two values are submitted", async () => {
   const dialog = fixture();
   const confirmation = () => dialog.byId("cp-confirm");
