@@ -64,6 +64,7 @@ const TERMS_TEXT_SIZE_ID = "login-terms-text-size";
 const TERMS_TEXT_SETTINGS_ID = "login-terms-text-settings";
 const TERMS_FIND_ID = "login-terms-find";
 const TERMS_FIND_OPTIONS_KEY = "superartex_terms_find_options";
+const TERMS_ARTICLE_BOOKMARK_KEY = "superartex_terms_article_bookmark";
 const TERMS_FIND_ALL_HIGHLIGHT = "superartex-terms-matches";
 const TERMS_FIND_HIGHLIGHT = "superartex-terms-match";
 const TERMS_END_TOLERANCE = 8;
@@ -127,6 +128,29 @@ function writeTermsFindOptions(options: TermsFindOptions | null) {
   } catch {
     return false;
   }
+}
+
+function parseTermsArticleBookmark(saved: string | null): number | null {
+  if (!saved) return null;
+  try {
+    const bookmark: unknown = JSON.parse(saved);
+    if (
+      bookmark &&
+      typeof bookmark === "object" &&
+      "version" in bookmark &&
+      bookmark.version === TERMS_VERSION &&
+      "article" in bookmark &&
+      typeof bookmark.article === "number" &&
+      Number.isInteger(bookmark.article) &&
+      bookmark.article >= 1 &&
+      bookmark.article <= TERMS_ARTICLES.length
+    ) {
+      return bookmark.article;
+    }
+  } catch {
+    // A malformed or outdated bookmark cannot identify an article.
+  }
+  return null;
 }
 
 function scrollTermsTo(terms: HTMLElement, top: number, readToEnd: boolean) {
@@ -226,6 +250,7 @@ export default function LoginPage() {
   const [termsResumePosition, setTermsResumePosition] = useState<number | null>(null);
   const [currentTermsArticle, setCurrentTermsArticle] = useState(0);
   const [selectedTermsArticle, setSelectedTermsArticle] = useState(0);
+  const [bookmarkedTermsArticle, setBookmarkedTermsArticle] = useState<number | null>(null);
   const [termsActionStatus, setTermsActionStatus] = useState("");
   const [termsFindOpen, setTermsFindOpen] = useState(false);
   const [termsArticleOnly, setTermsArticleOnly] = useState(false);
@@ -454,6 +479,32 @@ export default function LoginPage() {
       destination - terms.scrollTop > 1 ? { article, heading, top: terms.scrollTop } : null;
     setCurrentTermsArticle(article);
     heading.focus({ preventScroll: true });
+  }
+
+  function toggleTermsArticleBookmark() {
+    if (!currentTermsArticle) return;
+    termsCopyRequest.current++;
+    setTermsActionStatus("");
+    const removing = currentTermsArticle === bookmarkedTermsArticle;
+    try {
+      if (removing) {
+        const latest = parseTermsArticleBookmark(window.localStorage.getItem(TERMS_ARTICLE_BOOKMARK_KEY));
+        if (latest !== bookmarkedTermsArticle) {
+          setBookmarkedTermsArticle(latest);
+          return;
+        }
+        window.localStorage.removeItem(TERMS_ARTICLE_BOOKMARK_KEY);
+      } else {
+        window.localStorage.setItem(
+          TERMS_ARTICLE_BOOKMARK_KEY,
+          JSON.stringify({ version: TERMS_VERSION, article: currentTermsArticle }),
+        );
+      }
+      setBookmarkedTermsArticle(removing ? null : currentTermsArticle);
+      setTermsActionStatus(removing ? "Terms bookmark removed." : `Article ${currentTermsArticle} bookmarked.`);
+    } catch {
+      setTermsActionStatus(removing ? "Could not remove the Terms bookmark." : "Could not save the Terms bookmark.");
+    }
   }
 
   function jumpToAdjacentTermsSection(direction: -1 | 1) {
@@ -1032,6 +1083,7 @@ export default function LoginPage() {
                 setTermsScrollProgress(0);
                 setCurrentTermsArticle(0);
                 setSelectedTermsArticle(0);
+                setBookmarkedTermsArticle(parseTermsArticleBookmark(getLocalStorageValue(TERMS_ARTICLE_BOOKMARK_KEY)));
                 if (!temporaryTermsTextSettings) restoreSavedTermsTextSettings();
                 setTermsExpanded(false);
                 setTermsOpen(true);
@@ -1203,6 +1255,18 @@ export default function LoginPage() {
                 >
                   Find in Terms
                 </Button>
+                {bookmarkedTermsArticle !== null && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-controls={TERMS_TEXT_ID}
+                    aria-description={TERMS_ARTICLES[bookmarkedTermsArticle - 1]}
+                    onClick={() => jumpToTermsArticle(bookmarkedTermsArticle)}
+                  >
+                    Go to bookmarked article
+                  </Button>
+                )}
                 {termsResumePosition !== null && (
                   <Button
                     type="button"
@@ -1604,6 +1668,18 @@ export default function LoginPage() {
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-describedby={TERMS_CURRENT_ARTICLE_ID}
+                aria-pressed={currentTermsArticle !== 0 && currentTermsArticle === bookmarkedTermsArticle}
+                aria-disabled={currentTermsArticle === 0}
+                className="aria-disabled:opacity-50"
+                onClick={toggleTermsArticleBookmark}
+              >
+                Bookmark current article
+              </Button>
               <Button
                 type="button"
                 size="sm"

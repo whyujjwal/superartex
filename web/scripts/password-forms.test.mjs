@@ -2003,6 +2003,85 @@ test("remembered Terms Find saves only the two matching options and honors optin
   assert.deepEqual(reloaded.calls, []);
 });
 
+test("Terms bookmarks store a versioned article and keep consent pending", async () => {
+  const key = "superartex_terms_article_bookmark";
+  const version = "Version v1.1 · Effective 2026-10-11";
+  const pendingCopy = Promise.withResolvers();
+  const localPreferences = new Map([[key, JSON.stringify({ version: "outdated", article: 3 })]]);
+  const storage = {
+    getItem: (name) => localPreferences.get(name) ?? null,
+    setItem: (name, value) => localPreferences.set(name, value),
+    removeItem: (name) => localPreferences.delete(name),
+  };
+  const makeForm = () =>
+    fixture({
+      login: true,
+      authStatus: async () => ({ initialized: true }),
+      localPreferences,
+      copyText: () => pendingCopy.promise,
+      printBrowser: { window: Object.assign(new EventTarget(), { localStorage: storage }) },
+    });
+  const button = (view, label) => findElement(view.render(), (element) => element.props.children === label)?.props;
+  const first = makeForm();
+  first.render();
+  await setImmediate();
+  first.byId("agree-terms-link").onClick();
+  const bookmark = () => button(first, "Bookmark current article");
+  const jump = () => button(first, "Go to bookmarked article");
+  assert.equal(jump(), undefined);
+  assert.equal(bookmark()["aria-disabled"], true);
+  bookmark().onClick();
+  assert.deepEqual(JSON.parse(localPreferences.get(key)), { version: "outdated", article: 3 });
+
+  const terms = Object.assign(new EventTarget(), {
+    clientHeight: 200,
+    clientTop: 0,
+    scrollHeight: 1000,
+    scrollTop: 240,
+    innerText: "Synthetic Terms for clipboard fixture.",
+    getBoundingClientRect: () => ({ top: 0 }),
+    querySelector: () => heading,
+  });
+  const heading = {
+    id: "login-terms-text-article-3",
+    offsetTop: 200,
+    getBoundingClientRect: () => ({ top: 200 - terms.scrollTop }),
+    focus: () => undefined,
+  };
+  terms.children = [{ firstElementChild: heading }];
+  const detach = first.byId("login-terms-text").ref(terms);
+  button(first, "Copy terms as text").onClick({ currentTarget: { isConnected: true } });
+  bookmark().onClick();
+  pendingCopy.resolve(true);
+  await setImmediate();
+  assert.ok(
+    findElement(
+      first.render(),
+      ({ props }) => props.role === "status" && props.children === "Article 3 bookmarked.",
+    ),
+  );
+  assert.deepEqual(JSON.parse(localPreferences.get(key)), { version, article: 3 });
+  assert.equal(bookmark()["aria-pressed"], true);
+  assert.equal(jump()["aria-description"], "Article 3 · Prohibited Conduct");
+  assert.equal(terms.scrollTop, 240);
+  detach();
+
+  const restored = makeForm();
+  restored.render();
+  await setImmediate();
+  restored.byId("agree-terms-link").onClick();
+  terms.scrollTop = 0;
+  const detachRestored = restored.byId("login-terms-text").ref(terms);
+  button(restored, "Go to bookmarked article").onClick();
+  assert.equal(terms.scrollTop, 200);
+  assert.equal(button(restored, "I have read and agree to all the terms").disabled, true);
+  button(restored, "Bookmark current article").onClick();
+  assert.equal(localPreferences.has(key), false);
+  assert.equal(button(restored, "Go to bookmarked article"), undefined);
+  assert.deepEqual(restored.calls, []);
+  detachRestored();
+});
+
 test("copying the Terms, selected article, or current article preserves sign-in and agreement state", async () => {
   const writes = [];
   const write = Promise.withResolvers();
