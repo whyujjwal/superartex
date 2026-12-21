@@ -68,7 +68,7 @@ import {
   matchesAppearanceFilter,
   normalizeAppearanceFilter,
 } from "./appearance-labels";
-import { downloadAppearanceJson } from "./download-appearance-json";
+import { downloadAppearanceJson, getNamedAppearanceFilename } from "./download-appearance-json";
 import { PasteAppearanceJson } from "./paste-appearance-json";
 
 const appearanceKeys = Object.keys(PREFERENCE_DEFAULTS) as PreferenceKey[];
@@ -226,6 +226,7 @@ export function LayoutControls() {
   const importButton = useRef<HTMLButtonElement>(null);
   const saveAppearanceButton = useRef<HTMLButtonElement>(null);
   const reviewSavedButton = useRef<HTMLButtonElement>(null);
+  const exportSavedButton = useRef<HTMLButtonElement>(null);
   const editSavedAppearanceNameButton = useRef<HTMLButtonElement>(null);
   const savedAppearanceNameInput = useRef<HTMLInputElement>(null);
   const cancelFileImportButton = useRef<HTMLButtonElement>(null);
@@ -255,6 +256,8 @@ export function LayoutControls() {
   const [savedAppearanceNameEdit, setSavedAppearanceNameEdit] = useState<SavedAppearanceNameEdit | null>(null);
   const isEditingSavedAppearanceName = savedAppearanceNameEdit !== null;
   const { status: savedAppearanceStatus } = storedAppearance;
+  const namedAppearanceFilename =
+    storedAppearance.status === "saved" ? getNamedAppearanceFilename(storedAppearance.name) : undefined;
   const savedReviewNotice = getSavedReviewNotice(importReview, storedAppearance);
   const appearanceReview = useAppearanceReview(appearance, importReview?.settings ?? null);
   const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
@@ -311,7 +314,14 @@ export function LayoutControls() {
         const undoDisappears = action === "undo" && undoInvalidated;
         const savedActionDisappears =
           stored.status !== "saved" && (action === "saved" || (action === "stored" && stored.status !== "invalid"));
-        if (undoDisappears || savedActionDisappears) saveButton.focus({ preventScroll: true });
+        const namedExportDisappears =
+          action === "named-export" && (stored.status !== "saved" || !getNamedAppearanceFilename(stored.name));
+        if (undoDisappears || savedActionDisappears) {
+          saveButton.focus({ preventScroll: true });
+        } else if (namedExportDisappears) {
+          const focusTarget = stored.status === "saved" ? exportSavedButton.current : saveButton;
+          focusTarget?.focus({ preventScroll: true });
+        }
       }
       if (
         focused &&
@@ -962,7 +972,9 @@ export function LayoutControls() {
 
   const readSavedAppearanceJson = (action: "copy" | "export") => {
     const stored = refreshSavedAppearance();
-    if (stored.status === "saved") return serializeAppearanceFile(stored.settings);
+    if (stored.status === "saved") {
+      return { json: serializeAppearanceFile(stored.settings), namedFilename: getNamedAppearanceFilename(stored.name) };
+    }
     const readErrors = {
       empty: `No saved appearance to ${action}.`,
       invalid: "Saved appearance data is invalid.",
@@ -972,15 +984,20 @@ export function LayoutControls() {
     return null;
   };
 
-  const exportSavedAppearance = () => {
-    const json = readSavedAppearanceJson("export");
-    if (json) downloadAppearanceJson(json, "superartex-saved-appearance.json");
+  const exportSavedAppearance = (namedFilename?: string) => {
+    const saved = readSavedAppearanceJson("export");
+    if (!saved) return;
+    if (namedFilename && namedFilename !== saved.namedFilename) {
+      toast.error("Saved appearance name changed. Try again.");
+      return;
+    }
+    downloadAppearanceJson(saved.json, namedFilename ?? "superartex-saved-appearance.json");
   };
 
   const copySavedAppearance = async (trigger: HTMLButtonElement) => {
-    const json = readSavedAppearanceJson("copy");
-    if (!json) return;
-    if (await copyText(json, trigger)) {
+    const saved = readSavedAppearanceJson("copy");
+    if (!saved) return;
+    if (await copyText(saved.json, trigger)) {
       toast.success("Saved appearance JSON copied.");
     } else {
       toast.error("Could not copy saved appearance JSON.");
@@ -1711,15 +1728,28 @@ export function LayoutControls() {
                     Review saved appearance
                   </Button>
                   <Button
+                    ref={exportSavedButton}
                     type="button"
                     size="sm"
                     variant="outline"
                     className="grow"
                     data-saved-appearance-action="saved"
-                    onClick={exportSavedAppearance}
+                    onClick={() => exportSavedAppearance()}
                   >
                     Export saved appearance JSON
                   </Button>
+                  {namedAppearanceFilename && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-auto min-h-7 grow whitespace-normal"
+                      data-saved-appearance-action="named-export"
+                      onClick={() => exportSavedAppearance(namedAppearanceFilename)}
+                    >
+                      Export JSON with name in filename
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     size="sm"
