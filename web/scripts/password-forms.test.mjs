@@ -1412,7 +1412,7 @@ test("Terms Find highlights literal matches and can restore the reading position
     ]),
     block(560, [
       ["A+B", true],
-      ["No visible match", false],
+      ["No visible match for the earlier query. use; reuse, useful, éuse, use_case, use\u0301.", false],
     ]),
     block(880, [["A+B near the bottom", false]]),
   ];
@@ -1603,6 +1603,26 @@ test("Terms Find highlights literal matches and can restore the reading position
   findToggle().onClick();
   findToggle().onClick();
   assert.equal(onlyArticle()["aria-pressed"], false);
+
+  const wholeWords = () => control("Whole words only");
+  assert.equal(wholeWords()["aria-pressed"], false);
+  onlyArticle().onClick();
+  control("Search Terms").onChange({ target: { value: "use" } });
+  assert.ok(status("6 matches"));
+  const readingPosition = terms.scrollTop;
+  wholeWords().onClick();
+  assert.equal(wholeWords()["aria-pressed"], true);
+  assert.equal(onlyArticle()["aria-pressed"], true);
+  assert.ok(status("1 match"));
+  assert.equal(allHighlights().size, 1);
+  assert.equal(terms.scrollTop, readingPosition);
+  assert.equal(control("Search Terms").value, "use");
+  wholeWords().onClick();
+  assert.ok(status("6 matches"));
+  wholeWords().onClick();
+  findToggle().onClick();
+  findToggle().onClick();
+  assert.equal(wholeWords()["aria-pressed"], false);
   unmountTerms();
   assert.deepEqual(form.calls, []);
 });

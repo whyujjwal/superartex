@@ -82,11 +82,12 @@ function scrollTermsTo(terms: HTMLElement, top: number, readToEnd: boolean) {
   terms.scrollTop = Math.min(top, limit);
 }
 
-function findTermsMatches(terms: HTMLElement | null, query: string): Range[] {
+function findTermsMatches(terms: HTMLElement | null, query: string, wholeWords: boolean): Range[] {
   const literal = query.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (!terms || !literal) return [];
 
-  const pattern = new RegExp(literal, "giu");
+  const source = wholeWords ? String.raw`(?<![\p{L}\p{N}\p{M}_])${literal}(?![\p{L}\p{N}\p{M}_])` : literal;
+  const pattern = new RegExp(source, "giu");
   const doc = terms.ownerDocument;
   const matches: Range[] = [];
   for (const block of terms.querySelectorAll("h4, p, li")) {
@@ -160,6 +161,7 @@ export default function LoginPage() {
   const [termsActionStatus, setTermsActionStatus] = useState("");
   const [termsFindOpen, setTermsFindOpen] = useState(false);
   const [termsArticleOnly, setTermsArticleOnly] = useState(false);
+  const [termsWholeWords, setTermsWholeWords] = useState(false);
   const [termsQuery, setTermsQuery] = useState("");
   const [termsMatches, setTermsMatches] = useState<Range[]>([]);
   const [termsMatchIndex, setTermsMatchIndex] = useState<number | null>(null);
@@ -318,10 +320,13 @@ export default function LoginPage() {
     heading.focus({ preventScroll: true });
   }
 
-  function changeTermsQuery(query: string, article = termsArticleOnly ? selectedTermsArticle : 0) {
+  function changeTermsQuery(
+    query: string,
+    { article = termsArticleOnly ? selectedTermsArticle : 0, wholeWords = termsWholeWords } = {},
+  ) {
     const root = article ? (getTermsArticleHeading(article)?.parentElement ?? null) : termsBodyRef.current;
     setTermsQuery(query);
-    setTermsMatches(findTermsMatches(root, query));
+    setTermsMatches(findTermsMatches(root, query, wholeWords));
     setTermsMatchIndex(null);
   }
 
@@ -329,14 +334,20 @@ export default function LoginPage() {
     setSelectedTermsArticle(article);
     if (!termsArticleOnly) return;
     if (!article) setTermsArticleOnly(false);
-    changeTermsQuery(termsQuery, article);
+    changeTermsQuery(termsQuery, { article });
   }
 
   function toggleTermsArticleScope() {
     if (!selectedTermsArticle) return;
     const next = !termsArticleOnly;
     setTermsArticleOnly(next);
-    changeTermsQuery(termsQuery, next ? selectedTermsArticle : 0);
+    changeTermsQuery(termsQuery, { article: next ? selectedTermsArticle : 0 });
+  }
+
+  function toggleTermsWholeWords() {
+    const next = !termsWholeWords;
+    setTermsWholeWords(next);
+    changeTermsQuery(termsQuery, { wholeWords: next });
   }
 
   function clearTermsSearch() {
@@ -359,7 +370,8 @@ export default function LoginPage() {
   function closeTermsFind() {
     setTermsFindOpen(false);
     setTermsArticleOnly(false);
-    changeTermsQuery("", 0);
+    setTermsWholeWords(false);
+    changeTermsQuery("");
     setTermsFindOrigin(null);
   }
 
@@ -1045,6 +1057,16 @@ export default function LoginPage() {
                       onClick={toggleTermsArticleScope}
                     >
                       Selected article only
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-controls={TERMS_TEXT_ID}
+                      aria-pressed={termsWholeWords}
+                      onClick={toggleTermsWholeWords}
+                    >
+                      Whole words only
                     </Button>
                     <span
                       role="status"
