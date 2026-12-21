@@ -1,5 +1,6 @@
 import { Eye, EyeOff } from "lucide-react";
 import { type ComponentProps, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,14 +49,23 @@ export function PasswordInput({
       setRevealSecondsLeft(null);
     }
 
-    function hideOnWindowBlur() {
+    function resetReveal() {
       setCapsLock(false);
       setEscapeHeld(false);
       remask();
     }
 
     function hideOnBackground() {
-      if (document.visibilityState === "hidden") hideOnWindowBlur();
+      if (document.visibilityState === "hidden") resetReveal();
+    }
+
+    function commitRevealReset() {
+      // Commit the masked input before the browser suspends or repaints this document.
+      flushSync(resetReveal);
+    }
+
+    function hideOnPageRestore(event: PageTransitionEvent) {
+      if (event.persisted) commitRevealReset();
     }
 
     function hideAfterClipboard(event: ClipboardEvent) {
@@ -90,7 +100,9 @@ export function PasswordInput({
     }
 
     document.addEventListener("visibilitychange", hideOnBackground);
-    window.addEventListener("blur", hideOnWindowBlur);
+    window.addEventListener("blur", resetReveal);
+    window.addEventListener("pagehide", commitRevealReset);
+    window.addEventListener("pageshow", hideOnPageRestore);
     window.addEventListener("beforeprint", remask);
     input?.addEventListener("copy", hideAfterClipboard);
     input?.addEventListener("cut", hideAfterClipboard);
@@ -103,7 +115,9 @@ export function PasswordInput({
     }
     return () => {
       document.removeEventListener("visibilitychange", hideOnBackground);
-      window.removeEventListener("blur", hideOnWindowBlur);
+      window.removeEventListener("blur", resetReveal);
+      window.removeEventListener("pagehide", commitRevealReset);
+      window.removeEventListener("pageshow", hideOnPageRestore);
       window.removeEventListener("beforeprint", remask);
       input?.removeEventListener("copy", hideAfterClipboard);
       input?.removeEventListener("cut", hideAfterClipboard);

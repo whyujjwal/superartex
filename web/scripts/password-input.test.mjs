@@ -56,6 +56,7 @@ function mountPasswordInput(props = {}) {
       },
     },
     "react/jsx-runtime": jsxRuntime,
+    "react-dom": { flushSync: (update) => update() },
     "lucide-react": { Eye: () => null, EyeOff: () => null },
     "@/components/ui/button": { Button: "button" },
     "@/components/ui/input": { Input: "input" },
@@ -112,6 +113,10 @@ function mountPasswordInput(props = {}) {
     beforePrint() {
       window.dispatchEvent(new Event("beforeprint"));
     },
+    transitionPage(type, persisted = false) {
+      window.dispatchEvent(Object.assign(new Event(type), { persisted }));
+    },
+    pageListeners: (type) => getEventListeners(window, type),
     printListeners: () => getEventListeners(window, "beforeprint"),
     unmount() {
       for (const { cleanup } of effects) cleanup?.();
@@ -338,6 +343,34 @@ test("window blur re-masks a revealed password even when the visible field has n
   assert.equal(input().type, "text");
 });
 
+test("leaving or restoring a page remasks its credential without clearing the draft", () => {
+  const fixture = mountPasswordInput({ value: "synthetic-password", "aria-describedby": "requirements" });
+  const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
+  const reveal = () => findElement(fixture.render(), (element) => element.type === "button").props;
+
+  clickReveal(reveal());
+  input().onKeyDown(capsLockEvent(true));
+  fixture.transitionPage("pageshow");
+  assert.equal(input().type, "text");
+  assert.equal(input()["aria-describedby"], "requirements password-caps-lock");
+
+  fixture.transitionPage("pagehide");
+  assert.equal(input().type, "password");
+  assert.equal(input().value, "synthetic-password");
+  assert.equal(input()["aria-describedby"], "requirements");
+  assert.equal(reveal()["aria-keyshortcuts"], undefined);
+  assert.equal(fixture.timers.size, 0);
+
+  clickReveal(reveal());
+  input().onKeyDown(capsLockEvent(true));
+  fixture.transitionPage("pageshow", true);
+  assert.equal(input().type, "password");
+  assert.equal(input().value, "synthetic-password");
+  assert.equal(input()["aria-describedby"], "requirements");
+  assert.equal(reveal()["aria-keyshortcuts"], undefined);
+  assert.equal(fixture.timers.size, 0);
+});
+
 test("printing hides the whole secret control and re-masks it without clearing the value", () => {
   const fixture = mountPasswordInput({ value: "synthetic-setup-token", passwordLabel: "setup token" });
   const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
@@ -484,6 +517,8 @@ test("Escape masks a revealed control only from its focused input or reveal butt
   for (const reset of [
     () => assert.equal(fixture.keydown().defaultPrevented, false),
     fixture.blurWindow,
+    () => fixture.transitionPage("pagehide"),
+    () => fixture.transitionPage("pageshow", true),
     () => group.props.onBlur({ currentTarget: field, relatedTarget: outside }),
   ]) {
     clickReveal(reveal());
@@ -534,7 +569,7 @@ test("re-revealing after manual or background re-masking gets a fresh 30 seconds
   }
 });
 
-test("unmounting removes password visibility, print, and Escape listeners and an active expiry timer", () => {
+test("unmounting removes password lifecycle, print, and Escape listeners and an active expiry timer", () => {
   const fixture = mountPasswordInput();
   const reveal = findElement(fixture.render(), (element) => element.type === "button").props;
   assert.equal(fixture.timers.size, 0);
@@ -543,12 +578,16 @@ test("unmounting removes password visibility, print, and Escape listeners and an
   assert.equal(fixture.timers.size, 1);
   assert.equal(fixture.visibilityListeners.size, 1);
   assert.equal(fixture.printListeners().length, 1);
+  assert.equal(fixture.pageListeners("pagehide").length, 1);
+  assert.equal(fixture.pageListeners("pageshow").length, 1);
   assert.equal(fixture.keydownListeners().length, 1);
   assert.equal(fixture.keyupListeners().length, 1);
   fixture.unmount();
   assert.equal(fixture.timers.size, 0);
   assert.equal(fixture.visibilityListeners.size, 0);
   assert.equal(fixture.printListeners().length, 0);
+  assert.equal(fixture.pageListeners("pagehide").length, 0);
+  assert.equal(fixture.pageListeners("pageshow").length, 0);
   assert.equal(fixture.keydownListeners().length, 0);
   assert.equal(fixture.keyupListeners().length, 0);
 });
