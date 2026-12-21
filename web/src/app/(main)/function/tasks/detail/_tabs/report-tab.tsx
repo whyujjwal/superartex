@@ -122,6 +122,7 @@ const REPORT_WRAP_TABLE_TEXT_KEY = "superartex_report_wrap_table_text";
 const REPORT_WRAP_LONG_TEXT_KEY = "superartex_report_wrap_long_text";
 const REPORT_TEXT_SIZE_KEY = "superartex_report_text_size";
 const REPORT_SERIF_TEXT_KEY = "superartex_report_serif_text";
+const REPORT_RIGHT_TO_LEFT_TEXT_KEY = "superartex_report_right_to_left_text";
 const REPORT_LIMIT_LINE_WIDTH_KEY = "superartex_report_limit_line_width";
 const REPORT_EXTRA_LINE_SPACING_KEY = "superartex_report_extra_line_spacing";
 const REPORT_EXTRA_LETTER_SPACING_KEY = "superartex_report_extra_letter_spacing";
@@ -157,6 +158,7 @@ type ReportReadingSettings = {
   wrapLongText: boolean;
   textSize: (typeof reportTextSizeValues)[number];
   serifText: boolean;
+  rightToLeftText: boolean;
   limitLineWidth: boolean;
   extraLineSpacing: boolean;
   extraLetterSpacing: boolean;
@@ -175,6 +177,7 @@ const defaultReportReadingSettings: ReportReadingSettings = {
   wrapLongText: false,
   textSize: "standard",
   serifText: false,
+  rightToLeftText: false,
   limitLineWidth: false,
   extraLineSpacing: false,
   extraLetterSpacing: false,
@@ -193,6 +196,7 @@ const reportReadingStorageKeys = [
   REPORT_WRAP_LONG_TEXT_KEY,
   REPORT_TEXT_SIZE_KEY,
   REPORT_SERIF_TEXT_KEY,
+  REPORT_RIGHT_TO_LEFT_TEXT_KEY,
   REPORT_LIMIT_LINE_WIDTH_KEY,
   REPORT_EXTRA_LINE_SPACING_KEY,
   REPORT_EXTRA_LETTER_SPACING_KEY,
@@ -1355,6 +1359,11 @@ function ReportPreview({
   const [wrapLongText, setWrapLongText] = useReportReaderChoice(REPORT_WRAP_LONG_TEXT_KEY, false, reportToggleChoices);
   const [textSize, setTextSize] = useReportReaderChoice(REPORT_TEXT_SIZE_KEY, "standard", reportTextSizeValues);
   const [serifText, setSerifText] = useReportReaderChoice(REPORT_SERIF_TEXT_KEY, false, reportToggleChoices);
+  const [rightToLeftText, setRightToLeftText] = useReportReaderChoice(
+    REPORT_RIGHT_TO_LEFT_TEXT_KEY,
+    false,
+    reportToggleChoices,
+  );
   const [limitLineWidth, setLimitLineWidth] = useReportReaderChoice(
     REPORT_LIMIT_LINE_WIDTH_KEY,
     false,
@@ -1477,6 +1486,7 @@ function ReportPreview({
     wrapLongText ||
     textSize !== "standard" ||
     serifText ||
+    rightToLeftText ||
     limitLineWidth ||
     extraLineSpacing ||
     extraLetterSpacing ||
@@ -1929,6 +1939,7 @@ function ReportPreview({
     setWrapLongText(settings.wrapLongText);
     setTextSize(settings.textSize);
     setSerifText(settings.serifText);
+    setRightToLeftText(settings.rightToLeftText);
     setLimitLineWidth(settings.limitLineWidth);
     setExtraLineSpacing(settings.extraLineSpacing);
     setExtraLetterSpacing(settings.extraLetterSpacing);
@@ -1950,6 +1961,7 @@ function ReportPreview({
       wrapLongText,
       textSize,
       serifText,
+      rightToLeftText,
       limitLineWidth,
       extraLineSpacing,
       extraLetterSpacing,
@@ -2230,6 +2242,15 @@ function ReportPreview({
               onPressedChange={setSerifText}
             >
               Serif report text
+            </Toggle>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              pressed={rightToLeftText}
+              onPressedChange={setRightToLeftText}
+            >
+              Right-to-left report text
             </Toggle>
             <Toggle
               size="sm"
@@ -2631,6 +2652,7 @@ function ReportPreview({
       <section
         id={previewId}
         ref={preview}
+        dir={rightToLeftText ? "rtl" : undefined}
         data-keep-table-headers={keepTableHeaders || undefined}
         data-report-hide-code={hideCodeBlocks || undefined}
         aria-labelledby={titleId}
@@ -2648,6 +2670,13 @@ function ReportPreview({
           "[&::highlight(superartex-report-matches)]:bg-sky-200 [&::highlight(superartex-report-matches)]:text-slate-950",
           "[&_[data-report-match]]:outline-2 [&_[data-report-match]]:outline-ring [&_[data-report-matches]:not([data-report-match])]:bg-sky-500/20",
           serifText && "[&>div]:font-serif",
+          rightToLeftText && [
+            "[&_:is(ul,ol)]:pr-5 [&_:is(ul,ol)]:pl-0",
+            "[&_blockquote]:border-r-2 [&_blockquote]:border-l-0 [&_blockquote]:pr-2.5 [&_blockquote]:pl-0",
+            "[&_th]:text-right",
+            "[&_pre]:text-left",
+            "[&_:is(pre,code)]:[direction:ltr] [&_:is(pre,code)]:[unicode-bidi:isolate]",
+          ],
           limitLineWidth && "[&>div]:wrap-break-word [&>div]:mx-auto [&>div]:max-w-[74ch]",
           wrapLongText && [
             "[&_:is(p,li,h1,h2,h3,h4,h5,h6,a):not(:is(pre,table)_*)]:wrap-anywhere",
