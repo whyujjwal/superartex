@@ -85,7 +85,7 @@ test("appearance import validates every registered preference and rejects a repl
 });
 
 test("changed appearance export round-trips only registered non-default preferences", () => {
-  const changes = { theme_preset: "tangerine", ui_scale: "compact", focus_outline: "strong" };
+  const changes = { theme_preset: "tangerine", ui_scale: "compact", focus_outline: "system" };
   const text = serializeChangedAppearanceFile({
     ...PREFERENCE_DEFAULTS,
     ...changes,
