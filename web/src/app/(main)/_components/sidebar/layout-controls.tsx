@@ -222,6 +222,7 @@ export function LayoutControls() {
   const appearanceId = useId();
   const appearanceOpen = useRef(false);
   const importInput = useRef<HTMLInputElement>(null);
+  const backupsHeading = useRef<HTMLHeadingElement>(null);
   const importButton = useRef<HTMLButtonElement>(null);
   const saveAppearanceButton = useRef<HTMLButtonElement>(null);
   const reviewSavedButton = useRef<HTMLButtonElement>(null);
@@ -1283,6 +1284,16 @@ export function LayoutControls() {
                 </Button>
               )}
             </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="link"
+              className="h-auto min-h-7 max-w-full whitespace-normal px-0"
+              aria-controls={`${appearanceId}-backups`}
+              onClick={() => backupsHeading.current?.focus()}
+            >
+              Go to imports and backups
+            </Button>
           </div>
           <div className={undoableSettingChange ? "flex flex-wrap items-center justify-between gap-2" : "sr-only"}>
             <p role="status" className="text-muted-foreground text-xs">
@@ -1546,7 +1557,32 @@ export function LayoutControls() {
                 </ToggleGroupItem>
               </ToggleGroup>
             </div>
+          </div>
 
+          <section
+            id={`${appearanceId}-backups`}
+            aria-labelledby={`${appearanceId}-backups-title`}
+            className="space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-x-2">
+              <h5
+                ref={backupsHeading}
+                id={`${appearanceId}-backups-title`}
+                tabIndex={-1}
+                className="font-medium text-sm"
+              >
+                Imports and backups
+              </h5>
+              <Button
+                type="button"
+                size="sm"
+                variant="link"
+                className="h-auto min-h-7 max-w-full whitespace-normal px-0"
+                onClick={() => settingsFilterInput.current?.focus()}
+              >
+                Back to settings
+              </Button>
+            </div>
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -1828,27 +1864,27 @@ export function LayoutControls() {
                 Undo import
               </Button>
             )}
-            <div>
-              <Button
-                ref={restoreDefaultsButton}
-                type="button"
-                size="sm"
-                variant="outline"
-                className="w-full text-xs"
-                onClick={restoreDefaults}
-              >
-                Restore Defaults
-              </Button>
-              <div className={canUndoReset ? "mt-2 flex flex-wrap items-center justify-between gap-2" : "sr-only"}>
-                <p role="status" className="text-muted-foreground text-xs">
-                  {canUndoReset && "Appearance reset to defaults."}
-                </p>
-                {canUndoReset && (
-                  <Button type="button" size="sm" variant="outline" onClick={undoAppearance}>
-                    Undo reset
-                  </Button>
-                )}
-              </div>
+          </section>
+          <div>
+            <Button
+              ref={restoreDefaultsButton}
+              type="button"
+              size="sm"
+              variant="outline"
+              className="w-full text-xs"
+              onClick={restoreDefaults}
+            >
+              Restore Defaults
+            </Button>
+            <div className={canUndoReset ? "mt-2 flex flex-wrap items-center justify-between gap-2" : "sr-only"}>
+              <p role="status" className="text-muted-foreground text-xs">
+                {canUndoReset && "Appearance reset to defaults."}
+              </p>
+              {canUndoReset && (
+                <Button type="button" size="sm" variant="outline" onClick={undoAppearance}>
+                  Undo reset
+                </Button>
+              )}
             </div>
           </div>
         </div>
