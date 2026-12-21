@@ -126,6 +126,7 @@ const REPORT_SERIF_TEXT_KEY = "superartex_report_serif_text";
 const REPORT_RIGHT_TO_LEFT_TEXT_KEY = "superartex_report_right_to_left_text";
 const REPORT_LIMIT_LINE_WIDTH_KEY = "superartex_report_limit_line_width";
 const REPORT_EXTRA_LINE_SPACING_KEY = "superartex_report_extra_line_spacing";
+const REPORT_EXTRA_PARAGRAPH_SPACING_KEY = "superartex_report_extra_paragraph_spacing";
 const REPORT_EXTRA_LETTER_SPACING_KEY = "superartex_report_extra_letter_spacing";
 const REPORT_EMPHASIZE_HEADINGS_KEY = "superartex_report_emphasize_headings";
 const REPORT_HIGH_CONTRAST_KEY = "superartex_report_high_contrast";
@@ -162,6 +163,7 @@ type ReportReadingSettings = {
   rightToLeftText: boolean;
   limitLineWidth: boolean;
   extraLineSpacing: boolean;
+  extraParagraphSpacing: boolean;
   extraLetterSpacing: boolean;
   emphasizeHeadings: boolean;
   highContrast: boolean;
@@ -181,6 +183,7 @@ const defaultReportReadingSettings: ReportReadingSettings = {
   rightToLeftText: false,
   limitLineWidth: false,
   extraLineSpacing: false,
+  extraParagraphSpacing: false,
   extraLetterSpacing: false,
   emphasizeHeadings: false,
   highContrast: false,
@@ -200,6 +203,7 @@ const reportReadingStorageKeys = [
   REPORT_RIGHT_TO_LEFT_TEXT_KEY,
   REPORT_LIMIT_LINE_WIDTH_KEY,
   REPORT_EXTRA_LINE_SPACING_KEY,
+  REPORT_EXTRA_PARAGRAPH_SPACING_KEY,
   REPORT_EXTRA_LETTER_SPACING_KEY,
   REPORT_EMPHASIZE_HEADINGS_KEY,
   REPORT_HIGH_CONTRAST_KEY,
@@ -1382,6 +1386,11 @@ function ReportPreview({
     false,
     reportToggleChoices,
   );
+  const [extraParagraphSpacing, setExtraParagraphSpacing] = useReportReaderChoice(
+    REPORT_EXTRA_PARAGRAPH_SPACING_KEY,
+    false,
+    reportToggleChoices,
+  );
   const [extraLetterSpacing, setExtraLetterSpacing] = useReportReaderChoice(
     REPORT_EXTRA_LETTER_SPACING_KEY,
     false,
@@ -1504,6 +1513,7 @@ function ReportPreview({
     rightToLeftText ||
     limitLineWidth ||
     extraLineSpacing ||
+    extraParagraphSpacing ||
     extraLetterSpacing ||
     emphasizeHeadings ||
     highContrast;
@@ -1985,6 +1995,7 @@ function ReportPreview({
     setRightToLeftText(settings.rightToLeftText);
     setLimitLineWidth(settings.limitLineWidth);
     setExtraLineSpacing(settings.extraLineSpacing);
+    setExtraParagraphSpacing(settings.extraParagraphSpacing);
     setExtraLetterSpacing(settings.extraLetterSpacing);
     setEmphasizeHeadings(settings.emphasizeHeadings);
     setHighContrast(settings.highContrast);
@@ -2007,6 +2018,7 @@ function ReportPreview({
       rightToLeftText,
       limitLineWidth,
       extraLineSpacing,
+      extraParagraphSpacing,
       extraLetterSpacing,
       emphasizeHeadings,
       highContrast,
@@ -2308,6 +2320,15 @@ function ReportPreview({
               onPressedChange={setExtraLineSpacing}
             >
               Extra line spacing
+            </Toggle>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              pressed={extraParagraphSpacing}
+              onPressedChange={setExtraParagraphSpacing}
+            >
+              Extra paragraph spacing
             </Toggle>
             <Toggle
               size="sm"
@@ -2788,6 +2809,7 @@ function ReportPreview({
           shadeTableRows && "[&_[data-report-table-scroll]>table>tbody>tr:nth-child(even)]:bg-muted",
           wrapTableText && "[&_[data-report-table-scroll]_:is(th,td)]:wrap-anywhere",
           extraLineSpacing && "[&_:is(p,li,pre,code,th,td)]:leading-[1.9]",
+          extraParagraphSpacing && "[&_p+p]:mt-[2em]",
           extraLetterSpacing && [
             "[&_:is(h1,h2,h3,h4,h5,h6,p,li,th,td)]:tracking-[0.08em]",
             "[&_:is(pre,code)]:[letter-spacing:normal]",
