@@ -85,6 +85,7 @@ export function ChangePasswordDialog({
   const matchesCurrentPassword = Boolean(oldPassword) && oldPassword === newPassword;
   const newPasswordInvalid = lengthInvalid || matchesCurrentPassword;
   const canSubmit = Boolean(oldPassword) && isValid && !matchesCurrentPassword;
+  const canClearCurrent = !saving && Boolean(oldPassword);
   const canClear = !saving && Boolean(oldPassword || newPassword || confirmPassword);
   const wrongPassword = submissionError === WRONG_CURRENT_PASSWORD;
   const submitLabel = submissionError ? "Retry change" : "Confirm change";
@@ -129,18 +130,20 @@ export function ChangePasswordDialog({
     if (!wrongPassword) setSubmissionError("");
   }
 
-  function clearPasswords() {
-    if (!canClear) return;
+  function clearPasswords(scope: "current" | "all") {
+    if (scope === "current" ? !canClearCurrent : !canClear) return;
 
     // Commit the cleared, masked inputs before focusing the replacement field.
     flushSync(() => {
       setOldPassword("");
-      setNewPassword("");
-      setConfirmPassword("");
-      setGenerationMessage("");
       setSubmissionError("");
       setCurrentPasswordVersion((previous) => previous + 1);
-      setNewPasswordVersion((previous) => previous + 1);
+      if (scope === "all") {
+        setNewPassword("");
+        setConfirmPassword("");
+        setGenerationMessage("");
+        setNewPasswordVersion((previous) => previous + 1);
+      }
     });
     currentPasswordInput.current?.focus({ preventScroll: true });
   }
@@ -197,7 +200,19 @@ export function ChangePasswordDialog({
           </DialogHeader>
           <div className="flex flex-col gap-3 py-4">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="cp-old">Current password</Label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="cp-old">Current password</Label>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  aria-controls="cp-old"
+                  onClick={() => clearPasswords("current")}
+                  disabled={!canClearCurrent}
+                >
+                  Clear current password
+                </Button>
+              </div>
               <PasswordInput
                 key={currentPasswordVersion}
                 ref={currentPasswordInput}
@@ -298,7 +313,13 @@ export function ChangePasswordDialog({
             </p>
           )}
           <DialogFooter>
-            <Button type="button" variant="ghost" className="sm:mr-auto" onClick={clearPasswords} disabled={!canClear}>
+            <Button
+              type="button"
+              variant="ghost"
+              className="sm:mr-auto"
+              onClick={() => clearPasswords("all")}
+              disabled={!canClear}
+            >
               Clear password fields
             </Button>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

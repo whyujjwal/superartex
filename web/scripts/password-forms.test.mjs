@@ -457,7 +457,7 @@ test("confirmation feedback clears when passwords match and only two values are 
   assert.deepEqual(dialog.openChanges, [false]);
 });
 
-test("clear password fields wipes all fields and feedback, remasks and refocuses without submitting", async () => {
+test("change password can clear just the current password or all fields without submitting", async () => {
   const request = Promise.withResolvers();
   const dialog = fixture({
     changePassword: () => request.promise,
@@ -465,22 +465,31 @@ test("clear password fields wipes all fields and feedback, remasks and refocuses
   });
   const button = (label) => findElement(dialog.render(), (element) => element.props.children === label)?.props;
   const clear = () => button("Clear password fields");
+  const clearCurrent = () => button("Clear current password");
   const ids = ["cp-old", "cp-new", "cp-confirm"];
+  const values = () => ids.map((id) => dialog.byId(id).value);
   const keys = () => ids.map((id) => findElement(dialog.render(), (element) => element.props.id === id).key);
   assert.equal(clear()?.type, "button");
   assert.equal(clear().disabled, true);
+  assert.equal(clearCurrent()?.type, "button");
+  assert.equal(clearCurrent()["aria-controls"], "cp-old");
+  assert.equal(clearCurrent().disabled, true);
 
   dialog.input("cp-old", "synthetic current password");
   button("Generate password").onClick({ currentTarget: { focus: () => undefined } });
   assert.equal(clear().disabled, false);
+  assert.equal(clearCurrent().disabled, false);
   assert.equal(button("Generated and filled both password fields.").role, "status");
   assert.equal(dialog.byId("cp-confirm-feedback").children, "Passwords match.");
 
   const originalKeys = keys();
+  const originalValues = values();
   const submission = dialog.submit();
   assert.equal(clear().disabled, true);
+  assert.equal(clearCurrent().disabled, true);
+  clearCurrent().onClick();
   clear().onClick();
-  assert.equal(dialog.byId("cp-old").value, "synthetic current password");
+  assert.deepEqual(values(), originalValues);
   assert.deepEqual(keys(), originalKeys);
   request.reject(new Error("Current password is wrong"));
   await submission;
@@ -488,14 +497,23 @@ test("clear password fields wipes all fields and feedback, remasks and refocuses
 
   const focusOptions = [];
   dialog.byId("cp-old").ref.current = { focus: (options) => focusOptions.push(options) };
+  clearCurrent().onClick();
+  assert.deepEqual(values(), ["", ...originalValues.slice(1)]);
+  assert.notEqual(keys()[0], originalKeys[0]);
+  assert.deepEqual(keys().slice(1), originalKeys.slice(1));
+  assert.equal(clearCurrent().disabled, true);
+  assert.equal(dialog.submitDisabled(), true);
+  assert.equal(dialog.alert(), undefined);
+  assert.equal(dialog.byId("cp-old")["aria-describedby"], undefined);
+  assert.equal(dialog.byId("cp-confirm-feedback").children, "Passwords match.");
+  assert.equal(button("Generated and filled both password fields.").role, "status");
+
+  dialog.input("cp-old", "synthetic corrected current password");
   clear().onClick();
-  assert.deepEqual(
-    ids.map((id) => dialog.byId(id).value),
-    ["", "", ""],
-  );
+  assert.deepEqual(values(), ["", "", ""]);
   assert.ok(keys().every((key, index) => key !== originalKeys[index]));
-  assert.equal(focusOptions.length, 1);
-  assert.equal(focusOptions[0].preventScroll, true);
+  assert.equal(focusOptions.length, 2);
+  assert.ok(focusOptions.every((options) => options.preventScroll));
   assert.equal(dialog.alert(), undefined);
   assert.equal(dialog.byId("cp-old")["aria-invalid"], undefined);
   assert.equal(dialog.byId("cp-new-feedback").children, "");
