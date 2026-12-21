@@ -102,6 +102,7 @@ function fixture({
         passiveEffects[index] = { dependencies, cleanup: effect() };
       },
       useCallback: (callback) => callback,
+      useMemo: (calculate) => calculate(),
       useRef(initial) {
         const index = nextState++;
         state[index] ??= { current: initial };
@@ -1570,26 +1571,40 @@ test("Terms Find highlights literal matches and can restore the reading position
       ?.props;
   const status = (label) =>
     findElement(form.render(), (element) => element.props.role === "status" && element.props.children === label);
-  const block = (top, pieces) => {
+  const block = (top, pieces, article) => {
     const element = { top };
+    const section = { firstElementChild: { id: `login-terms-text-article-${article}` } };
     element.nodes = pieces.map(([data, hidden]) => ({
       data,
       length: data.length,
       block: element,
-      parentElement: { closest: () => (hidden ? element : null) },
+      parentElement: {
+        closest(selector) {
+          if (selector === "section") return section;
+          return hidden ? element : null;
+        },
+      },
     }));
     return element;
   };
   const blocks = [
-    block(300, [
-      ["a+", false],
-      ["B inline", false],
-    ]),
-    block(560, [
-      ["A+B", true],
-      ["No visible match for the earlier query. Use; reuse, useful, éuse, use_case, use\u0301.", false],
-    ]),
-    block(880, [["A+B near the bottom", false]]),
+    block(
+      300,
+      [
+        ["a+", false],
+        ["B inline", false],
+      ],
+      1,
+    ),
+    block(
+      560,
+      [
+        ["A+B", true],
+        ["No visible match for the earlier query. Use; reuse, useful, éuse, use_case, use\u0301.", false],
+      ],
+      2,
+    ),
+    block(880, [["A+B near the bottom", false]], 4),
   ];
   const ranges = [];
   const handlers = new Map();
@@ -1620,6 +1635,7 @@ test("Terms Find highlights literal matches and can restore the reading position
         const range = {
           setStart(node, offset) {
             this.start = { node, offset };
+            this.startContainer = node;
             this.commonAncestorContainer = node.block;
           },
           setEnd(node, offset) {
@@ -1667,9 +1683,14 @@ test("Terms Find highlights literal matches and can restore the reading position
   assert.equal(pressFind(), true);
   control("Search Terms").ref.current = search;
   const returnToReading = () => control("Return to reading spot");
+  const optionLabel = (number) =>
+    findElement(form.render(), (element) => element.type === "option" && element.props.value === number).props.children;
   assert.equal(returnToReading().disabled, true);
   control("Search Terms").onChange({ target: { value: "A+B" } });
   assert.ok(status("2 matches"));
+  assert.match(optionLabel(1), /\(1 match\)$/);
+  assert.doesNotMatch(optionLabel(2), /match\)$/);
+  assert.match(optionLabel(4), /\(1 match\)$/);
   assert.equal(terms.scrollTop, 175);
   assert.equal(ranges[0].start.node, blocks[0].nodes[0]);
   assert.equal(ranges[0].end.node, blocks[0].nodes[1]);
@@ -1710,6 +1731,7 @@ test("Terms Find highlights literal matches and can restore the reading position
   focused = false;
   control("Clear Terms search").onClick();
   assert.equal(control("Search Terms").value, "");
+  assert.doesNotMatch(optionLabel(1), /match\)$/);
   assert.equal(control("Clear Terms search").disabled, true);
   assert.equal(focused, true);
   assert.equal(terms.scrollTop, 300);
@@ -1763,6 +1785,8 @@ test("Terms Find highlights literal matches and can restore the reading position
   onlyArticle().onClick();
   assert.equal(onlyArticle()["aria-pressed"], true);
   assert.ok(status("1 match"));
+  assert.doesNotMatch(optionLabel(1), /match\)$/);
+  assert.doesNotMatch(optionLabel(4), /match\)$/);
   assert.equal(allHighlights().size, 1);
   control("Next match").onClick();
   assert.ok(status("Match 1 of 1"));
@@ -1774,6 +1798,7 @@ test("Terms Find highlights literal matches and can restore the reading position
   assert.equal(control("Search Terms").value, "A+B");
   onlyArticle().onClick();
   assert.ok(status("2 matches"));
+  assert.match(optionLabel(4), /\(1 match\)$/);
   onlyArticle().onClick();
   findToggle().onClick();
   findToggle().onClick();

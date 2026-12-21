@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
@@ -638,6 +638,16 @@ export default function LoginPage() {
   const termsMatchCount = `${termsMatches.length} ${termsMatches.length === 1 ? "match" : "matches"}`;
   const termsFindStatus =
     termsMatchIndex === null ? termsMatchCount : `Match ${termsMatchIndex + 1} of ${termsMatches.length}`;
+  const termsMatchesByArticle = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (!termsArticleOnly) {
+      for (const match of termsMatches) {
+        const article = match.startContainer.parentElement?.closest("section")?.firstElementChild?.id;
+        if (article?.startsWith(TERMS_ARTICLE_ID_PREFIX)) counts.set(article, (counts.get(article) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [termsArticleOnly, termsMatches]);
 
   useEffect(() => {
     if (!termsFindOpen || typeof window === "undefined") return;
@@ -1096,11 +1106,16 @@ export default function LoginPage() {
                     <NativeSelectOption value="" disabled>
                       Jump to article
                     </NativeSelectOption>
-                    {TERMS_ARTICLES.map((article, index) => (
-                      <NativeSelectOption key={article} value={index + 1}>
-                        {article}
-                      </NativeSelectOption>
-                    ))}
+                    {TERMS_ARTICLES.map((article, index) => {
+                      const number = index + 1;
+                      const count = termsMatchesByArticle.get(`${TERMS_ARTICLE_ID_PREFIX}${number}`);
+                      const label = count ? `${article} (${count} ${count === 1 ? "match" : "matches"})` : article;
+                      return (
+                        <NativeSelectOption key={article} value={number}>
+                          {label}
+                        </NativeSelectOption>
+                      );
+                    })}
                   </NativeSelect>
                   <Button
                     type="button"
