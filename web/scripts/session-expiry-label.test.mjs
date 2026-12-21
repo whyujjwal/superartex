@@ -182,8 +182,8 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     pageShow() {
       window.dispatchEvent(new Event("pageshow"));
     },
-    async activateCopy() {
-      const action = findAction("Copy sign-in expiry (UTC)");
+    async activateCopy(name = "Copy sign-in expiry (UTC)") {
+      const action = findAction(name);
       assert.ok(action, "a known expiry should expose a copy menu item");
       const trigger = new HTMLElement();
       const event = new Event("menu.itemSelect", { cancelable: true });
@@ -513,7 +513,7 @@ test("the 24-hour choice survives menu reopen when its storage write fails", () 
   assert.equal(label.clockCheckbox().checked, false);
 });
 
-test("countdown-only mode omits the timestamp and copy action while preserving countdown and reminder choices", async () => {
+test("countdown-only mode omits the timestamp and its copy action while preserving countdown and reminder choices", async () => {
   const expiry = new Date(start + 5 * minute);
   const stored = new Map([
     [zoneKey, "utc"],
@@ -671,6 +671,47 @@ test("expiry copy leaves the clipboard alone if the session cannot be read", asy
     assert.deepEqual(label.writes, []);
     assert.deepEqual(label.feedback, [["error", "Could not copy sign-in expiry."]]);
   }
+});
+
+test("remaining time copy samples the clock at activation without exposing the timestamp in countdown-only mode", async () => {
+  const expiry = new Date(start + 5 * minute);
+  const stored = new Map([
+    [countdownOnlyKey, "true"],
+    [zoneKey, "utc"],
+    [clockKey, "24"],
+    [reminderKey, "15"],
+  ]);
+  const label = mount(expiry, true, stored);
+  assert.equal(readLabel(label.render()).exact, null);
+  assert.equal(label.copyAction(), undefined);
+
+  label.visibility("hidden");
+  label.advance(4 * minute + 46_500);
+  assert.equal(readLabel(label.render()).remaining, "5 minutes left");
+  const trigger = await label.activateCopy("Copy remaining sign-in time");
+  assert.deepEqual(label.writes, [["14 seconds left", trigger]]);
+  assert.deepEqual(label.feedback, [["success", "Remaining sign-in time copied."]]);
+  assert.equal(label.refreshAt(), undefined);
+
+  label.advance(13_500);
+  const expiredTrigger = await label.activateCopy("Copy remaining sign-in time");
+  assert.deepEqual(label.writes[1], ["Expired", expiredTrigger]);
+  assert.equal(stored.get(countdownOnlyKey), "true");
+  assert.equal(stored.get(reminderKey), "15");
+});
+
+test("remaining time copy rejects a replaced session and reports a failed clipboard write", async () => {
+  const expiry = new Date(start + 5 * minute);
+  const replaced = mount(expiry);
+  replaced.replace(new Date(start + 15 * minute), false);
+  await replaced.activateCopy("Copy remaining sign-in time");
+  assert.deepEqual(replaced.writes, []);
+  assert.deepEqual(replaced.feedback, [["error", "Could not copy remaining sign-in time."]]);
+
+  const clipboardBlocked = mount(expiry, false);
+  const trigger = await clipboardBlocked.activateCopy("Copy remaining sign-in time");
+  assert.deepEqual(clipboardBlocked.writes, [["5 minutes left", trigger]]);
+  assert.deepEqual(clipboardBlocked.feedback, [["error", "Could not copy remaining sign-in time."]]);
 });
 
 test("missing expiry, session replacement, hidden tabs, and menu cleanup leave no stale timer", () => {

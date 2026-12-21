@@ -244,21 +244,25 @@ export function SessionExpiryLabel() {
     window.dispatchEvent(new Event(COUNTDOWN_ONLY_CHANGE_EVENT));
   }
 
-  async function copyExpiry(event: Event) {
+  async function copyExpiry(event: Event, format: "timestamp" | "remaining") {
     event.preventDefault();
     const trigger = event.currentTarget;
-    if (!timestamp || getCountdownOnlyPreference() || !(trigger instanceof HTMLElement)) return;
+    const copyTimestamp = format === "timestamp";
+    if (!(trigger instanceof HTMLElement) || (copyTimestamp && (!timestamp || getCountdownOnlyPreference()))) return;
 
     try {
-      const currentTimestamp = auth.getSessionExpiry()?.toISOString();
-      if (currentTimestamp === timestamp && (await copyText(timestamp, trigger))) {
-        toast.success("Sign-in expiry copied.");
-        return;
+      const currentExpiry = auth.getSessionExpiry()?.getTime();
+      if (currentExpiry === expiry.getTime()) {
+        const text = copyTimestamp ? timestamp : getTimeLeft(currentExpiry - Date.now()).text;
+        if (text && (await copyText(text, trigger))) {
+          toast.success(copyTimestamp ? "Sign-in expiry copied." : "Remaining sign-in time copied.");
+          return;
+        }
       }
     } catch {
       // A failed session read or clipboard write gets the same feedback.
     }
-    toast.error("Could not copy sign-in expiry.");
+    toast.error(copyTimestamp ? "Could not copy sign-in expiry." : "Could not copy remaining sign-in time.");
   }
 
   return (
@@ -307,11 +311,14 @@ export function SessionExpiryLabel() {
           >
             Use 24-hour clock for sign-in expiry
           </DropdownMenuCheckboxItem>
-          <DropdownMenuItem data-expiry-timestamp-action="" onSelect={(event) => void copyExpiry(event)}>
+          <DropdownMenuItem data-expiry-timestamp-action="" onSelect={(event) => void copyExpiry(event, "timestamp")}>
             Copy sign-in expiry (UTC)
           </DropdownMenuItem>
         </>
       )}
+      <DropdownMenuItem onSelect={(event) => void copyExpiry(event, "remaining")}>
+        Copy remaining sign-in time
+      </DropdownMenuItem>
       <DropdownMenuSub>
         <DropdownMenuSubTrigger
           aria-label="Sign-in reminder"
