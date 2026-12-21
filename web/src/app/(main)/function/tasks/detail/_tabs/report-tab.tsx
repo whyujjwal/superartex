@@ -2658,6 +2658,7 @@ function ReportPreview({
         shortcutHintId={shortcutHintId}
         previewShortcutsEnabled={workspaceShortcutsEnabled}
         onFocusPreview={onFocusPreview}
+        sections={sections}
         selectedHeading={selectedHeading}
         nextHeading={sectionEndHeading}
         selectedBlock={selectedBlock?.element}

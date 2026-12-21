@@ -25,6 +25,7 @@ type AccentOffset = { start: number; end: number; originalStart: number; origina
 type AccentFold = { text: string; offsets: AccentOffset[] };
 type TextBlock = {
   element: Element;
+  sectionHeading: Element | null;
   isCodeBlock: boolean;
   text: string;
   segments: { node: Text; start: number }[];
@@ -100,13 +101,15 @@ function readRememberedFindOptions(): FindOptions | null {
 function indexPreview(preview: HTMLElement) {
   const blocks: TextBlock[] = [];
   const walker = preview.ownerDocument.createTreeWalker(preview, NodeFilter.SHOW_TEXT);
+  let sectionHeading: Element | null = null;
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
     const parent = node.parentElement;
     if (!node.length || !parent || parent.closest(hiddenSelector)) continue;
     const element = parent.closest(blockSelector) ?? preview.firstElementChild ?? preview;
     let block = blocks.at(-1);
     if (!block || block.element !== element) {
-      block = { element, isCodeBlock: element.closest("pre") !== null, text: "", segments: [] };
+      if (element.matches(headingSelector) && element.textContent?.trim()) sectionHeading = element;
+      block = { element, sectionHeading, isCodeBlock: element.closest("pre") !== null, text: "", segments: [] };
       blocks.push(block);
     }
     block.segments.push({ node, start: block.text.length });
@@ -323,6 +326,7 @@ export function ReportFind({
   shortcutHintId,
   previewShortcutsEnabled,
   onFocusPreview,
+  sections,
   selectedHeading,
   nextHeading,
   selectedBlock,
@@ -337,6 +341,7 @@ export function ReportFind({
   shortcutHintId?: string;
   previewShortcutsEnabled: boolean;
   onFocusPreview: () => void;
+  sections: readonly { heading: HTMLHeadingElement; label: string }[];
   selectedHeading?: HTMLHeadingElement;
   nextHeading?: HTMLHeadingElement;
   selectedBlock?: HTMLElement;
@@ -376,6 +381,11 @@ export function ReportFind({
   const skipHiddenCode = skipCodeBlocks || hideCodeBlocks;
   const canReadMatch = Boolean(activeMatch);
   const matchContext = expanded && term && activeMatch ? getMatchContext(activeMatch) : null;
+  const matchSectionHeading = activeMatch?.block.sectionHeading;
+  const matchSectionLabel =
+    matchContext && matchSectionHeading
+      ? sections.find(({ heading }) => heading === matchSectionHeading)?.label
+      : undefined;
   const canNavigateMatches = matches.length > 1;
   const readMatchShortcut = canReadMatch && previewShortcutsEnabled ? REPORT_READ_MATCH_SHORTCUT : undefined;
   const queryHintId =
@@ -841,6 +851,11 @@ export function ReportFind({
             className="wrap-anywhere min-w-0 basis-full rounded-md border bg-muted/50 px-3 py-2 text-muted-foreground text-sm"
           >
             <span className="sr-only">Current match context. </span>
+            {matchSectionLabel && (
+              <span className="mb-1 block font-medium text-foreground">
+                In <bdi>{matchSectionLabel}</bdi>
+              </span>
+            )}
             {matchContext.before}
             <mark className="rounded-sm bg-primary/20 font-medium text-foreground">{matchContext.matched}</mark>
             {matchContext.after}
