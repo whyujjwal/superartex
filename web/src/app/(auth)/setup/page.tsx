@@ -50,6 +50,7 @@ export default function SetupPage() {
     getNewPasswordFeedback(password, confirm);
   const trimmedSetupToken = setupToken.trim();
   const canSubmit = Boolean(trimmedSetupToken) && isValid;
+  const canClearToken = !loading && Boolean(setupToken);
   const canClear = !loading && Boolean(setupToken || password || confirm);
 
   useEffect(() => {
@@ -117,20 +118,22 @@ export default function SetupPage() {
     setError("");
   }
 
-  function clearSetupFields() {
-    if (!canClear) return;
+  function clearSetupFields(scope: "token" | "all") {
+    if (scope === "token" ? !canClearToken : !canClear) return;
 
     setupTokenRevision.current++;
     // Remount the cleared fields masked before focusing the replacement token input.
     flushSync(() => {
       setSetupToken("");
-      setPassword("");
-      setConfirm("");
       setSetupTokenError(null);
       setError("");
-      setGenerationMessage("");
       setSetupTokenVersion((previous) => previous + 1);
-      setGeneration((previous) => previous + 1);
+      if (scope === "all") {
+        setPassword("");
+        setConfirm("");
+        setGenerationMessage("");
+        setGeneration((previous) => previous + 1);
+      }
     });
     setupTokenRef.current?.focus();
   }
@@ -209,7 +212,19 @@ export default function SetupPage() {
       ) : (
         <form onSubmit={handleSubmit} className="flex flex-col gap-5">
           <div className="space-y-2">
-            <Label htmlFor="setup-token">Setup token</Label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor="setup-token">Setup token</Label>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                aria-controls="setup-token"
+                onClick={() => clearSetupFields("token")}
+                disabled={!canClearToken}
+              >
+                Clear setup token
+              </Button>
+            </div>
             <PasswordInput
               key={setupTokenVersion}
               id="setup-token"
@@ -326,7 +341,7 @@ export default function SetupPage() {
             size="sm"
             variant="ghost"
             className="self-start"
-            onClick={clearSetupFields}
+            onClick={() => clearSetupFields("all")}
             disabled={!canClear}
           >
             Clear setup fields

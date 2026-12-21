@@ -768,7 +768,7 @@ test("a rejected setup token receives inline feedback and appropriate focus with
   assert.equal(form.alert(), undefined);
 });
 
-test("clear setup fields wipes the draft, remasks and refocuses without submitting", async () => {
+test("setup can clear the token alone or the entire draft without submitting", async () => {
   const request = Promise.withResolvers();
   const form = fixture({
     setup: true,
@@ -779,20 +779,27 @@ test("clear setup fields wipes the draft, remasks and refocuses without submitti
   await setImmediate();
   const byText = (label) => findElement(form.render(), (element) => element.props.children === label)?.props;
   const clear = () => byText("Clear setup fields");
+  const clearToken = () => byText("Clear setup token");
   const fieldIds = ["setup-token", "password", "confirm"];
   const fieldKeys = () => fieldIds.map((id) => findElement(form.render(), (element) => element.props.id === id).key);
   const values = () => fieldIds.map((id) => form.byId(id).value);
   assert.equal(clear()?.type, "button");
   assert.equal(clear().disabled, true);
+  assert.equal(clearToken()?.type, "button");
+  assert.equal(clearToken()["aria-controls"], "setup-token");
+  assert.equal(clearToken().disabled, true);
 
   form.input("setup-token", "synthetic setup token");
   assert.equal(clear().disabled, false);
+  assert.equal(clearToken().disabled, false);
   byText("Generate password").onClick({ currentTarget: { focus: () => undefined } });
   assert.equal(byText("Generated and filled both password fields.").role, "status");
   const originalValues = values();
   const originalKeys = fieldKeys();
   const pending = form.submit();
   assert.equal(clear().disabled, true);
+  assert.equal(clearToken().disabled, true);
+  clearToken().onClick();
   clear().onClick();
   assert.deepEqual(values(), originalValues);
   assert.deepEqual(fieldKeys(), originalKeys);
@@ -802,10 +809,22 @@ test("clear setup fields wipes the draft, remasks and refocuses without submitti
 
   let focuses = 0;
   form.byId("setup-token").ref.current = { focus: () => focuses++ };
+  clearToken().onClick();
+  assert.deepEqual(values(), ["", ...originalValues.slice(1)]);
+  assert.notEqual(fieldKeys()[0], originalKeys[0]);
+  assert.deepEqual(fieldKeys().slice(1), originalKeys.slice(1));
+  assert.equal(focuses, 1);
+  assert.equal(clearToken().disabled, true);
+  assert.equal(form.submitDisabled(), true);
+  assert.equal(form.alert(), undefined);
+  assert.equal(form.byId("setup-token")["aria-describedby"], undefined);
+  assert.equal(byText("Generated and filled both password fields.").role, "status");
+
+  form.input("setup-token", "replacement synthetic setup token");
   clear().onClick();
   assert.deepEqual(values(), ["", "", ""]);
   assert.ok(fieldKeys().every((key, index) => key !== originalKeys[index]));
-  assert.equal(focuses, 1);
+  assert.equal(focuses, 2);
   assert.equal(form.alert(), undefined);
   assert.equal(form.byId("setup-token")["aria-invalid"], undefined);
   assert.equal(form.byId("setup-password-feedback").children, "");
