@@ -25,6 +25,11 @@ const countdownOnlyKey = "superartex-session-expiry-countdown-only";
 const reminderKey = "superartex-session-expiry-reminder-minutes";
 const snoozeKey = "superartex-session-expiry-snooze-minutes";
 
+function menuChildren(view) {
+  if (!view) return [];
+  return view.type === jsxRuntime.Fragment ? view.props.children.flatMap(menuChildren) : [view];
+}
+
 function mount(initialExpiry, copied = true, stored = new Map()) {
   const exports = {};
   let expiry = initialExpiry;
@@ -147,9 +152,7 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     return exports.SessionExpiryLabel();
   }
   function findAction(name) {
-    return (render()?.props.children ?? [])
-      .flatMap((child) => (child?.type === jsxRuntime.Fragment ? child.props.children : child))
-      .find((child) => child?.props?.children === name)?.props;
+    return menuChildren(render()).find((child) => child.props.children === name)?.props;
   }
   render();
   return {
@@ -159,7 +162,9 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     timeZoneCheckbox: () => findAction("Show sign-in expiry in UTC"),
     clockCheckbox: () => findAction("Use 24-hour clock for sign-in expiry"),
     countdownOnlyCheckbox: () => findAction("Show sign-in countdown only"),
+    hideTimeCheckbox: () => findAction("Hide sign-in time until reload"),
     copyAction: () => findAction("Copy sign-in expiry (UTC)"),
+    remainingCopyAction: () => findAction("Copy remaining sign-in time"),
     blockClockWrite() {
       clockWriteBlocked = true;
     },
@@ -224,8 +229,12 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
   };
 }
 
+function findExpiryLabel(view) {
+  return menuChildren(view).find((child) => child.type === "div");
+}
+
 function readLabel(view) {
-  const label = view.type === jsxRuntime.Fragment ? view.props.children[0] : view;
+  const label = findExpiryLabel(view);
   const [heading, time, remaining] = label.props.children;
   assert.equal(heading.props.children, "Sign-in expiry");
   if (time) assert.equal(time.type, "time");
@@ -244,6 +253,54 @@ function readReminderSummary(label) {
   assert.equal(summary.props["aria-live"], undefined);
   return summary.props.children;
 }
+
+test("hiding sign-in time preserves clock preferences and reminder behavior in a single tab", () => {
+  const expiry = new Date(start + 9 * minute);
+  const settings = new Map([
+    [zoneKey, "utc"],
+    [clockKey, "24"],
+    [countdownOnlyKey, "false"],
+    [reminderKey, "15"],
+  ]);
+  const saved = [...settings];
+  const first = mount(expiry, true, settings);
+  const otherTab = mount(expiry, true, settings);
+  let resumes = 0;
+  first.setPendingSnooze({ until: start + 3 * minute, resume: () => resumes++ });
+  assert.equal(readReminderSummary(first), "Snoozed · 3 min left");
+
+  const parentElement = {};
+  const focused = { parentElement, hasAttribute: (name) => name === "data-sign-in-time-action" };
+  const focusCalls = [];
+  first.hideTimeCheckbox().ref.current = {
+    parentElement,
+    ownerDocument: { activeElement: focused },
+    focus: (options) => focusCalls.push(options),
+  };
+  first.hideTimeCheckbox().onCheckedChange(true);
+  assert.equal(first.hideTimeCheckbox().checked, true);
+  assert.equal(focusCalls.length, 1);
+  assert.equal(focusCalls[0].preventScroll, true);
+  assert.equal(findExpiryLabel(first.render()), undefined);
+  assert.equal(first.copyAction(), undefined);
+  assert.equal(first.remainingCopyAction(), undefined);
+  assert.equal(first.countdownOnlyCheckbox(), undefined);
+  assert.equal(first.timeZoneCheckbox(), undefined);
+  assert.equal(readReminderSummary(first), "Snoozed");
+  first.resumeItem().onSelect();
+  assert.equal(resumes, 1);
+  assert.equal(otherTab.hideTimeCheckbox().checked, false);
+  assert.equal(readLabel(otherTab.render()).exact, expiry.toISOString());
+  assert.deepEqual([...settings], saved);
+
+  first.reopen();
+  assert.equal(first.hideTimeCheckbox().checked, true);
+  first.hideTimeCheckbox().onCheckedChange(false);
+  assert.equal(readLabel(first.render()).exact, expiry.toISOString());
+  assert.equal(first.timeZoneCheckbox().checked, true);
+  assert.equal(first.clockCheckbox().checked, true);
+  assert.equal(readReminderSummary(first), "Snoozed · 3 min left");
+});
 
 test("the UTC preference stays in the account menu, persists on reopen, and syncs other local tabs", async () => {
   const expiry = new Date(start + 5 * minute);
@@ -452,7 +509,7 @@ test("the 24-hour clock uses midnight as 00:00 and stays independent of UTC, cou
   const first = mount(expiry, true, stored);
   const second = mount(expiry, true, stored);
   const reference = readLabel(first.render());
-  const displayed = (view) => view.props.children[0].props.children[1].props.children;
+  const displayed = (view) => findExpiryLabel(view).props.children[1].props.children;
 
   const checkbox = first.clockCheckbox();
   assert.equal(checkbox?.checked, false);
