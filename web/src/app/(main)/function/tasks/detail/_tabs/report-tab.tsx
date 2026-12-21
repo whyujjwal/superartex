@@ -54,6 +54,7 @@ type ReportBlock = {
   element: HTMLElement;
   kind: "Table" | "Code block";
   label: string;
+  sizeLabel: string;
 };
 type ReportScrollPosition = { top: number; left: number };
 type ReportReadingMark = ReportScrollPosition & { percentage: number | null; sectionLabel: string | null };
@@ -1334,7 +1335,12 @@ function ReportPreview({
     for (const element of container.querySelectorAll<HTMLElement>("pre, [data-report-table-scroll]")) {
       const kind = element.tagName === "PRE" ? "Code block" : "Table";
       blockCounts[kind] += 1;
-      blocks.push({ element, kind, label: `${kind} ${blockCounts[kind]}` });
+      blocks.push({
+        element,
+        kind,
+        label: `${kind} ${blockCounts[kind]}`,
+        sizeLabel: getReportBlockSizeLabel(element, kind),
+      });
     }
     setReportBlocks(blocks);
     setSelectedBlockIndex("");
@@ -2078,7 +2084,7 @@ function ReportPreview({
                 id={blockSelectId}
                 title="Choose a table or code block to jump to it or limit Find results."
                 size="sm"
-                className="w-36 min-w-0 max-w-full"
+                className="w-52 min-w-0 max-w-full"
                 value={selectedBlockIndex}
                 onChange={(event) => {
                   setSelectedBlockIndex(event.currentTarget.value);
@@ -2088,9 +2094,9 @@ function ReportPreview({
                 <NativeSelectOption value="" disabled>
                   Select a block
                 </NativeSelectOption>
-                {reportBlocks.map(({ label }, index) => (
+                {reportBlocks.map(({ label, sizeLabel }, index) => (
                   <NativeSelectOption key={label} value={String(index)}>
-                    {label}
+                    {label} · {sizeLabel}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
@@ -2425,6 +2431,21 @@ function ReportReadingProgress({
       </div>
     </div>
   );
+}
+
+function getReportBlockSizeLabel(element: HTMLElement, kind: ReportBlock["kind"]) {
+  if (kind === "Table") {
+    const rows = element.querySelectorAll(":scope > table > tbody > tr").length;
+    return `${rows} ${rows === 1 ? "row" : "rows"}`;
+  }
+
+  const code = element.textContent ?? "";
+  // The Markdown renderer appends one newline to each nonempty code block.
+  let lines = code.length > 0 && !code.endsWith("\n") ? 1 : 0;
+  for (let newline = code.indexOf("\n"); newline !== -1; newline = code.indexOf("\n", newline + 1)) {
+    lines++;
+  }
+  return `${lines} ${lines === 1 ? "line" : "lines"}`;
 }
 
 function focusReportPreview(preview: HTMLElement, target = preview) {
