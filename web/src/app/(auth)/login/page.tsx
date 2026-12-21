@@ -530,7 +530,8 @@ export default function LoginPage() {
       event.nativeEvent.keyCode === 229 ||
       reader.ownerDocument.activeElement !== target ||
       target.isContentEditable ||
-      (target !== reader && (!reader.contains(target) || !target.id.startsWith(TERMS_ARTICLE_ID_PREFIX)))
+      (target !== reader &&
+        (!reader.contains(target) || (target !== activeTermsBlock && !target.id.startsWith(TERMS_ARTICLE_ID_PREFIX))))
     ) {
       return;
     }
@@ -697,6 +698,10 @@ export default function LoginPage() {
     const origin = terms.scrollTop;
     setTermsFindOrigin((previous) => previous ?? origin);
     resizeTermsReader(() => setTermsMatchIndex(index), origin);
+    scrollToTermsMatch(terms, match);
+  }
+
+  function scrollToTermsMatch(terms: HTMLElement, match: Range) {
     const offset = match.getBoundingClientRect().top - terms.getBoundingClientRect().top - terms.clientTop;
     termsArticleJump.current = null;
     scrollTermsTo(terms, terms.scrollTop + offset, readToEnd);
@@ -705,6 +710,21 @@ export default function LoginPage() {
 
   const currentTermsMatch = termsMatchIndex === null ? undefined : termsMatches[termsMatchIndex];
   const activeTermsRange = currentTermsMatch?.range;
+  const activeTermsBlock = activeTermsRange?.startContainer.parentElement?.closest<HTMLElement>("h4, p, li");
+
+  function readCurrentTermsMatch() {
+    const terms = termsBodyRef.current;
+    const block = activeTermsBlock;
+    if (!terms || !activeTermsRange || !block || !terms.contains(block)) return;
+
+    scrollToTermsMatch(terms, activeTermsRange);
+    if (!block.hasAttribute("tabindex")) {
+      block.tabIndex = -1;
+      block.addEventListener("blur", () => block.removeAttribute("tabindex"), { once: true });
+    }
+    block.focus({ preventScroll: true });
+  }
+
   const termsMatchCount = `${termsMatches.length} ${termsMatches.length === 1 ? "match" : "matches"}`;
   const termsFindStatus =
     termsMatchIndex === null ? termsMatchCount : `Match ${termsMatchIndex + 1} of ${termsMatches.length}`;
@@ -1359,7 +1379,9 @@ export default function LoginPage() {
                       type="search"
                       aria-label="Search Terms"
                       aria-controls={TERMS_TEXT_ID}
-                      aria-keyshortcuts={termsQuery ? "Enter Shift+Enter Escape" : "Enter Shift+Enter"}
+                      aria-keyshortcuts={["Enter Shift+Enter", termsQuery && "Escape", activeTermsRange && "Alt+Enter"]
+                        .filter(Boolean)
+                        .join(" ")}
                       placeholder="Search Terms"
                       maxLength={256}
                       className="h-7 w-36 min-w-0 appearance-none text-sm [&::-webkit-search-cancel-button]:hidden"
@@ -1370,11 +1392,16 @@ export default function LoginPage() {
                           event.key !== "Enter" ||
                           event.nativeEvent.isComposing ||
                           event.nativeEvent.keyCode === 229 ||
-                          event.altKey ||
                           event.ctrlKey ||
                           event.metaKey ||
                           !termsMatches.length
                         ) {
+                          return;
+                        }
+                        if (event.altKey) {
+                          if (!activeTermsRange || event.shiftKey) return;
+                          event.preventDefault();
+                          readCurrentTermsMatch();
                           return;
                         }
                         event.preventDefault();
@@ -1422,6 +1449,16 @@ export default function LoginPage() {
                       onClick={returnFromTermsFind}
                     >
                       <Undo2 aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-controls={TERMS_TEXT_ID}
+                      disabled={!activeTermsRange}
+                      onClick={readCurrentTermsMatch}
+                    >
+                      Read current Terms match
                     </Button>
                     <Button
                       type="button"
@@ -1510,6 +1547,7 @@ export default function LoginPage() {
             tabIndex={0}
             className={cn(
               "relative space-y-5 overflow-y-auto px-6 py-5 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2",
+              "[&_:is(p,li):focus-visible]:outline-2 [&_:is(p,li):focus-visible]:outline-ring [&_:is(p,li):focus-visible]:-outline-offset-2",
               termsExpanded ? "mx-auto w-[calc(100%-2rem)] sm:w-full sm:max-w-2xl" : "max-h-[60vh]",
               termsTextSizes[termsTextSize].className,
               termsExtraLineSpacing ? "leading-[1.95]" : "leading-relaxed",
