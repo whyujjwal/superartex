@@ -22,6 +22,7 @@ const minute = 60_000;
 const zoneKey = "superartex-session-expiry-time-zone";
 const clockKey = "superartex-session-expiry-clock-format";
 const countdownOnlyKey = "superartex-session-expiry-countdown-only";
+const timeHiddenKey = "superartex-session-expiry-time-hidden";
 const reminderKey = "superartex-session-expiry-reminder-minutes";
 const snoozeKey = "superartex-session-expiry-snooze-minutes";
 
@@ -43,6 +44,7 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
   let onSessionChange;
   let clockWriteBlocked = false;
   let countdownOnlyWriteBlocked = false;
+  let timeHiddenWriteBlocked = false;
   let snoozeWriteBlocked = false;
   const writes = [];
   const feedback = [];
@@ -53,6 +55,7 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     setItem(key, value) {
       if (key === clockKey && clockWriteBlocked) throw new Error("synthetic preference write failure");
       if (key === countdownOnlyKey && countdownOnlyWriteBlocked) throw new Error("synthetic preference write failure");
+      if (key === timeHiddenKey && timeHiddenWriteBlocked) throw new Error("synthetic preference write failure");
       if (key === snoozeKey && snoozeWriteBlocked) throw new Error("synthetic preference write failure");
       stored.set(key, value);
     },
@@ -134,6 +137,7 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
       toast: {
         success: (message) => feedback.push(["success", message]),
         error: (message) => feedback.push(["error", message]),
+        warning: (message) => feedback.push(["warning", message]),
       },
     },
   };
@@ -162,6 +166,7 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     timeZoneCheckbox: () => findAction("Show sign-in expiry in UTC"),
     clockCheckbox: () => findAction("Use 24-hour clock for sign-in expiry"),
     countdownOnlyCheckbox: () => findAction("Show sign-in countdown only"),
+    savedHideTimeCheckbox: () => findAction("Hide sign-in time in account menus"),
     hideTimeCheckbox: () => findAction("Hide sign-in time until reload"),
     copyAction: () => findAction("Copy sign-in expiry (UTC)"),
     remainingCopyAction: () => findAction("Copy remaining sign-in time"),
@@ -173,6 +178,9 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     },
     blockCountdownOnlyWrite() {
       countdownOnlyWriteBlocked = true;
+    },
+    blockTimeHiddenWrite() {
+      timeHiddenWriteBlocked = true;
     },
     reminderMenu() {
       return render().props.children.find((child) => child?.type === "submenu")?.props;
@@ -300,6 +308,87 @@ test("hiding sign-in time preserves clock preferences and reminder behavior in a
   assert.equal(first.timeZoneCheckbox().checked, true);
   assert.equal(first.clockCheckbox().checked, true);
   assert.equal(readReminderSummary(first), "Snoozed · 3 min left");
+});
+
+test("saved sign-in time privacy hides both copy actions and keeps temporary privacy independent", async () => {
+  const expiry = new Date(start + 9 * minute);
+  const settings = new Map([
+    [zoneKey, "utc"],
+    [reminderKey, "15"],
+  ]);
+  const first = mount(expiry, true, settings);
+  const second = mount(expiry, true, settings);
+  const parentElement = {};
+  const focused = { parentElement, hasAttribute: (name) => name === "data-sign-in-time-action" };
+  const focusCalls = [];
+  second.savedHideTimeCheckbox().ref.current = {
+    parentElement,
+    ownerDocument: { activeElement: focused },
+    focus: (options) => focusCalls.push(options),
+  };
+
+  first.savedHideTimeCheckbox().onCheckedChange(true);
+  assert.equal(settings.get(timeHiddenKey), "true");
+  assert.equal(first.savedHideTimeCheckbox().checked, true);
+  assert.equal(first.hideTimeCheckbox().checked, false);
+  assert.equal(findExpiryLabel(first.render()), undefined);
+  assert.equal(first.copyAction(), undefined);
+  assert.equal(first.remainingCopyAction(), undefined);
+
+  // A copy action can still be rendered in another tab until its storage event arrives.
+  await second.activateCopy();
+  await second.activateCopy("Copy remaining sign-in time");
+  assert.deepEqual(second.writes, []);
+  second.storageChanged(timeHiddenKey, {});
+  assert.equal(second.savedHideTimeCheckbox().checked, false);
+  second.storageChanged(timeHiddenKey);
+  assert.equal(second.savedHideTimeCheckbox().checked, true);
+  assert.equal(findExpiryLabel(second.render()), undefined);
+  assert.equal(focusCalls.length, 1);
+  assert.equal(focusCalls[0].preventScroll, true);
+  assert.equal(readReminderSummary(second), "15 minutes before");
+
+  const reloaded = mount(expiry, true, settings);
+  assert.equal(reloaded.savedHideTimeCheckbox().checked, true);
+  assert.equal(reloaded.hideTimeCheckbox().checked, false);
+  assert.equal(findExpiryLabel(reloaded.render()), undefined);
+
+  first.hideTimeCheckbox().onCheckedChange(true);
+  first.savedHideTimeCheckbox().onCheckedChange(false);
+  assert.equal(settings.get(timeHiddenKey), "false");
+  assert.equal(findExpiryLabel(first.render()), undefined);
+  second.pageShow();
+  assert.equal(readLabel(second.render()).exact, expiry.toISOString());
+  assert.equal(second.timeZoneCheckbox().checked, true);
+  first.hideTimeCheckbox().onCheckedChange(false);
+  assert.equal(readLabel(first.render()).exact, expiry.toISOString());
+});
+
+test("saved sign-in time privacy stays active in the current tab when storage writes are blocked", () => {
+  const expiry = new Date(start + 5 * minute);
+  const settings = new Map();
+  const label = mount(expiry, true, settings);
+  label.blockTimeHiddenWrite();
+  label.savedHideTimeCheckbox().onCheckedChange(true);
+  label.reopen();
+  assert.equal(settings.has(timeHiddenKey), false);
+  assert.equal(findExpiryLabel(label.render()), undefined);
+  label.storageChanged(countdownOnlyKey);
+  assert.equal(findExpiryLabel(label.render()), undefined);
+  assert.deepEqual(label.feedback, [["warning", "Sign-in time privacy was updated for this tab only."]]);
+
+  settings.set(timeHiddenKey, "true");
+  label.storageChanged(timeHiddenKey);
+  assert.equal(label.savedHideTimeCheckbox().checked, true);
+  label.savedHideTimeCheckbox().onCheckedChange(false);
+  assert.equal(settings.get(timeHiddenKey), "true");
+  assert.equal(label.savedHideTimeCheckbox().checked, false);
+  assert.equal(readLabel(label.render()).exact, expiry.toISOString());
+  assert.deepEqual(label.feedback[1], ["warning", "Sign-in time privacy was updated for this tab only."]);
+
+  label.storageChanged(null);
+  assert.equal(label.savedHideTimeCheckbox().checked, true);
+  assert.equal(findExpiryLabel(label.render()), undefined);
 });
 
 test("the UTC preference stays in the account menu, persists on reopen, and syncs other local tabs", async () => {

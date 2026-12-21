@@ -37,9 +37,11 @@ const CLOCK_FORMAT_STORAGE_KEY = "superartex-session-expiry-clock-format";
 const CLOCK_FORMAT_CHANGE_EVENT = "superartex-session-expiry-clock-format-changed";
 const COUNTDOWN_ONLY_STORAGE_KEY = "superartex-session-expiry-countdown-only";
 const COUNTDOWN_ONLY_CHANGE_EVENT = "superartex-session-expiry-countdown-only-changed";
+const TIME_HIDDEN_STORAGE_KEY = "superartex-session-expiry-time-hidden";
 const TIME_VISIBILITY_CHANGE_EVENT = "superartex-session-expiry-time-visibility-changed";
 let clockFormatOverride: boolean | undefined;
 let countdownOnlyOverride: boolean | undefined;
+let timeHiddenOverride: boolean | undefined;
 let timeHiddenInTab = false;
 
 function getTimeLeft(milliseconds: number): { text: string; nextUpdateIn?: number } {
@@ -82,6 +84,10 @@ function getCountdownOnlyPreference() {
   return countdownOnlyOverride ?? getLocalStorageValue(COUNTDOWN_ONLY_STORAGE_KEY) === "true";
 }
 
+function getSavedTimeHidden() {
+  return timeHiddenOverride ?? getLocalStorageValue(TIME_HIDDEN_STORAGE_KEY) === "true";
+}
+
 function moveFocusFromTimeAction(control: HTMLDivElement | null, attribute: string) {
   const focused = control?.ownerDocument.activeElement;
   if (control && focused?.hasAttribute(attribute) && focused.parentElement === control.parentElement) {
@@ -92,6 +98,7 @@ function moveFocusFromTimeAction(control: HTMLDivElement | null, attribute: stri
 export function SessionExpiryLabel() {
   const reminderSummaryId = useId();
   const countdownOnlyControl = useRef<HTMLDivElement>(null);
+  const savedHideTimeControl = useRef<HTMLDivElement>(null);
   const hideTimeControl = useRef<HTMLDivElement>(null);
   const [session, setSession] = useState<{
     expiry: Date;
@@ -101,7 +108,9 @@ export function SessionExpiryLabel() {
   const [showUtc, setShowUtc] = useState(false);
   const [use24HourClock, setUse24HourClock] = useState(false);
   const [countdownOnly, setCountdownOnly] = useState(false);
-  const [timeHidden, setTimeHidden] = useState(timeHiddenInTab);
+  const [savedTimeHidden, setSavedTimeHidden] = useState(false);
+  const [tabTimeHidden, setTabTimeHidden] = useState(timeHiddenInTab);
+  const timeHidden = savedTimeHidden || tabTimeHidden;
   const [reminder, setReminder] = useState<ReturnType<typeof getSessionExpiryReminder>>(DEFAULT_SESSION_EXPIRY_REMINDER);
   const [useLongSnooze, setUseLongSnooze] = useState(false);
 
@@ -127,15 +136,20 @@ export function SessionExpiryLabel() {
 
     function refreshCountdownOnly() {
       const next = getCountdownOnlyPreference();
-      if (next && !timeHiddenInTab) {
+      if (next && !timeHiddenInTab && !getSavedTimeHidden()) {
         moveFocusFromTimeAction(countdownOnlyControl.current, "data-expiry-timestamp-action");
       }
       setCountdownOnly(next);
     }
 
     function refreshTimeVisibility() {
-      if (timeHiddenInTab) moveFocusFromTimeAction(hideTimeControl.current, "data-sign-in-time-action");
-      setTimeHidden(timeHiddenInTab);
+      const saved = getSavedTimeHidden();
+      if (saved || timeHiddenInTab) {
+        const control = saved ? savedHideTimeControl : hideTimeControl;
+        moveFocusFromTimeAction(control.current, "data-sign-in-time-action");
+      }
+      setSavedTimeHidden(saved);
+      setTabTimeHidden(timeHiddenInTab);
     }
 
     function handleStorage(event: StorageEvent) {
@@ -143,7 +157,8 @@ export function SessionExpiryLabel() {
         event.key !== null &&
         event.key !== TIME_ZONE_STORAGE_KEY &&
         event.key !== CLOCK_FORMAT_STORAGE_KEY &&
-        event.key !== COUNTDOWN_ONLY_STORAGE_KEY
+        event.key !== COUNTDOWN_ONLY_STORAGE_KEY &&
+        event.key !== TIME_HIDDEN_STORAGE_KEY
       ) {
         return;
       }
@@ -158,6 +173,10 @@ export function SessionExpiryLabel() {
         clockFormatOverride = undefined;
         refreshClockFormat();
       }
+      if (event.key === null || event.key === TIME_HIDDEN_STORAGE_KEY) {
+        timeHiddenOverride = undefined;
+        refreshTimeVisibility();
+      }
       if (event.key === null || event.key === COUNTDOWN_ONLY_STORAGE_KEY) {
         countdownOnlyOverride = undefined;
         refreshCountdownOnly();
@@ -168,17 +187,23 @@ export function SessionExpiryLabel() {
     refreshClockFormat();
     refreshCountdownOnly();
     refreshTimeVisibility();
+
+    function refreshOnPageShow() {
+      refreshTimeVisibility();
+      refreshCountdownOnly();
+    }
+
     window.addEventListener(CLOCK_FORMAT_CHANGE_EVENT, refreshClockFormat);
     window.addEventListener(COUNTDOWN_ONLY_CHANGE_EVENT, refreshCountdownOnly);
     window.addEventListener(TIME_VISIBILITY_CHANGE_EVENT, refreshTimeVisibility);
     window.addEventListener("storage", handleStorage);
-    window.addEventListener("pageshow", refreshCountdownOnly);
+    window.addEventListener("pageshow", refreshOnPageShow);
     return () => {
       window.removeEventListener(CLOCK_FORMAT_CHANGE_EVENT, refreshClockFormat);
       window.removeEventListener(COUNTDOWN_ONLY_CHANGE_EVENT, refreshCountdownOnly);
       window.removeEventListener(TIME_VISIBILITY_CHANGE_EVENT, refreshTimeVisibility);
       window.removeEventListener("storage", handleStorage);
-      window.removeEventListener("pageshow", refreshCountdownOnly);
+      window.removeEventListener("pageshow", refreshOnPageShow);
     };
   }, []);
 
@@ -256,6 +281,17 @@ export function SessionExpiryLabel() {
     window.dispatchEvent(new Event(COUNTDOWN_ONLY_CHANGE_EVENT));
   }
 
+  function changeSavedTimeVisibility(checked: boolean) {
+    try {
+      window.localStorage.setItem(TIME_HIDDEN_STORAGE_KEY, String(checked));
+      timeHiddenOverride = undefined;
+    } catch {
+      timeHiddenOverride = checked;
+      toast.warning("Sign-in time privacy was updated for this tab only.");
+    }
+    window.dispatchEvent(new Event(TIME_VISIBILITY_CHANGE_EVENT));
+  }
+
   function changeTimeVisibility(checked: boolean) {
     timeHiddenInTab = checked;
     window.dispatchEvent(new Event(TIME_VISIBILITY_CHANGE_EVENT));
@@ -267,6 +303,7 @@ export function SessionExpiryLabel() {
     const copyTimestamp = format === "timestamp";
     if (
       timeHiddenInTab ||
+      getSavedTimeHidden() ||
       !(trigger instanceof HTMLElement) ||
       (copyTimestamp && (!timestamp || getCountdownOnlyPreference()))
     ) {
@@ -354,9 +391,22 @@ export function SessionExpiryLabel() {
         </>
       )}
       <DropdownMenuCheckboxItem
+        ref={savedHideTimeControl}
+        aria-description="Save this setting for future visits and other tabs."
+        checked={savedTimeHidden}
+        onCheckedChange={changeSavedTimeVisibility}
+        onSelect={(event) => event.preventDefault()}
+      >
+        Hide sign-in time in account menus
+      </DropdownMenuCheckboxItem>
+      <DropdownMenuCheckboxItem
         ref={hideTimeControl}
-        aria-description="Applies to the sign-in time shown in account menus in this tab."
-        checked={timeHidden}
+        aria-description={
+          savedTimeHidden
+            ? "Keeps this tab hidden if the saved preference is turned off."
+            : "Applies to the sign-in time shown in account menus in this tab."
+        }
+        checked={tabTimeHidden}
         onCheckedChange={changeTimeVisibility}
         onSelect={(event) => event.preventDefault()}
       >
