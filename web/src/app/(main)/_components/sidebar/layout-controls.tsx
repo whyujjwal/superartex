@@ -82,6 +82,7 @@ type SavedAppearanceMetadata = { savedAt: Date | null; name: string };
 type SavedAppearance = SavedAppearanceMetadata & { status: "saved"; text: string; settings: PreferenceValueMap };
 type StoredAppearance = SavedAppearance | { status: "empty" | "invalid" | "unavailable" };
 type SavedAppearanceNameEdit = { original: SavedAppearance; draft: string };
+type SavedAppearanceUndo = { previous: SavedAppearance; replacement: SavedAppearance | null };
 type UndoSnapshot = { appearance: PreferenceValueMap; sequence: number } & (
   | { kind: "reset" }
   | { kind: "import"; applied: ImportedAppearanceSettings; keys: PreferenceKey[]; origin: ImportOrigin }
@@ -157,6 +158,12 @@ function sameAppearance(left: PreferenceValueMap, right: ImportedAppearanceSetti
 
 function sameSavedAppearanceRevision(left: SavedAppearance, right: SavedAppearance) {
   return left.text === right.text && left.name === right.name && left.savedAt?.getTime() === right.savedAt?.getTime();
+}
+
+function canUndoSavedAppearance(undo: SavedAppearanceUndo, stored: StoredAppearance) {
+  return undo.replacement
+    ? stored.status === "saved" && sameSavedAppearanceRevision(stored, undo.replacement)
+    : stored.status === "empty";
 }
 
 function getSavedReviewNotice(review: ImportReview | null, stored: StoredAppearance) {
@@ -238,7 +245,7 @@ export function LayoutControls() {
   const [isReadingImport, setIsReadingImport] = useState(false);
   const [importReview, setImportReview] = useState<ImportReview | null>(null);
   const [storedAppearance, setStoredAppearance] = useState<StoredAppearance>({ status: "empty" });
-  const [removedSavedAppearance, setRemovedSavedAppearance] = useState<SavedAppearance | null>(null);
+  const [savedAppearanceUndo, setSavedAppearanceUndo] = useState<SavedAppearanceUndo | null>(null);
   const [savedAppearanceNameEdit, setSavedAppearanceNameEdit] = useState<SavedAppearanceNameEdit | null>(null);
   const isEditingSavedAppearanceName = savedAppearanceNameEdit !== null;
   const { status: savedAppearanceStatus } = storedAppearance;
@@ -288,7 +295,9 @@ export function LayoutControls() {
       const saveButton = saveAppearanceButton.current;
       const focused = saveButton?.ownerDocument.activeElement;
       const comparisonControl = savedDifferencesFilter.current;
-      const undoInvalidated = replacementObserved || stored.status === "saved" || stored.status === "invalid";
+      const undoInvalidated =
+        savedAppearanceUndo &&
+        (replacementObserved || (stored.status !== "unavailable" && !canUndoSavedAppearance(savedAppearanceUndo, stored)));
       if (saveButton?.parentElement?.contains(focused ?? null)) {
         const action = focused?.getAttribute("data-saved-appearance-action");
         const undoDisappears = action === "undo" && undoInvalidated;
@@ -321,7 +330,7 @@ export function LayoutControls() {
         }
       }
       setStoredAppearance(stored);
-      if (undoInvalidated) setRemovedSavedAppearance(null);
+      if (undoInvalidated) setSavedAppearanceUndo(null);
       if (stored.status !== "saved") {
         if (comparisonControl?.ownerDocument.activeElement === comparisonControl) {
           settingsFilterInput.current?.focus({ preventScroll: true });
@@ -331,7 +340,7 @@ export function LayoutControls() {
       }
       return stored;
     },
-    [appearance, comparedAppearance, importReview],
+    [appearance, comparedAppearance, importReview, savedAppearanceUndo],
   );
 
   useEffect(() => {
@@ -750,6 +759,7 @@ export function LayoutControls() {
         return;
       }
       setStoredAppearance({ ...latest, text, name });
+      setSavedAppearanceUndo(null);
       toast.success(name ? "Saved appearance named." : "Saved appearance name removed.");
     }
     closeSavedAppearanceNameEdit();
@@ -782,7 +792,11 @@ export function LayoutControls() {
     }
     const saved: SavedAppearance = { status: "saved", text, settings, ...metadata };
     setStoredAppearance(saved);
-    setRemovedSavedAppearance(null);
+    setSavedAppearanceUndo((undo) => {
+      if (latest.status !== "saved") return null;
+      if (!sameAppearance(latest.settings, settings)) return { previous: latest, replacement: saved };
+      return undo?.replacement && canUndoSavedAppearance(undo, latest) ? { ...undo, replacement: saved } : null;
+    });
     if (latest.status === "saved") {
       setSavedAppearanceNameEdit((edit) =>
         edit && sameSavedAppearanceRevision(edit.original, latest) ? { ...edit, original: saved } : edit,
@@ -821,30 +835,33 @@ export function LayoutControls() {
     removeSavedAppearanceMetadata();
     setStoredAppearance({ status: "empty" });
     setShowSavedDifferencesOnly(false);
-    setRemovedSavedAppearance(latest.status === "saved" ? latest : null);
+    setSavedAppearanceUndo(latest.status === "saved" ? { previous: latest, replacement: null } : null);
     setSavedAppearanceNameEdit(null);
     if (importReview?.origin === "saved") setImportReview(null);
     saveAppearanceButton.current?.focus();
     toast.success("Saved appearance removed.");
   };
 
-  const undoSavedAppearanceRemoval = () => {
-    if (!removedSavedAppearance) return;
+  const undoSavedAppearanceChange = () => {
+    if (!savedAppearanceUndo) return;
     const unavailableMessage = "Could not restore saved appearance in this browser.";
     const changedMessage = "Saved appearance changed. Undo is no longer available.";
     const latest = refreshSavedAppearance();
-    if (latest.status !== "empty") {
+    if (!canUndoSavedAppearance(savedAppearanceUndo, latest)) {
       toast.error(latest.status === "unavailable" ? unavailableMessage : changedMessage);
       return;
     }
 
-    const { text, savedAt, name } = removedSavedAppearance;
+    const { previous, replacement } = savedAppearanceUndo;
+    const { text, savedAt, name } = previous;
     const hasMetadata = Boolean(savedAt || name);
+    let previousMetadata: string | null = null;
     let snapshotWritten = false;
     try {
       const storage = window.localStorage;
-      const previousMetadata = hasMetadata ? storage.getItem(SAVED_APPEARANCE_METADATA_KEY) : null;
-      if (storage.getItem(SAVED_APPEARANCE_KEY) !== null) {
+      const restoreMetadata = hasMetadata || replacement !== null;
+      previousMetadata = restoreMetadata ? storage.getItem(SAVED_APPEARANCE_METADATA_KEY) : null;
+      if (!canUndoSavedAppearance(savedAppearanceUndo, readSavedAppearance())) {
         refreshSavedAppearance();
         toast.error(changedMessage);
         return;
@@ -852,7 +869,7 @@ export function LayoutControls() {
 
       storage.setItem(SAVED_APPEARANCE_KEY, text);
       snapshotWritten = true;
-      if (hasMetadata) {
+      if (restoreMetadata) {
         if (
           storage.getItem(SAVED_APPEARANCE_METADATA_KEY) !== previousMetadata ||
           storage.getItem(SAVED_APPEARANCE_KEY) !== text
@@ -861,16 +878,31 @@ export function LayoutControls() {
           toast.error(changedMessage);
           return;
         }
-        writeSavedAppearanceMetadata(text, removedSavedAppearance);
+        if (hasMetadata) writeSavedAppearanceMetadata(text, previous);
+        else if (previousMetadata !== null) storage.removeItem(SAVED_APPEARANCE_METADATA_KEY);
       }
     } catch {
+      if (snapshotWritten && replacement) {
+        try {
+          const storage = window.localStorage;
+          if (
+            storage.getItem(SAVED_APPEARANCE_KEY) === text &&
+            storage.getItem(SAVED_APPEARANCE_METADATA_KEY) === previousMetadata
+          ) {
+            storage.setItem(SAVED_APPEARANCE_KEY, replacement.text);
+            snapshotWritten = false;
+          }
+        } catch {
+          // Refresh from storage if the replacement could not be restored.
+        }
+      }
       if (snapshotWritten) refreshSavedAppearance();
       toast.error(snapshotWritten ? "Could not restore the saved appearance name or date." : unavailableMessage);
       return;
     }
 
-    setStoredAppearance(removedSavedAppearance);
-    setRemovedSavedAppearance(null);
+    setStoredAppearance(previous);
+    setSavedAppearanceUndo(null);
     saveAppearanceButton.current?.focus({ preventScroll: true });
     toast.success("Saved appearance restored.");
   };
@@ -1051,7 +1083,7 @@ export function LayoutControls() {
           invalidateFileRead();
           setImportReview(null);
           setSavedAppearanceNameEdit(null);
-          setRemovedSavedAppearance(null);
+          setSavedAppearanceUndo(null);
           setIsImportDragOver(false);
           setSettingsFilter("");
           setMatchCurrentOptions(false);
@@ -1537,15 +1569,15 @@ export function LayoutControls() {
               >
                 {savedAppearanceStatus === "saved" ? "Update saved appearance" : "Save current appearance"}
               </Button>
-              {removedSavedAppearance && (
+              {savedAppearanceUndo && (
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
                   data-saved-appearance-action="undo"
-                  onClick={undoSavedAppearanceRemoval}
+                  onClick={undoSavedAppearanceChange}
                 >
-                  Undo saved appearance removal
+                  {savedAppearanceUndo.replacement ? "Undo saved appearance update" : "Undo saved appearance removal"}
                 </Button>
               )}
               {savedAppearanceStatus === "saved" && (
