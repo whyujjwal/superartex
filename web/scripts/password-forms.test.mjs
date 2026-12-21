@@ -1386,8 +1386,10 @@ test("Terms shows the article at the reading position without changing the selec
     },
     focus: ({ preventScroll }) => focused.push({ number: Number(number), preventScroll }),
   }));
+  let selection = null;
   const scrollBox = {
     children: headings.map((firstElementChild) => ({ firstElementChild })),
+    ownerDocument: { activeElement: null, getSelection: () => selection },
     clientHeight: 200,
     clientTop: 1,
     scrollHeight: 1_000,
@@ -1395,13 +1397,29 @@ test("Terms shows the article at the reading position without changing the selec
     addEventListener: (event, callback) => handlers.set(event, callback),
     removeEventListener: (event) => handlers.delete(event),
     getBoundingClientRect: () => ({ top: 100 }),
+    contains: (target) => target === scrollBox || headings.includes(target),
     querySelector: (selector) => headings.find(({ id }) => `#${id}` === selector) ?? null,
     focus: ({ preventScroll }) => focused.push({ number: 0, preventScroll }),
   };
   const unmountTerms = form.byId("login-terms-text").ref(scrollBox);
   const currentArticle = () => form.byId("login-terms-current-article").children;
+  const pressSectionShortcut = (key, target = scrollBox, options = {}) => {
+    let prevented = false;
+    scrollBox.ownerDocument.activeElement = target;
+    form.byId("login-terms-text").onKeyDown({
+      key,
+      currentTarget: scrollBox,
+      target,
+      nativeEvent: {},
+      preventDefault: () => (prevented = true),
+      ...options,
+    });
+    return prevented;
+  };
 
   assert.equal(currentArticle(), "Introduction");
+  assert.equal(form.byId("login-terms-text")["aria-keyshortcuts"], "[ ]");
+  assert.equal(pressSectionShortcut("["), false);
   assert.equal(go().disabled, true);
   assert.equal(previous()["aria-disabled"], true);
   previous().onClick();
@@ -1433,6 +1451,19 @@ test("Terms shows the article at the reading position without changing the selec
   assert.equal(currentArticle(), "Article 2 · Permitted Scope of Use");
   assert.equal(articleSelect().value, 2);
 
+  for (const options of [{ shiftKey: true }, { repeat: true }, { nativeEvent: { isComposing: true } }]) {
+    assert.equal(pressSectionShortcut("[", scrollBox, options), false);
+  }
+  assert.equal(pressSectionShortcut("[", { id: "another-control" }), false);
+  selection = { isCollapsed: false, anchorNode: headings[0], focusNode: headings[1] };
+  assert.equal(pressSectionShortcut("["), false);
+  assert.match(currentArticle(), /^Article 2 ·/);
+  selection = null;
+  assert.equal(pressSectionShortcut("[", headings[1]), true);
+  assert.match(currentArticle(), /^Article 1 ·/);
+  assert.equal(pressSectionShortcut("]", headings[0]), true);
+  assert.match(currentArticle(), /^Article 2 ·/);
+
   articleSelect().onChange({ currentTarget: { value: "8" } });
   assert.equal(currentArticle(), "Article 2 · Permitted Scope of Use");
   go().onClick();
@@ -1441,6 +1472,7 @@ test("Terms shows the article at the reading position without changing the selec
   assert.deepEqual(focused.at(-1), { number: 8, preventScroll: true });
   assert.equal(currentArticle(), "Article 8 · Changes to the Terms and Final Interpretation");
   assert.equal(next()["aria-disabled"], true);
+  assert.equal(pressSectionShortcut("]", headings.at(-1)), false);
   const clampedPosition = scrollBox.scrollTop;
   previous().onClick();
   handlers.get("scroll")();

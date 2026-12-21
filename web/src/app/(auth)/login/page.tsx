@@ -57,6 +57,9 @@ const TERMS_HIGH_CONTRAST_KEY = "superartex_terms_high_contrast";
 const TERMS_TEXT_ID = "login-terms-text";
 const TERMS_ARTICLE_ID_PREFIX = `${TERMS_TEXT_ID}-article-`;
 const TERMS_CURRENT_ARTICLE_ID = "login-terms-current-article";
+const TERMS_SECTION_SHORTCUTS_ID = "login-terms-section-shortcuts";
+const TERMS_PREVIOUS_SECTION_KEY = "[";
+const TERMS_NEXT_SECTION_KEY = "]";
 const TERMS_TEXT_SIZE_ID = "login-terms-text-size";
 const TERMS_TEXT_SETTINGS_ID = "login-terms-text-settings";
 const TERMS_FIND_ID = "login-terms-find";
@@ -422,9 +425,42 @@ export default function LoginPage() {
 
   function jumpToAdjacentTermsSection(direction: -1 | 1) {
     const article = currentTermsArticle + direction;
-    if (article < 0 || article > TERMS_ARTICLES.length) return;
+    if (article < 0 || article > TERMS_ARTICLES.length) return false;
     if (article === 0) returnToTermsStart();
     else jumpToTermsArticle(article);
+    return true;
+  }
+
+  function handleTermsSectionShortcut(event: ReactKeyboardEvent<HTMLElement>) {
+    const reader = event.currentTarget;
+    const target = event.target as HTMLElement;
+    if (
+      (event.key !== TERMS_PREVIOUS_SECTION_KEY && event.key !== TERMS_NEXT_SECTION_KEY) ||
+      event.defaultPrevented ||
+      event.repeat ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      reader.ownerDocument.activeElement !== target ||
+      target.isContentEditable ||
+      (target !== reader && (!reader.contains(target) || !target.id.startsWith(TERMS_ARTICLE_ID_PREFIX)))
+    ) {
+      return;
+    }
+
+    const selection = reader.ownerDocument.getSelection();
+    if (
+      selection &&
+      !selection.isCollapsed &&
+      (reader.contains(selection.anchorNode) || reader.contains(selection.focusNode))
+    ) {
+      return;
+    }
+
+    if (jumpToAdjacentTermsSection(event.key === TERMS_PREVIOUS_SECTION_KEY ? -1 : 1)) event.preventDefault();
   }
 
   function changeTermsQuery(
@@ -1314,7 +1350,10 @@ export default function LoginPage() {
             id={TERMS_TEXT_ID}
             ref={attachTermsBody}
             aria-label="Terms text"
+            aria-describedby={TERMS_SECTION_SHORTCUTS_ID}
+            aria-keyshortcuts={`${TERMS_PREVIOUS_SECTION_KEY} ${TERMS_NEXT_SECTION_KEY}`}
             data-terms-high-contrast={termsHighContrast || undefined}
+            onKeyDown={handleTermsSectionShortcut}
             // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need focus inside the scrollable Terms.
             tabIndex={0}
             className={cn(
@@ -1413,7 +1452,7 @@ export default function LoginPage() {
                     variant="outline"
                     className="aria-disabled:opacity-50"
                     aria-label="Previous Terms section"
-                    title="Previous Terms section"
+                    title="Previous Terms section (left bracket)"
                     aria-controls={TERMS_TEXT_ID}
                     aria-disabled={currentTermsArticle === 0}
                     onClick={() => jumpToAdjacentTermsSection(-1)}
@@ -1433,7 +1472,7 @@ export default function LoginPage() {
                     variant="outline"
                     className="aria-disabled:opacity-50"
                     aria-label="Next Terms section"
-                    title="Next Terms section"
+                    title="Next Terms section (right bracket)"
                     aria-controls={TERMS_TEXT_ID}
                     aria-disabled={currentTermsArticle === TERMS_ARTICLES.length}
                     onClick={() => jumpToAdjacentTermsSection(1)}
@@ -1466,6 +1505,9 @@ export default function LoginPage() {
                   </Button>
                 </div>
               </div>
+              <p id={TERMS_SECTION_SHORTCUTS_ID} className="sr-only">
+                Press left bracket for the previous section or right bracket for the next section while reading the Terms.
+              </p>
               <p role="status" className="text-muted-foreground text-xs">
                 {readToEnd ? "You have read all the terms" : "Scroll the terms to the bottom to confirm"}
               </p>
