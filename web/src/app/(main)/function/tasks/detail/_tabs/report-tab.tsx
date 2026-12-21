@@ -1281,6 +1281,8 @@ function ReportPreview({
   const showCodeBlocksButton = React.useRef<HTMLButtonElement>(null);
   const resetReadingButton = React.useRef<HTMLButtonElement>(null);
   const undoReadingButton = React.useRef<HTMLButtonElement>(null);
+  const markReadingButton = React.useRef<HTMLButtonElement>(null);
+  const undoReadingMarkButton = React.useRef<HTMLButtonElement>(null);
   const workspaceShortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
   const singleKeyShortcutsEnabled = usePreferencesStore((state) => state.singleKeyShortcutsEnabled);
   const shortcutHintId = workspaceShortcutsEnabled && singleKeyShortcutsEnabled ? findShortcutDescriptionId : undefined;
@@ -1376,6 +1378,7 @@ function ReportPreview({
   const [includeSubsections, setIncludeSubsections] = React.useState(false);
   const [jumpHistory, setJumpHistory] = React.useState(emptyReportJumpHistory);
   const [readingMarkStatus, setReadingMarkStatus] = React.useState("");
+  const [readingMarkUndo, setReadingMarkUndo] = React.useState<{ previous: ReportReadingMark | null } | null>(null);
   const readingMarkDescription = markedPosition ? formatReadingMark(markedPosition) : undefined;
   const [readingSettingsUndo, setReadingSettingsUndo] = React.useState<ReportReadingSettingsUndo | null>(null);
   const codeBlockCount = reportBlocks.filter(({ kind }) => kind === "Code block").length;
@@ -1474,6 +1477,12 @@ function ReportPreview({
     setReadingSettingsUndo(null);
   }, []);
 
+  const discardReadingMarkUndo = React.useCallback(() => {
+    const undo = undoReadingMarkButton.current;
+    if (undo && undo.ownerDocument.activeElement === undo) markReadingButton.current?.focus({ preventScroll: true });
+    setReadingMarkUndo(null);
+  }, []);
+
   React.useLayoutEffect(() => {
     if (!readingSettingsUndo) return;
     if (hasCustomReadingSettings) {
@@ -1565,7 +1574,8 @@ function ReportPreview({
     setIncludeSubsections(false);
     setJumpHistory(emptyReportJumpHistory);
     setReadingMarkStatus("");
-  }, [preview, report]);
+    discardReadingMarkUndo();
+  }, [preview, report, discardReadingMarkUndo]);
 
   React.useLayoutEffect(() => {
     if (blockTypeFilter !== activeBlockType) setBlockTypeFilter(activeBlockType);
@@ -1767,18 +1777,32 @@ function ReportPreview({
     focusReportPreview(container);
   }
 
+  function recordReadingMarkChange(next: ReportReadingMark | null, message: string) {
+    setReadingMarkUndo({ previous: markedPosition });
+    onReadingMarkChange(next);
+    setReadingMarkStatus(message);
+  }
+
   function markReadingPosition() {
     const container = preview.current;
     if (!container) return;
     const percentage = getReportReadingPercentage(container);
     const section = percentage === null ? null : getReportReadingSection(container, sections);
-    onReadingMarkChange({
+    const next = {
       top: container.scrollTop,
       left: container.scrollLeft,
       percentage,
       sectionLabel: section?.label ?? null,
-    });
-    setReadingMarkStatus(markedPosition ? "Reading mark updated." : "Reading position marked.");
+    };
+    if (
+      markedPosition?.top === next.top &&
+      markedPosition.left === next.left &&
+      markedPosition.percentage === next.percentage &&
+      markedPosition.sectionLabel === next.sectionLabel
+    ) {
+      return;
+    }
+    recordReadingMarkChange(next, markedPosition ? "Reading mark updated." : "Reading position marked.");
   }
 
   function returnToMarkedPosition() {
@@ -1792,8 +1816,14 @@ function ReportPreview({
 
   function clearReadingMark() {
     if (!markedPosition) return;
-    onReadingMarkChange(null);
-    setReadingMarkStatus("Reading mark cleared.");
+    recordReadingMarkChange(null, "Reading mark cleared.");
+  }
+
+  function undoReadingMarkChange() {
+    if (!readingMarkUndo) return;
+    discardReadingMarkUndo();
+    onReadingMarkChange(readingMarkUndo.previous);
+    setReadingMarkStatus(readingMarkUndo.previous ? "Reading mark restored." : "Reading mark removed.");
   }
 
   function handlePreviewShortcut(event: React.KeyboardEvent<HTMLElement>) {
@@ -2321,7 +2351,14 @@ function ReportPreview({
                 Undo reading settings reset
               </Button>
             )}
-            <Button type="button" size="sm" variant="outline" aria-controls={previewId} onClick={markReadingPosition}>
+            <Button
+              ref={markReadingButton}
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              onClick={markReadingPosition}
+            >
               Mark reading position
             </Button>
             <Button
@@ -2346,6 +2383,17 @@ function ReportPreview({
             >
               Clear reading mark
             </Button>
+            {readingMarkUndo && (
+              <Button
+                ref={undoReadingMarkButton}
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={undoReadingMarkChange}
+              >
+                Undo reading mark change
+              </Button>
+            )}
             {readingMarkDescription && (
               <p id={readingMarkDescriptionId} className="wrap-anywhere min-w-0 basis-full text-muted-foreground text-xs">
                 {readingMarkDescription}
