@@ -55,6 +55,10 @@ const shortcutKeyAliases: Readonly<Record<string, readonly string[]>> = {
   option: ["opt", "⌥"],
   escape: ["esc"],
   enter: ["return", "↵", "⏎"],
+  [OPEN_SHORTCUTS_HELP_KEY]: ["questionmark"],
+  [REPORT_FIND_SHORTCUT_KEY]: ["slash", "forwardslash"],
+  [REPORT_PREVIOUS_SECTION_KEY]: ["leftbracket", "openbracket", "leftsquarebracket"],
+  [REPORT_NEXT_SECTION_KEY]: ["rightbracket", "closebracket", "rightsquarebracket"],
 };
 
 function isShortcutPlatform(value: unknown): value is ShortcutPlatform {
@@ -76,12 +80,12 @@ const shortcuts = [
   { label: "Read current match", key: REPORT_READ_MATCH_SHORTCUT },
 ];
 
-function readMatchShortcutHint(platform: ShortcutPlatform) {
-  return platform === "all" ? `${readMatchShortcutScope} On macOS, use Option for Alt.` : readMatchShortcutScope;
-}
-
 function shortcutKeys(key: string, platform: ShortcutPlatform): [string, string?] {
-  if (key === REPORT_READ_MATCH_SHORTCUT) return [platform === "macos" ? "Option + Enter" : "Alt + Enter"];
+  if (key === REPORT_READ_MATCH_SHORTCUT) {
+    if (platform === "macos") return ["Option + Enter"];
+    if (platform === "pc") return ["Alt + Enter"];
+    return ["Alt + Enter", "Option + Enter"];
+  }
   if ([OPEN_SHORTCUTS_HELP_KEY, REPORT_FIND_SHORTCUT_KEY, REPORT_HIDE_SHORTCUT_KEY].includes(key)) return [key];
   if (sectionShortcutKeys.includes(key)) return [key];
   const letter = key.toUpperCase();
@@ -221,7 +225,7 @@ export function KeyboardShortcutsDialog({
     },
     {
       id: readMatchShortcutScopeId,
-      text: readMatchShortcutHint(platform),
+      text: readMatchShortcutScope,
       included: matchingShortcuts.some(({ key }) => key === REPORT_READ_MATCH_SHORTCUT),
     },
   ].filter(({ included }) => included);
@@ -470,7 +474,7 @@ export function KeyboardShortcutsDialog({
                     <dt className="font-medium">{label}</dt>
                     <dd
                       aria-describedby={key === REPORT_READ_MATCH_SHORTCUT ? readMatchShortcutScopeId : scopeId}
-                      className="flex items-center gap-1.5"
+                      className="flex flex-wrap items-center gap-1.5"
                     >
                       <Kbd>{primary}</Kbd>
                       {alternative && (

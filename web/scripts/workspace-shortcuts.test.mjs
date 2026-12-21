@@ -299,6 +299,14 @@ test("the shortcut reference can match an action and a full key chord on the sam
   assert.deepEqual(matches("⌘J search", "macos"), ["Search pages"]);
   assert.deepEqual(matches("report Esc"), ["Hide report preview"]);
   assert.deepEqual(matches("opt + return current match", "macos"), ["Read current match"]);
+  assert.deepEqual(matches("opt + return current match"), ["Read current match"]);
+  assert.deepEqual(matches("current match alt + return"), ["Read current match"]);
+  assert.deepEqual(matches("opt + return current match", "pc"), []);
+  assert.deepEqual(matches("question mark"), ["Open keyboard shortcuts"]);
+  assert.deepEqual(matches("report forward slash"), ["Find in report"]);
+  assert.deepEqual(matches("left square bracket report"), ["Previous report section"]);
+  assert.deepEqual(matches("report close bracket"), ["Next report section"]);
+  assert.deepEqual(matches("square bracket"), ["Previous report section", "Next report section"]);
   assert.deepEqual(matches("Ctrl D sidebar"), []);
   assert.deepEqual(matches("sidebar Cmd + J"), []);
   assert.deepEqual(matches("sidebar Ctrl + B", "macos"), []);
