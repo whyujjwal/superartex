@@ -1099,7 +1099,7 @@ test("Terms progress tracks scrolling and resizing without changing sticky agree
   unmountReopenedTerms();
 });
 
-test("Terms text size is a separate browser preference and retains scroll-based agreement eligibility", async () => {
+test("Terms text size and line spacing are separate browser preferences and preserve agreement eligibility", async () => {
   const localPreferences = new Map();
   const signInForm = () => fixture({ login: true, authStatus: async () => ({ initialized: true }), localPreferences });
   const form = signInForm();
@@ -1108,13 +1108,17 @@ test("Terms text size is a separate browser preference and retains scroll-based 
   form.byId("agree-terms-link").onClick();
 
   const textSize = (view = form) => view.byId("login-terms-text-size");
+  const spacing = (view = form) =>
+    findElement(view.render(), (element) => element.props.children === "Extra line spacing").props;
   const terms = () => form.byId("login-terms-text");
   const progress = () => findElement(form.render(), (element) => element.type === "progress").props.value;
   const agree = () =>
     findElement(form.render(), (element) => element.props.children === "I have read and agree to all the terms").props;
   assert.equal(textSize().value, "standard");
   assert.equal(textSize()["aria-controls"], "login-terms-text");
+  assert.equal(spacing()["aria-pressed"], false);
   assert.match(terms().className, /\btext-sm\b/);
+  assert.match(terms().className, /\bleading-relaxed\b/);
 
   const handlers = new Map();
   const scrollBox = {
@@ -1133,8 +1137,15 @@ test("Terms text size is a separate browser preference and retains scroll-based 
   textSize().onChange({ currentTarget: { value: "extra-large" } });
   assert.equal(textSize().value, "extra-large");
   assert.match(terms().className, /\btext-2xl\b/);
+  spacing().onClick();
+  assert.equal(spacing()["aria-pressed"], true);
+  assert.equal(spacing()["aria-controls"], "login-terms-text");
+  assert.match(terms().className, /leading-\[1\.95\]/);
   assert.equal(scrollBox.scrollTop, 400);
-  assert.deepEqual([...localPreferences], [["superartex_terms_text_size", "extra-large"]]);
+  assert.deepEqual([...localPreferences], [
+    ["superartex_terms_text_size", "extra-large"],
+    ["superartex_terms_extra_line_spacing", "true"],
+  ]);
   scrollBox.scrollHeight = 1_200;
   form.resize();
   assert.equal(progress(), 40);
@@ -1146,12 +1157,17 @@ test("Terms text size is a separate browser preference and retains scroll-based 
 
   form.byId("agree-terms-link").onClick();
   assert.equal(textSize().value, "extra-large");
+  assert.equal(spacing()["aria-pressed"], true);
   assert.equal(agree().disabled, true);
   const reloaded = signInForm();
   reloaded.render();
   await setImmediate();
   reloaded.byId("agree-terms-link").onClick();
   assert.equal(textSize(reloaded).value, "extra-large");
+  assert.equal(spacing(reloaded)["aria-pressed"], true);
+  spacing(reloaded).onClick();
+  assert.equal(spacing(reloaded)["aria-pressed"], false);
+  assert.equal(localPreferences.get("superartex_terms_extra_line_spacing"), "false");
 
   localPreferences.clear();
   localPreferences.set("superartex_terms_large_text", "true");

@@ -39,6 +39,7 @@ const TERMS_TITLE = "SUPERARTEX Terms of Use and Disclaimer";
 const TERMS_VERSION = "Version v1.1 · Effective 2026-10-11";
 const TERMS_TEXT_SIZE_KEY = "superartex_terms_text_size";
 const TERMS_LARGE_TEXT_KEY = "superartex_terms_large_text";
+const TERMS_EXTRA_LINE_SPACING_KEY = "superartex_terms_extra_line_spacing";
 const TERMS_TEXT_ID = "login-terms-text";
 const TERMS_ARTICLE_ID_PREFIX = `${TERMS_TEXT_ID}-article-`;
 const TERMS_CURRENT_ARTICLE_ID = "login-terms-current-article";
@@ -150,6 +151,7 @@ export default function LoginPage() {
   const [termsOpen, setTermsOpen] = useState(false);
   const [termsExpanded, setTermsExpanded] = useState(false);
   const [termsTextSize, setTermsTextSize] = useState<TermsTextSize>("standard");
+  const [termsExtraLineSpacing, setTermsExtraLineSpacing] = useState(false);
   const [readToEnd, setReadToEnd] = useState(false);
   const [termsScrollProgress, setTermsScrollProgress] = useState(0);
   const [currentTermsArticle, setCurrentTermsArticle] = useState(0);
@@ -255,6 +257,12 @@ export default function LoginPage() {
     if (!isTermsTextSize(size)) return;
     setTermsTextSize(size);
     setLocalStorageValue(TERMS_TEXT_SIZE_KEY, size);
+  }
+
+  function toggleTermsLineSpacing() {
+    const next = !termsExtraLineSpacing;
+    resizeTermsReader(() => setTermsExtraLineSpacing(next));
+    setLocalStorageValue(TERMS_EXTRA_LINE_SPACING_KEY, String(next));
   }
 
   function resizeTermsReader(update: () => void, position?: number) {
@@ -701,6 +709,7 @@ export default function LoginPage() {
                 setCurrentTermsArticle(0);
                 setSelectedTermsArticle(0);
                 setTermsTextSize(readTermsTextSize());
+                setTermsExtraLineSpacing(getLocalStorageValue(TERMS_EXTRA_LINE_SPACING_KEY) === "true");
                 setTermsExpanded(false);
                 setTermsOpen(true);
               }}
@@ -796,6 +805,16 @@ export default function LoginPage() {
                     ))}
                   </NativeSelect>
                 </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-controls={TERMS_TEXT_ID}
+                  aria-pressed={termsExtraLineSpacing}
+                  onClick={toggleTermsLineSpacing}
+                >
+                  Extra line spacing
+                </Button>
                 <div className="flex min-w-0 max-w-full items-center gap-2">
                   <NativeSelect
                     className="min-w-0 max-w-52"
@@ -949,9 +968,10 @@ export default function LoginPage() {
             // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need focus inside the scrollable Terms.
             tabIndex={0}
             className={cn(
-              "space-y-5 overflow-y-auto px-6 py-5 text-muted-foreground leading-relaxed focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2",
+              "space-y-5 overflow-y-auto px-6 py-5 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2",
               termsExpanded ? "mx-auto w-[calc(100%-2rem)] sm:w-full sm:max-w-2xl" : "max-h-[60vh]",
               termsTextSizes[termsTextSize].className,
+              termsExtraLineSpacing ? "leading-[1.95]" : "leading-relaxed",
             )}
           >
             <p className="rounded-lg border bg-muted/40 p-3 text-foreground/80">
