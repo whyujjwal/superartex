@@ -4,7 +4,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useRe
 
 import { useRouter } from "next/navigation";
 
-import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp, Copy, ShieldCheck, Undo2, XIcon } from "lucide-react";
+import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp, Copy, Download, ShieldCheck, Undo2, XIcon } from "lucide-react";
 import { flushSync } from "react-dom";
 
 import { ThemeSwitcher } from "@/components/theme-switcher";
@@ -468,13 +468,16 @@ export default function LoginPage() {
     }
   }
 
-  function downloadTerms() {
-    const documentText = getTermsText();
+  function downloadTerms(scope: "document" | "article") {
+    const articleOnly = scope === "article";
+    const documentText = articleOnly ? getTermsArticleText() : getTermsText();
     if (!documentText) return;
     const url = URL.createObjectURL(new Blob([documentText], { type: "text/plain;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = "superartex-terms-of-use.txt";
+    link.download = articleOnly
+      ? `superartex-terms-of-use-article-${selectedTermsArticle}.txt`
+      : "superartex-terms-of-use.txt";
     try {
       document.body.appendChild(link);
       link.click();
@@ -901,6 +904,17 @@ export default function LoginPage() {
                   >
                     <Copy aria-hidden="true" />
                   </Button>
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="outline"
+                    aria-label="Download selected article"
+                    title="Download selected article"
+                    disabled={!selectedTermsArticle}
+                    onClick={() => downloadTerms("article")}
+                  >
+                    <Download aria-hidden="true" />
+                  </Button>
                 </div>
                 <ThemeSwitcher className="size-7 shrink-0" />
                 <Button
@@ -1142,7 +1156,7 @@ export default function LoginPage() {
               <Button type="button" size="sm" variant="outline" onClick={(event) => void copyTerms(event.currentTarget)}>
                 Copy terms as text
               </Button>
-              <Button type="button" size="sm" variant="outline" onClick={downloadTerms}>
+              <Button type="button" size="sm" variant="outline" onClick={() => downloadTerms("document")}>
                 Download terms as text
               </Button>
               <Button type="button" size="sm" variant="outline" onClick={printTerms}>

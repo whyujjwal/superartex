@@ -122,6 +122,7 @@ function fixture({
       ChevronDown: "svg",
       ChevronUp: "svg",
       Copy: "svg",
+      Download: "svg",
       Eye: "svg",
       EyeOff: "svg",
       ShieldCheck: "svg",
@@ -1604,9 +1605,13 @@ test("copying the Terms or an identified article preserves sign-in and agreement
     findElement(form.render(), (element) => element.props["aria-label"] === "Jump to article").props;
   const copyArticle = () =>
     findElement(form.render(), (element) => element.props["aria-label"] === "Copy selected article").props;
+  const downloadArticle = () =>
+    findElement(form.render(), (element) => element.props["aria-label"] === "Download selected article").props;
   assert.equal(copyArticle().disabled, true);
+  assert.equal(downloadArticle().disabled, true);
   articleSelect().onChange({ currentTarget: { value: "3" } });
   assert.equal(copyArticle().disabled, false);
+  assert.equal(downloadArticle().disabled, false);
   copyArticle().onClick({ currentTarget: trigger });
   await setImmediate();
   assert.deepEqual(writes.at(-1), {
