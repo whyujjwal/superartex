@@ -13,14 +13,29 @@ import {
 } from "@/lib/session-expiry-reminder.client";
 
 const MINUTE_MS = 60_000;
+const WARNING_CLASS = "sign-in-expiry-warning";
 const WARNING_TITLE = "Your sign-in will expire soon";
 const WARNING_DESCRIPTION = "Finish any unsaved changes before signing in again.";
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
 type SnoozeMinutes = ReturnType<typeof getSessionExpirySnooze>;
 
-function canSnoozeFor(remaining: number, minutes: SnoozeMinutes) {
-  return remaining >= (Number(minutes) + 1) * MINUTE_MS;
+function snoozeThreshold(minutes: SnoozeMinutes) {
+  return (Number(minutes) + 1) * MINUTE_MS;
+}
+
+function getAvailableSnooze(remaining: number, preferred: SnoozeMinutes): SnoozeMinutes | undefined {
+  if (remaining >= snoozeThreshold(preferred)) return preferred;
+  if (remaining >= snoozeThreshold("1")) return "1";
+}
+
+function focusWarningCloseButton() {
+  const focused = document.activeElement;
+  if (!focused?.hasAttribute("data-action")) return;
+  focused
+    .closest(`.${WARNING_CLASS}`)
+    ?.querySelector<HTMLButtonElement>("[data-close-button]")
+    ?.focus({ preventScroll: true });
 }
 
 export function SessionExpiryNotice() {
@@ -58,15 +73,17 @@ export function SessionExpiryNotice() {
       setPendingSessionExpirySnooze(pending);
     }
 
-    function showWarning(remaining: number, preferred: SnoozeMinutes) {
-      const availableMinutes = canSnoozeFor(remaining, preferred) ? preferred : "1";
-      const shownSnooze = canSnoozeFor(remaining, availableMinutes) ? availableMinutes : undefined;
+    function showWarning(shownSnooze: SnoozeMinutes | undefined, preferred: SnoozeMinutes) {
+      if (warningId !== undefined && warningSnooze && !shownSnooze) focusWarningCloseButton();
       warningPreference = preferred;
       warningSnooze = shownSnooze;
 
       const id = toast.warning(WARNING_TITLE, {
         id: warningId,
-        description: WARNING_DESCRIPTION,
+        classNames: { toast: WARNING_CLASS },
+        description: shownSnooze
+          ? WARNING_DESCRIPTION
+          : `${WARNING_DESCRIPTION} Your sign-in expires too soon to snooze.`,
         duration: Infinity,
         closeButton: true,
         onDismiss(dismissed) {
@@ -89,16 +106,9 @@ export function SessionExpiryNotice() {
 
                 const now = Date.now();
                 const expiry = auth.getSessionExpiry()?.getTime() ?? now;
-                if (!canSnoozeFor(expiry - now, shownSnooze)) {
+                if (expiry - now < snoozeThreshold(shownSnooze)) {
                   event.preventDefault();
-                  if (shownSnooze === "5" && canSnoozeFor(expiry - now, "1")) {
-                    showWarning(expiry - now, preferred);
-                  } else if (expiry > now) {
-                    toast.warning(WARNING_TITLE, {
-                      id,
-                      description: `${WARNING_DESCRIPTION} Your sign-in expires too soon to snooze.`,
-                    });
-                  }
+                  checkExpiry();
                   return;
                 }
 
@@ -150,16 +160,23 @@ export function SessionExpiryNotice() {
       if (document.visibilityState === "hidden") return;
 
       const preferredSnooze = getSessionExpirySnooze();
+      const availableSnooze = getAvailableSnooze(remaining, preferredSnooze);
       if (!warned && now >= warningAt) {
         warned = true;
-        showWarning(remaining, preferredSnooze);
-      } else if (warningId !== undefined && warningPreference !== preferredSnooze) {
-        showWarning(remaining, preferredSnooze);
+        showWarning(availableSnooze, preferredSnooze);
+      } else if (
+        warningId !== undefined &&
+        (warningPreference !== preferredSnooze || warningSnooze !== availableSnooze)
+      ) {
+        showWarning(availableSnooze, preferredSnooze);
       }
 
       const delay = warned ? remaining : warningAt - now;
       const snoozeDelay = pendingSnooze ? pendingSnooze.until - now : remaining;
-      timer = window.setTimeout(checkExpiry, Math.min(delay, snoozeDelay, remaining, MAX_TIMEOUT_MS));
+      // A snooze is still valid exactly at its threshold.
+      const actionDelay =
+        warningId !== undefined && availableSnooze ? remaining - snoozeThreshold(availableSnooze) + 1 : remaining;
+      timer = window.setTimeout(checkExpiry, Math.min(delay, snoozeDelay, actionDelay, remaining, MAX_TIMEOUT_MS));
     }
 
     const unsubscribe = auth.onCrossTabSessionChange(checkExpiry);

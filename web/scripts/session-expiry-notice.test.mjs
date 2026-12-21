@@ -140,8 +140,12 @@ function mount({
       document.visibilityState = hidden ? "hidden" : "visible";
       document.dispatchEvent(new Event("visibilitychange"));
     },
-    advance(to) {
+    setFocusedElement(element) {
+      document.activeElement = element;
+    },
+    advance(to, runTimers = true) {
       currentTime = to;
+      if (!runTimers) return;
       const pending = [...timers].filter(([, timer]) => timer.at <= to);
       for (const [id, { callback }] of pending) if (timers.delete(id)) callback();
     },
@@ -363,7 +367,7 @@ test("snooze requires a full extra minute before expiry, including at activation
   assert.equal(threshold.notices[1].options.action, undefined);
 
   const late = mount({ expiry: now + 3 * minute });
-  late.advance(now + minute + 1);
+  late.advance(now + minute + 1, false);
   assert.equal(late.clickSnooze().defaultPrevented, true);
   assert.equal(late.notices.length, 1);
   assert.match(late.notices[0].options.description, /expires too soon to snooze/);
@@ -413,7 +417,7 @@ test("the five-minute snooze leaves one minute before expiry or falls back to a 
   assert.equal(threshold.notices[1].options.action, undefined);
 
   const late = mount({ ...setup, expiry: now + 6 * minute });
-  late.advance(now + 1);
+  late.advance(now + 1, false);
   assert.equal(late.clickSnooze().defaultPrevented, true);
   assert.equal(late.notices[0].options.action?.label, "Snooze 1 minute");
   assert.equal(late.clickSnooze().defaultPrevented, false);
@@ -422,6 +426,54 @@ test("the five-minute snooze leaves one minute before expiry or falls back to a 
   late.advance(now + minute + 1);
   assert.equal(late.notices.length, 2);
   assert.equal(late.notices[1].options.action?.label, "Snooze 1 minute");
+});
+
+test("an open warning updates snooze choices in place and preserves nearby focus", () => {
+  const fixture = mount({ expiry: now + 8 * minute, reminderMinutes: "15", snoozeMinutes: "5" });
+  const warning = fixture.notices[0];
+  const focusCalls = [];
+  fixture.setFocusedElement({
+    hasAttribute: (name) => name === "data-action",
+    closest(selector) {
+      assert.equal(selector, ".sign-in-expiry-warning");
+      return {
+        querySelector(selector) {
+          assert.equal(selector, "[data-close-button]");
+          return { focus: (options) => focusCalls.push(options) };
+        },
+      };
+    },
+  });
+
+  fixture.advance(now + 2 * minute);
+  assert.equal(warning.options.action.label, "Snooze 5 minutes");
+  fixture.advance(now + 2 * minute + 1);
+  assert.equal(warning.options.action.label, "Snooze 1 minute");
+  assert.equal(focusCalls.length, 0);
+
+  fixture.advance(now + 6 * minute);
+  assert.equal(warning.options.action.label, "Snooze 1 minute");
+  fixture.advance(now + 6 * minute + 1);
+  assert.equal(warning.options.action, undefined);
+  assert.match(warning.options.description, /expires too soon to snooze/);
+  assert.equal(focusCalls.length, 1);
+  assert.equal(focusCalls[0].preventScroll, true);
+  assert.equal(fixture.notices.length, 1);
+  assert.equal(fixture.pendingSnooze(), null);
+
+  fixture.advance(now + 8 * minute);
+  assert.deepEqual(fixture.dismissals, [warning.id]);
+});
+
+test("an open warning updates snooze availability when a hidden tab becomes visible", () => {
+  const fixture = mount({ expiry: now + 8 * minute, reminderMinutes: "15", snoozeMinutes: "5" });
+  const warning = fixture.notices[0];
+  fixture.visibility(true);
+  fixture.advance(now + 6 * minute + 1);
+  assert.equal(warning.options.action.label, "Snooze 5 minutes");
+  fixture.visibility(false);
+  assert.equal(warning.options.action, undefined);
+  assert.equal(fixture.notices.length, 1);
 });
 
 test("changing snooze preferences updates a visible warning and invalidates its previous action", () => {
