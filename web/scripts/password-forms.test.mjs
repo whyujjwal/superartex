@@ -1179,6 +1179,8 @@ test("Terms text size, spacing, and contrast are browser preferences and preserv
   await setImmediate();
   form.byId("agree-terms-link").onClick();
 
+  const disclosure = (view = form) =>
+    findElement(view.render(), (element) => element.props.children === "Terms text settings").props;
   const textSize = (view = form) => view.byId("login-terms-text-size");
   const spacing = (view = form) =>
     findElement(view.render(), (element) => element.props.children === "Extra line spacing").props;
@@ -1190,6 +1192,11 @@ test("Terms text size, spacing, and contrast are browser preferences and preserv
   const progress = () => findElement(form.render(), (element) => element.type === "progress").props.value;
   const agree = () =>
     findElement(form.render(), (element) => element.props.children === "I have read and agree to all the terms").props;
+  assert.equal(disclosure()["aria-expanded"], false);
+  assert.equal(findElement(form.render(), (element) => element.props.id === "login-terms-text-size"), undefined);
+  disclosure().onClick();
+  assert.equal(disclosure()["aria-expanded"], true);
+  assert.equal(disclosure()["aria-controls"], "login-terms-text-settings");
   assert.equal(textSize().value, "standard");
   assert.equal(textSize()["aria-controls"], "login-terms-text");
   assert.equal(spacing()["aria-pressed"], false);
@@ -1232,6 +1239,14 @@ test("Terms text size, spacing, and contrast are browser preferences and preserv
     ["superartex_terms_extra_line_spacing", "true"],
     ["superartex_terms_high_contrast", "true"],
   ]);
+  disclosure().onClick();
+  assert.equal(disclosure()["aria-expanded"], false);
+  assert.equal(terms()["data-terms-high-contrast"], true);
+  assert.equal(scrollBox.scrollTop, 400);
+  assert.equal(agree().disabled, true);
+  disclosure().onClick();
+  assert.equal(textSize().value, "extra-large");
+  assert.equal(spacing()["aria-pressed"], true);
   assert.equal(resetText()["aria-disabled"], false);
   resetText().onClick();
   assert.equal(textSize().value, "standard");
@@ -1264,6 +1279,8 @@ test("Terms text size, spacing, and contrast are browser preferences and preserv
   reloaded.render();
   await setImmediate();
   reloaded.byId("agree-terms-link").onClick();
+  assert.equal(disclosure(reloaded)["aria-expanded"], false);
+  disclosure(reloaded).onClick();
   assert.equal(textSize(reloaded).value, "extra-large");
   assert.equal(spacing(reloaded)["aria-pressed"], true);
   assert.equal(contrast(reloaded)["aria-pressed"], true);

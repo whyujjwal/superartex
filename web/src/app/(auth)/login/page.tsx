@@ -56,6 +56,7 @@ const TERMS_TEXT_ID = "login-terms-text";
 const TERMS_ARTICLE_ID_PREFIX = `${TERMS_TEXT_ID}-article-`;
 const TERMS_CURRENT_ARTICLE_ID = "login-terms-current-article";
 const TERMS_TEXT_SIZE_ID = "login-terms-text-size";
+const TERMS_TEXT_SETTINGS_ID = "login-terms-text-settings";
 const TERMS_FIND_ID = "login-terms-find";
 const TERMS_FIND_OPTIONS_KEY = "superartex_terms_find_options";
 const TERMS_FIND_ALL_HIGHLIGHT = "superartex-terms-matches";
@@ -202,6 +203,7 @@ export default function LoginPage() {
   const [agreed, setAgreed] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
   const [termsExpanded, setTermsExpanded] = useState(false);
+  const [termsTextSettingsOpen, setTermsTextSettingsOpen] = useState(false);
   const [termsTextSize, setTermsTextSize] = useState<TermsTextSize>("standard");
   const [termsExtraLineSpacing, setTermsExtraLineSpacing] = useState(false);
   const [termsHighContrast, setTermsHighContrast] = useState(false);
@@ -983,56 +985,6 @@ export default function LoginPage() {
                 {TERMS_VERSION} · Please read all the following terms in full before signing in
               </DialogDescription>
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Label htmlFor={TERMS_TEXT_SIZE_ID} className="text-xs">
-                    Terms text size
-                  </Label>
-                  <NativeSelect
-                    id={TERMS_TEXT_SIZE_ID}
-                    size="sm"
-                    aria-controls={TERMS_TEXT_ID}
-                    value={termsTextSize}
-                    onChange={(event) => changeTermsTextSize(event.currentTarget.value)}
-                  >
-                    {Object.entries(termsTextSizes).map(([size, { label }]) => (
-                      <NativeSelectOption key={size} value={size}>
-                        {label}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  aria-controls={TERMS_TEXT_ID}
-                  aria-pressed={termsExtraLineSpacing}
-                  onClick={toggleTermsLineSpacing}
-                >
-                  Extra line spacing
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  aria-controls={TERMS_TEXT_ID}
-                  aria-pressed={termsHighContrast}
-                  onClick={toggleTermsContrast}
-                >
-                  High contrast Terms text
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="aria-disabled:opacity-50"
-                  aria-controls={TERMS_TEXT_ID}
-                  aria-disabled={!termsTextCustomized}
-                  aria-label="Reset Terms text settings"
-                  onClick={resetTermsText}
-                >
-                  Reset text
-                </Button>
                 <div className="flex max-w-full flex-wrap items-center gap-2">
                   <NativeSelect
                     className="min-w-32 max-w-52"
@@ -1128,6 +1080,70 @@ export default function LoginPage() {
                   >
                     Resume reading Terms
                   </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-controls={termsTextSettingsOpen ? TERMS_TEXT_SETTINGS_ID : undefined}
+                  aria-expanded={termsTextSettingsOpen}
+                  onClick={() => resizeTermsReader(() => setTermsTextSettingsOpen(!termsTextSettingsOpen))}
+                >
+                  Terms text settings
+                </Button>
+                {termsTextSettingsOpen && (
+                  <div id={TERMS_TEXT_SETTINGS_ID} className="flex basis-full flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Label htmlFor={TERMS_TEXT_SIZE_ID} className="text-xs">
+                        Terms text size
+                      </Label>
+                      <NativeSelect
+                        id={TERMS_TEXT_SIZE_ID}
+                        size="sm"
+                        aria-controls={TERMS_TEXT_ID}
+                        value={termsTextSize}
+                        onChange={(event) => changeTermsTextSize(event.currentTarget.value)}
+                      >
+                        {Object.entries(termsTextSizes).map(([size, { label }]) => (
+                          <NativeSelectOption key={size} value={size}>
+                            {label}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-controls={TERMS_TEXT_ID}
+                      aria-pressed={termsExtraLineSpacing}
+                      onClick={toggleTermsLineSpacing}
+                    >
+                      Extra line spacing
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-controls={TERMS_TEXT_ID}
+                      aria-pressed={termsHighContrast}
+                      onClick={toggleTermsContrast}
+                    >
+                      High contrast Terms text
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="aria-disabled:opacity-50"
+                      aria-controls={TERMS_TEXT_ID}
+                      aria-disabled={!termsTextCustomized}
+                      aria-label="Reset Terms text settings"
+                      onClick={resetTermsText}
+                    >
+                      Reset text
+                    </Button>
+                  </div>
                 )}
                 {termsFindOpen && (
                   <div id={TERMS_FIND_ID} className="flex basis-full flex-wrap items-center gap-1.5">
