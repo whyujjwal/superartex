@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
 import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { setLocalStorageValue } from "@/lib/local-storage.client";
 import { copyText } from "@/lib/utils";
@@ -38,7 +39,9 @@ const OPEN_KEYBOARD_LAYER_SELECTOR = [
 
 const REPORT_HIDE_SHORTCUT_KEY = "Escape";
 const reportShortcutScope = "Focus the report preview in the Report tab first.";
-const readMatchShortcutScope = "Focus Find in report with a matching search first. On macOS, use Option for Alt.";
+const readMatchShortcutScope = "Focus Find in report with a matching search first.";
+const shortcutPlatforms = { all: "All platforms", macos: "macOS", pc: "Windows and Linux" } as const;
+type ShortcutPlatform = keyof typeof shortcutPlatforms;
 
 const shortcuts = [
   { label: "Search pages", key: SEARCH_PAGES_KEY },
@@ -53,20 +56,27 @@ const shortcuts = [
   { label: "Read current match", key: REPORT_READ_MATCH_SHORTCUT },
 ];
 
-function shortcutKeys(key: string): [string, string?] {
-  if (key === REPORT_READ_MATCH_SHORTCUT) return ["Alt + Enter"];
-  if ([OPEN_SHORTCUTS_HELP_KEY, REPORT_FIND_SHORTCUT_KEY, REPORT_HIDE_SHORTCUT_KEY].includes(key)) return [key];
-  return [`Ctrl + ${key.toUpperCase()}`, `Command + ${key.toUpperCase()}`];
+function readMatchShortcutHint(platform: ShortcutPlatform) {
+  return platform === "all" ? `${readMatchShortcutScope} On macOS, use Option for Alt.` : readMatchShortcutScope;
 }
 
-function CopyAvailableShortcuts({ items }: { items: typeof shortcuts }) {
+function shortcutKeys(key: string, platform: ShortcutPlatform): [string, string?] {
+  if (key === REPORT_READ_MATCH_SHORTCUT) return [platform === "macos" ? "Option + Enter" : "Alt + Enter"];
+  if ([OPEN_SHORTCUTS_HELP_KEY, REPORT_FIND_SHORTCUT_KEY, REPORT_HIDE_SHORTCUT_KEY].includes(key)) return [key];
+  const letter = key.toUpperCase();
+  if (platform === "macos") return [`Command + ${letter}`];
+  if (platform === "pc") return [`Ctrl + ${letter}`];
+  return [`Ctrl + ${letter}`, `Command + ${letter}`];
+}
+
+function CopyAvailableShortcuts({ items, platform }: { items: typeof shortcuts; platform: ShortcutPlatform }) {
   const [message, setMessage] = useState("");
 
   async function copyShortcuts(button: HTMLButtonElement) {
     setMessage("");
-    const lines = items.map(({ label, key }) => `${label}: ${shortcutKeys(key).join(" or ")}`);
+    const lines = items.map(({ label, key }) => `${label}: ${shortcutKeys(key, platform).join(" or ")}`);
     if (items.some(({ requiresReportPreview }) => requiresReportPreview)) lines.push(reportShortcutScope);
-    if (items.some(({ key }) => key === REPORT_READ_MATCH_SHORTCUT)) lines.push(readMatchShortcutScope);
+    if (items.some(({ key }) => key === REPORT_READ_MATCH_SHORTCUT)) lines.push(readMatchShortcutHint(platform));
     const text = lines.join("\n");
     const copied = await copyText(text, button).catch(() => false);
     if (button.isConnected) setMessage(copied ? "Available shortcuts copied." : "Could not copy available shortcuts.");
@@ -93,6 +103,7 @@ export function KeyboardShortcutsDialog({
 }) {
   const switchId = useId();
   const singleKeySwitchId = useId();
+  const platformId = useId();
   const reportShortcutScopeId = useId();
   const readMatchShortcutScopeId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -102,6 +113,7 @@ export function KeyboardShortcutsDialog({
   const setSingleKeyShortcutsEnabled = usePreferencesStore((state) => state.setSingleKeyShortcutsEnabled);
   const restoreShortcutDefaults = usePreferencesStore((state) => state.restoreShortcutDefaults);
   const [defaultsRestored, setDefaultsRestored] = useState(false);
+  const [platform, setPlatform] = useState<ShortcutPlatform>("all");
   const singleKeyShortcutsActive = shortcutsEnabled && singleKeyShortcutsEnabled;
   const availableShortcuts = shortcuts.filter(({ key }) => {
     if (key === SEARCH_PAGES_KEY) return showPageSearch;
@@ -207,9 +219,27 @@ export function KeyboardShortcutsDialog({
         </div>
         {shortcutsEnabled && (
           <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor={platformId}>Show shortcuts for</Label>
+              <NativeSelect
+                id={platformId}
+                size="sm"
+                value={platform}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  if (Object.hasOwn(shortcutPlatforms, value)) setPlatform(value as ShortcutPlatform);
+                }}
+              >
+                {Object.entries(shortcutPlatforms).map(([value, label]) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </div>
             <dl className="divide-y divide-border">
               {availableShortcuts.map(({ label, key, requiresReportPreview }) => {
-                const [primary, alternative] = shortcutKeys(key);
+                const [primary, alternative] = shortcutKeys(key, platform);
                 const scopeId = requiresReportPreview ? reportShortcutScopeId : undefined;
                 return (
                   <div key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
@@ -233,12 +263,12 @@ export function KeyboardShortcutsDialog({
             {showReportFind && (
               <div className="space-y-1 text-muted-foreground text-xs">
                 <p id={reportShortcutScopeId}>{reportShortcutScope}</p>
-                <p id={readMatchShortcutScopeId}>{readMatchShortcutScope}</p>
+                <p id={readMatchShortcutScopeId}>{readMatchShortcutHint(platform)}</p>
               </div>
             )}
           </div>
         )}
-        {shortcutsEnabled && <CopyAvailableShortcuts items={availableShortcuts} />}
+        {shortcutsEnabled && <CopyAvailableShortcuts key={platform} items={availableShortcuts} platform={platform} />}
       </DialogContent>
     </Dialog>
   );

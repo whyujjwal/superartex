@@ -115,6 +115,7 @@ function mountPreferences(storage) {
         },
         "@/components/ui/kbd": { Kbd: "kbd" },
         "@/components/ui/label": { Label: "label" },
+        "@/components/ui/native-select": { NativeSelect: "select", NativeSelectOption: "option" },
         "@/components/ui/switch": { Switch: "button" },
         "@/lib/local-storage.client": storageExports,
         "@/stores/preferences/preferences-provider": { usePreferencesStore: (selector) => selector(store.getState()) },
