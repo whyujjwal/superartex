@@ -27,7 +27,11 @@ import { api } from "@/lib/api";
 import { getReportSectionNumber } from "@/lib/auth-redirects";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { cn, copyText } from "@/lib/utils";
-import { REPORT_FIND_SHORTCUT_KEY } from "@/lib/workspace-shortcuts";
+import {
+  REPORT_FIND_SHORTCUT_KEY,
+  REPORT_NEXT_SECTION_KEY,
+  REPORT_PREVIOUS_SECTION_KEY,
+} from "@/lib/workspace-shortcuts";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 import { ReportFind } from "./report-find";
@@ -1159,6 +1163,7 @@ function ReportPreview({
   const textSizeId = React.useId();
   const findShortcutDescriptionId = React.useId();
   const hideShortcutDescriptionId = React.useId();
+  const sectionShortcutDescriptionId = React.useId();
   const sectionFilterInput = React.useRef<HTMLInputElement>(null);
   const queryInput = React.useRef<HTMLInputElement>(null);
   const resetReadingButton = React.useRef<HTMLButtonElement>(null);
@@ -1166,9 +1171,6 @@ function ReportPreview({
   const workspaceShortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
   const singleKeyShortcutsEnabled = usePreferencesStore((state) => state.singleKeyShortcutsEnabled);
   const shortcutHintId = workspaceShortcutsEnabled && singleKeyShortcutsEnabled ? findShortcutDescriptionId : undefined;
-  const previewShortcutHints = workspaceShortcutsEnabled
-    ? [shortcutHintId, hideShortcutDescriptionId].filter(Boolean).join(" ")
-    : undefined;
   const [findExpanded, setFindExpanded] = React.useState(true);
   const [expanded, setExpanded] = useReportReaderChoice(REPORT_PREVIEW_EXPANDED_KEY, false, reportToggleChoices);
   const [wrapCode, setWrapCode] = useReportReaderChoice(REPORT_WRAP_CODE_LINES_KEY, false, reportToggleChoices);
@@ -1259,6 +1261,23 @@ function ReportPreview({
   }
   const previousSection = visibleIndex > 0 ? filteredSections[visibleIndex - 1] : undefined;
   const nextSection = filteredSections[visibleIndex + 1];
+  const sectionShortcutsEnabled = Boolean(shortcutHintId && sections.length > 1 && filteredSections.length);
+  const previewShortcutHints =
+    [
+      shortcutHintId,
+      workspaceShortcutsEnabled && hideShortcutDescriptionId,
+      sectionShortcutsEnabled && sectionShortcutDescriptionId,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
+  const previewShortcutKeys =
+    [
+      workspaceShortcutsEnabled && "Escape",
+      sectionShortcutsEnabled && REPORT_PREVIOUS_SECTION_KEY,
+      sectionShortcutsEnabled && REPORT_NEXT_SECTION_KEY,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
   const hasCustomReadingSettings =
     expanded ||
     wrapCode ||
@@ -1575,13 +1594,46 @@ function ReportPreview({
       event.ctrlKey ||
       event.metaKey ||
       event.altKey ||
-      event.target !== container ||
       container.isContentEditable ||
-      container.ownerDocument.activeElement !== container
+      container.ownerDocument.activeElement !== event.target
     ) {
       return;
     }
 
+    if (
+      sectionShortcutsEnabled &&
+      !event.shiftKey &&
+      (event.key === REPORT_PREVIOUS_SECTION_KEY || event.key === REPORT_NEXT_SECTION_KEY)
+    ) {
+      const selection = container.ownerDocument.getSelection();
+      if (
+        selection &&
+        !selection.isCollapsed &&
+        (container.contains(selection.anchorNode) || container.contains(selection.focusNode))
+      ) {
+        return;
+      }
+
+      const fromPreview = event.target === container;
+      const current = fromPreview
+        ? getReportReadingSection(container, sections)
+        : sections.find(({ heading }) => heading === event.target && !heading.isContentEditable);
+      if (!fromPreview && !current) return;
+
+      const index = current?.index ?? -1;
+      const destination =
+        event.key === REPORT_PREVIOUS_SECTION_KEY
+          ? filteredSections.findLast((section) => section.index < index)
+          : filteredSections.find((section) => section.index > index);
+      if (!destination) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      navigateToSection(destination);
+      return;
+    }
+
+    if (event.target !== container) return;
     if (event.key === "Escape" && !event.shiftKey) {
       event.preventDefault();
       event.stopPropagation();
@@ -2125,13 +2177,18 @@ function ReportPreview({
           Press Escape to hide the report preview.
         </p>
       )}
+      {sectionShortcutsEnabled && (
+        <p id={sectionShortcutDescriptionId} className="sr-only">
+          Press the left bracket key for the previous section or the right bracket key for the next section.
+        </p>
+      )}
       <section
         id={previewId}
         ref={preview}
         data-keep-table-headers={keepTableHeaders || undefined}
         aria-labelledby={titleId}
         aria-describedby={previewShortcutHints}
-        aria-keyshortcuts={workspaceShortcutsEnabled ? "Escape" : undefined}
+        aria-keyshortcuts={previewShortcutKeys}
         onKeyDown={workspaceShortcutsEnabled ? handlePreviewShortcut : undefined}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: The independently scrollable preview needs keyboard focus for scrolling.
         tabIndex={0}

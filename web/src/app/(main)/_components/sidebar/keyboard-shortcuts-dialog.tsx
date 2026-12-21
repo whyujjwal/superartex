@@ -23,6 +23,8 @@ import {
   matchesShortcutHelpKey,
   OPEN_SHORTCUTS_HELP_KEY,
   REPORT_FIND_SHORTCUT_KEY,
+  REPORT_NEXT_SECTION_KEY,
+  REPORT_PREVIOUS_SECTION_KEY,
   REPORT_READ_MATCH_SHORTCUT,
   SEARCH_PAGES_KEY,
   SINGLE_KEY_SHORTCUTS_STORAGE_KEY,
@@ -39,7 +41,9 @@ const OPEN_KEYBOARD_LAYER_SELECTOR = [
 
 const REPORT_HIDE_SHORTCUT_KEY = "Escape";
 const reportShortcutScope = "Focus the report preview in the Report tab first.";
+const reportSectionShortcutScope = "For section shortcuts, focus the report preview or a report heading.";
 const readMatchShortcutScope = "Focus Find in report with a matching search first.";
+const sectionShortcutKeys: readonly string[] = [REPORT_PREVIOUS_SECTION_KEY, REPORT_NEXT_SECTION_KEY];
 const shortcutPlatforms = { all: "All platforms", macos: "macOS", pc: "Windows and Linux" } as const;
 type ShortcutPlatform = keyof typeof shortcutPlatforms;
 
@@ -52,6 +56,8 @@ const shortcuts = [
     key: REPORT_FIND_SHORTCUT_KEY,
     requiresReportPreview: true,
   },
+  { label: "Previous report section", key: REPORT_PREVIOUS_SECTION_KEY },
+  { label: "Next report section", key: REPORT_NEXT_SECTION_KEY },
   { label: "Hide report preview", key: REPORT_HIDE_SHORTCUT_KEY, requiresReportPreview: true },
   { label: "Read current match", key: REPORT_READ_MATCH_SHORTCUT },
 ];
@@ -63,6 +69,7 @@ function readMatchShortcutHint(platform: ShortcutPlatform) {
 function shortcutKeys(key: string, platform: ShortcutPlatform): [string, string?] {
   if (key === REPORT_READ_MATCH_SHORTCUT) return [platform === "macos" ? "Option + Enter" : "Alt + Enter"];
   if ([OPEN_SHORTCUTS_HELP_KEY, REPORT_FIND_SHORTCUT_KEY, REPORT_HIDE_SHORTCUT_KEY].includes(key)) return [key];
+  if (sectionShortcutKeys.includes(key)) return [key];
   const letter = key.toUpperCase();
   if (platform === "macos") return [`Command + ${letter}`];
   if (platform === "pc") return [`Ctrl + ${letter}`];
@@ -76,6 +83,7 @@ function CopyAvailableShortcuts({ items, platform }: { items: typeof shortcuts; 
     setMessage("");
     const lines = items.map(({ label, key }) => `${label}: ${shortcutKeys(key, platform).join(" or ")}`);
     if (items.some(({ requiresReportPreview }) => requiresReportPreview)) lines.push(reportShortcutScope);
+    if (items.some(({ key }) => sectionShortcutKeys.includes(key))) lines.push(reportSectionShortcutScope);
     if (items.some(({ key }) => key === REPORT_READ_MATCH_SHORTCUT)) lines.push(readMatchShortcutHint(platform));
     const text = lines.join("\n");
     const copied = await copyText(text, button).catch(() => false);
@@ -105,6 +113,7 @@ export function KeyboardShortcutsDialog({
   const singleKeySwitchId = useId();
   const platformId = useId();
   const reportShortcutScopeId = useId();
+  const reportSectionShortcutScopeId = useId();
   const readMatchShortcutScopeId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const shortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
@@ -118,7 +127,9 @@ export function KeyboardShortcutsDialog({
   const availableShortcuts = shortcuts.filter(({ key }) => {
     if (key === SEARCH_PAGES_KEY) return showPageSearch;
     if (key === OPEN_SHORTCUTS_HELP_KEY) return singleKeyShortcutsActive;
-    if (key === REPORT_FIND_SHORTCUT_KEY) return showReportFind && singleKeyShortcutsActive;
+    if (key === REPORT_FIND_SHORTCUT_KEY || sectionShortcutKeys.includes(key)) {
+      return showReportFind && singleKeyShortcutsActive;
+    }
     if (key === REPORT_HIDE_SHORTCUT_KEY || key === REPORT_READ_MATCH_SHORTCUT) return showReportFind;
     return true;
   });
@@ -240,7 +251,8 @@ export function KeyboardShortcutsDialog({
             <dl className="divide-y divide-border">
               {availableShortcuts.map(({ label, key, requiresReportPreview }) => {
                 const [primary, alternative] = shortcutKeys(key, platform);
-                const scopeId = requiresReportPreview ? reportShortcutScopeId : undefined;
+                let scopeId = requiresReportPreview ? reportShortcutScopeId : undefined;
+                if (sectionShortcutKeys.includes(key)) scopeId = reportSectionShortcutScopeId;
                 return (
                   <div key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
                     <dt className="font-medium">{label}</dt>
@@ -263,6 +275,7 @@ export function KeyboardShortcutsDialog({
             {showReportFind && (
               <div className="space-y-1 text-muted-foreground text-xs">
                 <p id={reportShortcutScopeId}>{reportShortcutScope}</p>
+                {singleKeyShortcutsActive && <p id={reportSectionShortcutScopeId}>{reportSectionShortcutScope}</p>}
                 <p id={readMatchShortcutScopeId}>{readMatchShortcutHint(platform)}</p>
               </div>
             )}
