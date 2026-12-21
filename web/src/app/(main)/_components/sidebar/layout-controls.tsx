@@ -615,31 +615,44 @@ export function LayoutControls() {
     toast.success(`${appearanceLabels[key]} restored.`);
   };
 
-  const renderSettingHeading = (key: PreferenceKey, labelId: string, controlId?: string) => (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <Label id={labelId} htmlFor={controlId} className="font-medium text-xs">
-        {appearanceLabels[key]}
-      </Label>
-      {isChanged(key) && (
-        <div className="flex max-w-full flex-wrap items-center gap-x-1 gap-y-0.5">
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            className="text-muted-foreground"
-            aria-label={`Restore default for ${appearanceLabels[key]}`}
-            aria-describedby={`${labelId}-default`}
-            onClick={(event) => restoreSettingDefault(key, event.currentTarget)}
-          >
-            Restore default
-          </Button>
-          <span id={`${labelId}-default`} className="wrap-anywhere min-w-0 text-muted-foreground text-xs">
-            Default is {appearanceValueLabel(key, PREFERENCE_DEFAULTS[key])}
-          </span>
-        </div>
-      )}
-    </div>
-  );
+  const getSavedValueDescriptionId = (key: PreferenceKey) =>
+    comparedAppearance && appearance[key] !== comparedAppearance[key]
+      ? `${appearanceId}-${key}-saved-value`
+      : undefined;
+
+  const renderSettingHeading = (key: PreferenceKey, labelId: string, controlId?: string) => {
+    const savedValueDescriptionId = getSavedValueDescriptionId(key);
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <Label id={labelId} htmlFor={controlId} className="font-medium text-xs">
+          {appearanceLabels[key]}
+        </Label>
+        {isChanged(key) && (
+          <div className="flex max-w-full flex-wrap items-center gap-x-1 gap-y-0.5">
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              className="text-muted-foreground"
+              aria-label={`Restore default for ${appearanceLabels[key]}`}
+              aria-describedby={`${labelId}-default`}
+              onClick={(event) => restoreSettingDefault(key, event.currentTarget)}
+            >
+              Restore default
+            </Button>
+            <span id={`${labelId}-default`} className="wrap-anywhere min-w-0 text-muted-foreground text-xs">
+              Default is {appearanceValueLabel(key, PREFERENCE_DEFAULTS[key])}
+            </span>
+          </div>
+        )}
+        {comparedAppearance && savedValueDescriptionId && (
+          <p id={savedValueDescriptionId} className="wrap-anywhere basis-full text-muted-foreground text-xs">
+            Saved value is {appearanceValueLabel(key, comparedAppearance[key])}
+          </p>
+        )}
+      </div>
+    );
+  };
 
   const invalidateFileRead = () => {
     fileReadSequence.current++;
@@ -1250,7 +1263,12 @@ export function LayoutControls() {
                 `${appearanceId}-theme-preset`,
               )}
               <Select value={themePreset} onValueChange={onThemePresetChange}>
-                <SelectTrigger id={`${appearanceId}-theme-preset`} size="sm" className="w-full text-xs">
+                <SelectTrigger
+                  id={`${appearanceId}-theme-preset`}
+                  aria-describedby={getSavedValueDescriptionId("theme_preset")}
+                  size="sm"
+                  className="w-full text-xs"
+                >
                   <SelectValue placeholder="Preset" />
                 </SelectTrigger>
                 <SelectContent
@@ -1279,7 +1297,12 @@ export function LayoutControls() {
             <div className="space-y-1" data-appearance-setting="font" hidden={!matchesFilter("font")}>
               {renderSettingHeading("font", `${appearanceId}-font-label`, `${appearanceId}-font`)}
               <Select value={font} onValueChange={onFontChange}>
-                <SelectTrigger id={`${appearanceId}-font`} size="sm" className="w-full text-xs">
+                <SelectTrigger
+                  id={`${appearanceId}-font`}
+                  aria-describedby={getSavedValueDescriptionId("font")}
+                  size="sm"
+                  className="w-full text-xs"
+                >
                   <SelectValue placeholder="Select font" />
                 </SelectTrigger>
                 <SelectContent
@@ -1302,6 +1325,7 @@ export function LayoutControls() {
               {renderSettingHeading("ui_scale", `${appearanceId}-ui-scale-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-ui-scale-label`}
+                aria-describedby={getSavedValueDescriptionId("ui_scale")}
                 size="sm"
                 spacing={0}
                 variant="outline"
@@ -1321,6 +1345,7 @@ export function LayoutControls() {
               {renderSettingHeading("motion", `${appearanceId}-motion-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-motion-label`}
+                aria-describedby={getSavedValueDescriptionId("motion")}
                 size="sm"
                 spacing={0}
                 variant="outline"
@@ -1340,6 +1365,7 @@ export function LayoutControls() {
               {renderSettingHeading("focus_outline", `${appearanceId}-focus-outline-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-focus-outline-label`}
+                aria-describedby={getSavedValueDescriptionId("focus_outline")}
                 size="sm"
                 spacing={0}
                 variant="outline"
@@ -1359,6 +1385,7 @@ export function LayoutControls() {
               {renderSettingHeading("theme_mode", `${appearanceId}-theme-mode-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-theme-mode-label`}
+                aria-describedby={getSavedValueDescriptionId("theme_mode")}
                 size="sm"
                 spacing={0}
                 variant="outline"
@@ -1386,6 +1413,7 @@ export function LayoutControls() {
               {renderSettingHeading("content_layout", `${appearanceId}-page-layout-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-page-layout-label`}
+                aria-describedby={getSavedValueDescriptionId("content_layout")}
                 size="sm"
                 spacing={0}
                 variant="outline"
@@ -1406,6 +1434,7 @@ export function LayoutControls() {
               {renderSettingHeading("navbar_style", `${appearanceId}-navbar-behavior-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-navbar-behavior-label`}
+                aria-describedby={getSavedValueDescriptionId("navbar_style")}
                 size="sm"
                 spacing={0}
                 variant="outline"
@@ -1430,6 +1459,7 @@ export function LayoutControls() {
               {renderSettingHeading("sidebar_variant", `${appearanceId}-sidebar-style-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-sidebar-style-label`}
+                aria-describedby={getSavedValueDescriptionId("sidebar_variant")}
                 size="sm"
                 spacing={0}
                 variant="outline"
@@ -1457,6 +1487,7 @@ export function LayoutControls() {
               {renderSettingHeading("sidebar_collapsible", `${appearanceId}-sidebar-collapse-mode-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-sidebar-collapse-mode-label`}
+                aria-describedby={getSavedValueDescriptionId("sidebar_collapsible")}
                 size="sm"
                 spacing={0}
                 variant="outline"
