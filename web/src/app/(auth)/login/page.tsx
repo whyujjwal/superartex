@@ -75,6 +75,7 @@ const termsTextSizes = {
 type TermsTextSize = keyof typeof termsTextSizes;
 const defaultTermsFindOptions = { wholeWords: false, matchCase: false };
 type TermsFindOptions = typeof defaultTermsFindOptions;
+type TermsMatch = { range: Range; preview: string };
 const TERMS_ARTICLES = [
   "Article 1 · Definitions and Open-Source License",
   "Article 2 · Permitted Scope of Use",
@@ -139,14 +140,14 @@ function findTermsMatches(
   terms: HTMLElement | null,
   query: string,
   { wholeWords, matchCase, headingsOnly }: TermsFindOptions & { headingsOnly: boolean },
-): Range[] {
+): TermsMatch[] {
   const literal = query.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (!terms || !literal) return [];
 
   const source = wholeWords ? String.raw`(?<![\p{L}\p{N}\p{M}_])${literal}(?![\p{L}\p{N}\p{M}_])` : literal;
   const pattern = new RegExp(source, matchCase ? "gu" : "giu");
   const doc = terms.ownerDocument;
-  const matches: Range[] = [];
+  const matches: TermsMatch[] = [];
   for (const block of terms.querySelectorAll(headingsOnly ? "h4" : "h4, p, li")) {
     const walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT);
     const segments: { node: Text; offset: number }[] = [];
@@ -165,7 +166,13 @@ function findTermsMatches(
       const range = doc.createRange();
       range.setStart(first.node, result.index - first.offset);
       range.setEnd(last.node, end - last.offset);
-      matches.push(range);
+      const previewStart = Math.max(0, result.index - 24);
+      const previewEnd = Math.min(text.length, end + 40, previewStart + 112);
+      const preview = text.slice(previewStart, previewEnd).replace(/\s+/g, " ").trim();
+      matches.push({
+        range,
+        preview: `${previewStart > 0 ? "…" : ""}${preview}${previewEnd < text.length ? "…" : ""}`,
+      });
     }
   }
   return matches;
@@ -226,7 +233,7 @@ export default function LoginPage() {
   const [termsFindOptions, setTermsFindOptions] = useState(defaultTermsFindOptions);
   const [rememberTermsFind, setRememberTermsFind] = useState(false);
   const [termsQuery, setTermsQuery] = useState("");
-  const [termsMatches, setTermsMatches] = useState<Range[]>([]);
+  const [termsMatches, setTermsMatches] = useState<TermsMatch[]>([]);
   const [termsMatchIndex, setTermsMatchIndex] = useState<number | null>(null);
   const [termsFindOrigin, setTermsFindOrigin] = useState<number | null>(null);
   const termsBodyRef = useRef<HTMLElement>(null);
@@ -633,27 +640,28 @@ export default function LoginPage() {
     const count = termsMatches.length;
     const firstIndex = step === 1 ? 0 : count - 1;
     const index = termsMatchIndex === null ? firstIndex : (termsMatchIndex + step + count) % count;
-    const match = termsMatches[index];
+    const match = termsMatches[index].range;
     if (!terms.contains(match.commonAncestorContainer)) return;
 
     const origin = terms.scrollTop;
     setTermsFindOrigin((previous) => previous ?? origin);
+    resizeTermsReader(() => setTermsMatchIndex(index), origin);
     const offset = match.getBoundingClientRect().top - terms.getBoundingClientRect().top - terms.clientTop;
     termsArticleJump.current = null;
-    scrollTermsTo(terms, origin + offset, readToEnd);
+    scrollTermsTo(terms, terms.scrollTop + offset, readToEnd);
     refreshTermsProgress.current?.();
-    setTermsMatchIndex(index);
   }
 
   const currentTermsMatch = termsMatchIndex === null ? undefined : termsMatches[termsMatchIndex];
+  const activeTermsRange = currentTermsMatch?.range;
   const termsMatchCount = `${termsMatches.length} ${termsMatches.length === 1 ? "match" : "matches"}`;
   const termsFindStatus =
     termsMatchIndex === null ? termsMatchCount : `Match ${termsMatchIndex + 1} of ${termsMatches.length}`;
   const termsMatchesByArticle = useMemo(() => {
     const counts = new Map<string, number>();
     if (!termsArticleOnly) {
-      for (const match of termsMatches) {
-        const article = match.startContainer.parentElement?.closest("section")?.firstElementChild?.id;
+      for (const { range } of termsMatches) {
+        const article = range.startContainer.parentElement?.closest("section")?.firstElementChild?.id;
         if (article?.startsWith(TERMS_ARTICLE_ID_PREFIX)) counts.set(article, (counts.get(article) ?? 0) + 1);
       }
     }
@@ -682,24 +690,24 @@ export default function LoginPage() {
       return;
     }
 
-    CSS.highlights.set(TERMS_FIND_ALL_HIGHLIGHT, new Highlight(...termsMatches));
+    CSS.highlights.set(TERMS_FIND_ALL_HIGHLIGHT, new Highlight(...termsMatches.map(({ range }) => range)));
     return () => {
       CSS.highlights.delete(TERMS_FIND_ALL_HIGHLIGHT);
     };
   }, [termsMatches]);
 
   useEffect(() => {
-    if (!currentTermsMatch || typeof CSS === "undefined" || !CSS.highlights || typeof Highlight === "undefined") {
+    if (!activeTermsRange || typeof CSS === "undefined" || !CSS.highlights || typeof Highlight === "undefined") {
       return;
     }
 
-    const highlight = new Highlight(currentTermsMatch);
+    const highlight = new Highlight(activeTermsRange);
     highlight.priority = 1;
     CSS.highlights.set(TERMS_FIND_HIGHLIGHT, highlight);
     return () => {
       CSS.highlights.delete(TERMS_FIND_HIGHLIGHT);
     };
-  }, [currentTermsMatch]);
+  }, [activeTermsRange]);
 
   function getTermsText() {
     const text = termsBodyRef.current?.innerText.trim();
@@ -1415,9 +1423,10 @@ export default function LoginPage() {
                     </Button>
                     <span
                       role="status"
-                      className="min-h-4 min-w-0 basis-full truncate text-muted-foreground text-xs leading-4"
+                      className="wrap-anywhere min-h-4 min-w-0 basis-full text-muted-foreground text-xs leading-4"
                     >
-                      {termsQuery.trim() ? termsFindStatus : ""}
+                      <span>{termsQuery.trim() ? termsFindStatus : ""}</span>
+                      {currentTermsMatch && <span> · {currentTermsMatch.preview}</span>}
                     </span>
                   </div>
                 )}

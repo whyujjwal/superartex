@@ -1570,7 +1570,15 @@ test("Terms Find highlights literal matches and can restore the reading position
     findElement(form.render(), (element) => element.props["aria-label"] === label || element.props.children === label)
       ?.props;
   const status = (label) =>
-    findElement(form.render(), (element) => element.props.role === "status" && element.props.children === label);
+    findElement(form.render(), (element) => {
+      if (element.props.role !== "status") return false;
+      const [count] = Children.toArray(element.props.children);
+      return isValidElement(count) && count.props.children === label;
+    });
+  const preview = (label) => {
+    const [, excerpt] = Children.toArray(status(label).props.children);
+    return excerpt && Children.toArray(excerpt.props.children).join("");
+  };
   const block = (top, pieces, article, heading = false) => {
     const element = { top, heading };
     const section = { firstElementChild: { id: `login-terms-text-article-${article}` } };
@@ -1695,6 +1703,7 @@ test("Terms Find highlights literal matches and can restore the reading position
   assert.equal(returnToReading().disabled, true);
   control("Search Terms").onChange({ target: { value: "A+B" } });
   assert.ok(status("2 matches"));
+  assert.equal(preview("2 matches"), undefined);
   assert.match(optionLabel(1), /\(1 match\)$/);
   assert.doesNotMatch(optionLabel(2), /match\)$/);
   assert.match(optionLabel(4), /\(1 match\)$/);
@@ -1719,14 +1728,14 @@ test("Terms Find highlights literal matches and can restore the reading position
   assert.equal(prevented, true);
   assert.equal(terms.scrollTop, 790);
   assert.equal(returnToReading().disabled, false);
-  assert.ok(status("Match 2 of 2"));
+  assert.equal(preview("Match 2 of 2"), " · A+B near the bottom");
   assert.deepEqual([...currentHighlight()], [ranges[1]]);
   assert.equal(currentHighlight().priority, 1);
   assert.equal(allHighlights(), highlightedMatches);
   assert.equal(control("I have read and agree to all the terms").disabled, true);
   control("Next match").onClick();
   assert.equal(terms.scrollTop, 300);
-  assert.ok(status("Match 1 of 2"));
+  assert.equal(preview("Match 1 of 2"), " · a+B inline");
   assert.deepEqual([...currentHighlight()], [ranges[0]]);
   assert.equal(pressFind({ ctrlKey: false, metaKey: true, target: search }), true);
   assert.equal(focused, true);
@@ -1743,6 +1752,7 @@ test("Terms Find highlights literal matches and can restore the reading position
   assert.equal(focused, true);
   assert.equal(terms.scrollTop, 300);
   assert.equal(termsHighlights.size, 0);
+  assert.equal(preview(""), undefined);
 
   control("Search Terms").onChange({ target: { value: "A+B" } });
   const escapeTerms = (event) => dialog().onEscapeKeyDown(event);
