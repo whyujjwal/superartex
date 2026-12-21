@@ -125,6 +125,7 @@ function fixture({
       Eye: "svg",
       EyeOff: "svg",
       ShieldCheck: "svg",
+      Undo2: "svg",
       XIcon: "svg",
     },
     sonner: { toast: { success: (message) => toasts.push(message), error: (message) => toasts.push(message) } },
@@ -1291,7 +1292,7 @@ test("Terms shows the article at the reading position without changing the selec
   assert.deepEqual(form.calls, []);
 });
 
-test("Terms Find highlights literal matches across inline elements without scrolling until navigation", async () => {
+test("Terms Find highlights literal matches and can restore the reading position before the first jump", async () => {
   const termsHighlights = new Map();
   const allHighlights = () => termsHighlights.get("superartex-terms-matches");
   const currentHighlight = () => termsHighlights.get("superartex-terms-match");
@@ -1328,12 +1329,14 @@ test("Terms Find highlights literal matches across inline elements without scrol
   ];
   const ranges = [];
   const handlers = new Map();
+  let readerFocused = false;
   const terms = {
     children: [],
     clientHeight: 200,
     clientTop: 1,
     scrollHeight: 1_000,
     scrollTop: 175,
+    focus: ({ preventScroll }) => (readerFocused = preventScroll),
     addEventListener: (event, callback) => handlers.set(event, callback),
     removeEventListener: (event) => handlers.delete(event),
     getBoundingClientRect: () => ({ top: 100 }),
@@ -1394,6 +1397,8 @@ test("Terms Find highlights literal matches across inline elements without scrol
   assert.equal(control("Search Terms"), undefined);
   assert.equal(pressFind(), true);
   control("Search Terms").ref.current = search;
+  const returnToReading = () => control("Return to reading spot");
+  assert.equal(returnToReading().disabled, true);
   control("Search Terms").onChange({ target: { value: "A+B" } });
   assert.ok(status("2 matches"));
   assert.equal(terms.scrollTop, 175);
@@ -1416,6 +1421,7 @@ test("Terms Find highlights literal matches across inline elements without scrol
   handlers.get("scroll")();
   assert.equal(prevented, true);
   assert.equal(terms.scrollTop, 790);
+  assert.equal(returnToReading().disabled, false);
   assert.ok(status("Match 2 of 2"));
   assert.deepEqual([...currentHighlight()], [ranges[1]]);
   assert.equal(currentHighlight().priority, 1);
@@ -1455,14 +1461,27 @@ test("Terms Find highlights literal matches across inline elements without scrol
   assert.equal(pressEscape({ repeat: true }), true);
   assert.equal(pressEscape(), false);
 
+  returnToReading().onClick();
+  assert.equal(control("Search Terms"), undefined);
+  assert.equal(terms.scrollTop, 175);
+  assert.equal(readerFocused, true);
+  assert.equal(control("I have read and agree to all the terms").disabled, true);
+  assert.equal(termsHighlights.size, 0);
+  findToggle().onClick();
+  assert.equal(returnToReading().disabled, true);
+  assert.equal(control("Search Terms").value, "");
+
   control("Search Terms").onChange({ target: { value: "A+B" } });
   assert.ok(status("2 matches"));
   assert.equal(allHighlights().size, 2);
+  control("Next match").onClick();
+  assert.equal(returnToReading().disabled, false);
   control("Find in Terms").onClick();
   assert.equal(control("Search Terms"), undefined);
   assert.equal(termsHighlights.size, 0);
   control("Find in Terms").onClick();
   assert.equal(control("Search Terms").value, "");
+  assert.equal(returnToReading().disabled, true);
   assert.equal(control("Next match").disabled, true);
   unmountTerms();
   assert.deepEqual(form.calls, []);

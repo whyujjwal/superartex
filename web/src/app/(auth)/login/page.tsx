@@ -4,7 +4,7 @@ import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useRe
 
 import { useRouter } from "next/navigation";
 
-import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp, Copy, ShieldCheck, XIcon } from "lucide-react";
+import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp, Copy, ShieldCheck, Undo2, XIcon } from "lucide-react";
 import { flushSync } from "react-dom";
 
 import { ThemeSwitcher } from "@/components/theme-switcher";
@@ -159,6 +159,7 @@ export default function LoginPage() {
   const [termsQuery, setTermsQuery] = useState("");
   const [termsMatches, setTermsMatches] = useState<Range[]>([]);
   const [termsMatchIndex, setTermsMatchIndex] = useState<number | null>(null);
+  const [termsFindOrigin, setTermsFindOrigin] = useState<number | null>(null);
   const termsBodyRef = useRef<HTMLElement>(null);
   const termsFindInputRef = useRef<HTMLInputElement>(null);
   const termsCopyRequest = useRef(0);
@@ -256,9 +257,9 @@ export default function LoginPage() {
     setLocalStorageValue(TERMS_TEXT_SIZE_KEY, size);
   }
 
-  function resizeTermsReader(update: () => void) {
+  function resizeTermsReader(update: () => void, position?: number) {
     const terms = termsBodyRef.current;
-    const top = terms?.scrollTop ?? 0;
+    const top = position ?? terms?.scrollTop ?? 0;
 
     flushSync(update);
     if (terms) scrollTermsTo(terms, top, readToEnd);
@@ -273,6 +274,7 @@ export default function LoginPage() {
     const heading = selectedTermsHeading();
     if (!terms || !heading) return;
 
+    setTermsFindOrigin(null);
     const offset = heading.getBoundingClientRect().top - terms.getBoundingClientRect().top - terms.clientTop;
     scrollTermsTo(terms, terms.scrollTop + offset, readToEnd);
     heading.focus({ preventScroll: true });
@@ -301,12 +303,26 @@ export default function LoginPage() {
     clearTermsSearch();
   }
 
+  function closeTermsFind() {
+    setTermsFindOpen(false);
+    changeTermsQuery("");
+    setTermsFindOrigin(null);
+  }
+
   function toggleTermsFind() {
-    resizeTermsReader(() => {
-      setTermsFindOpen(!termsFindOpen);
-      if (termsFindOpen) changeTermsQuery("");
-    });
-    if (!termsFindOpen) termsFindInputRef.current?.focus({ preventScroll: true });
+    if (termsFindOpen) {
+      resizeTermsReader(closeTermsFind);
+      return;
+    }
+
+    resizeTermsReader(() => setTermsFindOpen(true));
+    termsFindInputRef.current?.focus({ preventScroll: true });
+  }
+
+  function returnFromTermsFind() {
+    if (termsFindOrigin === null) return;
+    resizeTermsReader(closeTermsFind, termsFindOrigin);
+    termsBodyRef.current?.focus({ preventScroll: true });
   }
 
   function handleTermsFindShortcut(event: ReactKeyboardEvent<HTMLDivElement>) {
@@ -343,8 +359,10 @@ export default function LoginPage() {
     const match = termsMatches[index];
     if (!terms.contains(match.commonAncestorContainer)) return;
 
+    const origin = terms.scrollTop;
+    setTermsFindOrigin((previous) => previous ?? origin);
     const offset = match.getBoundingClientRect().top - terms.getBoundingClientRect().top - terms.clientTop;
-    scrollTermsTo(terms, terms.scrollTop + offset, readToEnd);
+    scrollTermsTo(terms, origin + offset, readToEnd);
     setTermsMatchIndex(index);
   }
 
@@ -724,8 +742,7 @@ export default function LoginPage() {
           if (!open) {
             termsCopyRequest.current++;
             setTermsActionStatus("");
-            setTermsFindOpen(false);
-            changeTermsQuery("");
+            closeTermsFind();
           }
           setTermsOpen(open);
         }}
@@ -900,6 +917,18 @@ export default function LoginPage() {
                       onClick={() => navigateTermsMatch(1)}
                     >
                       <ChevronDown aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="outline"
+                      aria-label="Return to reading spot"
+                      aria-controls={TERMS_TEXT_ID}
+                      title="Return to reading spot"
+                      disabled={termsFindOrigin === null}
+                      onClick={returnFromTermsFind}
+                    >
+                      <Undo2 aria-hidden="true" />
                     </Button>
                     <span
                       role="status"
