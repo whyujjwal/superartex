@@ -14,8 +14,16 @@ import { downloadAppearanceJson } from "./download-appearance-json";
 
 const appearanceKeys = Object.keys(appearanceLabels) as PreferenceKey[];
 
+type ReviewSelection = {
+  excludedKeys: PreferenceKey[];
+  previousExcludedKeys: PreferenceKey[] | null;
+};
+
 export function useAppearanceReview(appearance: PreferenceValueMap, settings: ImportedAppearanceSettings | null) {
-  const [excludedKeys, setExcludedKeys] = useState<PreferenceKey[]>([]);
+  const [{ excludedKeys, previousExcludedKeys }, setSelection] = useState<ReviewSelection>({
+    excludedKeys: [],
+    previousExcludedKeys: null,
+  });
   const [selectedOnly, setSelectedOnly] = useState(false);
   const includedSettings = settings
     ? appearanceKeys.flatMap((key) => {
@@ -28,46 +36,64 @@ export function useAppearanceReview(appearance: PreferenceValueMap, settings: Im
   const changedKeys = changes.map(({ key }) => key);
   const selectedKeys = changedKeys.filter((key) => !excludedKeys.includes(key));
   const canApply: boolean = changes.length === 0 || selectedKeys.length > 0;
-  const setAllSelected = (selected: boolean) => {
-    setExcludedKeys((keys) => {
-      if (selected) return keys.filter((key) => !changedKeys.includes(key));
-      return [...new Set([...keys, ...changedKeys])];
+  const changeBulkSelection = (shouldExclude: (isExcluded: boolean) => boolean) => {
+    setSelection((current) => {
+      const next = [
+        ...current.excludedKeys.filter((key) => !changedKeys.includes(key)),
+        ...changedKeys.filter((key) => shouldExclude(current.excludedKeys.includes(key))),
+      ];
+      if (next.length === current.excludedKeys.length && next.every((key) => current.excludedKeys.includes(key))) {
+        return current;
+      }
+      return { excludedKeys: next, previousExcludedKeys: current.excludedKeys };
     });
-  };
-  const invertSelection = () => {
-    setExcludedKeys((keys) => [
-      ...keys.filter((key) => !changedKeys.includes(key)),
-      ...changedKeys.filter((key) => !keys.includes(key)),
-    ]);
   };
   return {
     changes,
     matchingSettings,
     hasSettings: settings !== null,
     selectedKeys,
+    canUndoBulkSelection: previousExcludedKeys !== null,
     selectedOnly,
     setSelectedOnly,
     canApply,
     serializeSelectedChanges: () => (settings ? serializeAppearanceChangesFile(settings, selectedKeys) : null),
     resetSelection: () => {
-      setExcludedKeys([]);
+      setSelection({ excludedKeys: [], previousExcludedKeys: null });
       setSelectedOnly(false);
     },
     setSelected: (key: PreferenceKey, selected: boolean) =>
-      setExcludedKeys((keys) => (selected ? keys.filter((existing) => existing !== key) : [...keys, key])),
-    setAllSelected,
-    invertSelection,
+      setSelection((current) => {
+        const wasSelected = !current.excludedKeys.includes(key);
+        if (selected === wasSelected) return current;
+        return {
+          excludedKeys: selected
+            ? current.excludedKeys.filter((existing) => existing !== key)
+            : [...current.excludedKeys, key],
+          previousExcludedKeys: null,
+        };
+      }),
+    setAllSelected: (selected: boolean) => changeBulkSelection(() => !selected),
+    invertSelection: () => changeBulkSelection((isExcluded) => !isExcluded),
+    undoBulkSelection: () =>
+      setSelection((current) =>
+        current.previousExcludedKeys
+          ? { excludedKeys: current.previousExcludedKeys, previousExcludedKeys: null }
+          : current,
+      ),
   };
 }
 
 export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof useAppearanceReview> }) {
   const id = useId();
   const selectedOnlyControl = useRef<HTMLButtonElement>(null);
+  const invertSelectionControl = useRef<HTMLButtonElement>(null);
   const {
     changes,
     matchingSettings,
     hasSettings,
     selectedKeys,
+    canUndoBulkSelection,
     selectedOnly,
     setSelectedOnly,
     canApply,
@@ -75,6 +101,7 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
     setSelected,
     setAllSelected,
     invertSelection,
+    undoBulkSelection,
   } = review;
   const selectionCount = `${selectedKeys.length} of ${changes.length} ${changes.length === 1 ? "change" : "changes"} selected`;
   const matchingCount = matchingSettings.length;
@@ -133,6 +160,7 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
               </Label>
             </div>
             <Button
+              ref={invertSelectionControl}
               type="button"
               size="xs"
               variant="outline"
@@ -141,6 +169,20 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
             >
               Invert selection
             </Button>
+            {canUndoBulkSelection && (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                aria-controls={`${id}-changes`}
+                onClick={() => {
+                  invertSelectionControl.current?.focus({ preventScroll: true });
+                  undoBulkSelection();
+                }}
+              >
+                Undo selection change
+              </Button>
+            )}
             <div className="flex items-center gap-2">
               <Checkbox
                 ref={selectedOnlyControl}
