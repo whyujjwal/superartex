@@ -82,6 +82,7 @@ const reportCopySuccess = {
   "plain text": "Plain text copied",
   "section text": "Section text copied",
   outline: "Report outline copied",
+  "matching outline headings": "Matching outline headings copied",
 };
 const HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY = "superartex_hide_report_previews_by_default";
 const HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY = "superartex_hide_report_previews_in_background";
@@ -970,7 +971,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
                 markedPosition={snapshot?.markedPosition ?? null}
                 onReadingMarkChange={changeReadingMark}
                 onCopySection={(text, trigger) => void copyReportText(text, "section text", trigger)}
-                onCopyOutline={(text, trigger) => void copyReportText(text, "outline", trigger)}
+                onCopyOutline={(text, trigger, kind) => void copyReportText(text, kind, trigger)}
                 onDownloadOutline={(text) => downloadReportText(text, "plain text", `${reportFileStem}-outline`)}
                 onPrintOutline={(text) => printText(text, `${reportFileStem}-outline`)}
                 onCopySectionLink={(number, trigger) => void copyReportLink({ number, trigger })}
@@ -1239,7 +1240,7 @@ function ReportPreview({
   markedPosition: ReportReadingMark | null;
   onReadingMarkChange: (position: ReportReadingMark | null) => void;
   onCopySection: (text: string, trigger: HTMLButtonElement) => void;
-  onCopyOutline: (text: string, trigger: HTMLButtonElement) => void;
+  onCopyOutline: (text: string, trigger: HTMLButtonElement, kind: "outline" | "matching outline headings") => void;
   onDownloadOutline: (text: string) => void;
   onPrintOutline: (text: string) => void;
   onCopySectionLink: (number: number, trigger: HTMLButtonElement) => void;
@@ -1603,9 +1604,9 @@ function ReportPreview({
     if (text !== undefined) onCopySection(text, trigger);
   }
 
-  function getOutlineText() {
+  function getOutlineText(outlineSections = sections) {
     const baseLevel = sections.reduce((shallowest, section) => Math.min(shallowest, section.level), 6);
-    return sections.map(({ label, level }) => `${"  ".repeat(level - baseLevel)}${label}`).join("\n");
+    return outlineSections.map(({ label, level }) => `${"  ".repeat(level - baseLevel)}${label}`).join("\n");
   }
 
   function downloadSection() {
@@ -1991,10 +1992,23 @@ function ReportPreview({
               type="button"
               size="sm"
               variant="outline"
-              onClick={(event) => onCopyOutline(getOutlineText(), event.currentTarget)}
+              onClick={(event) => onCopyOutline(getOutlineText(), event.currentTarget, "outline")}
             >
               Copy report outline
             </Button>
+            {filteredSections.length < sections.length && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={noSectionsMatch}
+                onClick={(event) =>
+                  onCopyOutline(getOutlineText(filteredSections), event.currentTarget, "matching outline headings")
+                }
+              >
+                Copy matching outline headings
+              </Button>
+            )}
             <Button type="button" size="sm" variant="outline" onClick={() => onDownloadOutline(getOutlineText())}>
               Download report outline
             </Button>
