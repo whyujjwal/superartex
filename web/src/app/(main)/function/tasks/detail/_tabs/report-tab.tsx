@@ -116,6 +116,7 @@ const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
 const REPORT_LIMIT_CODE_HEIGHT_KEY = "superartex_report_limit_code_height";
 const REPORT_HIDE_CODE_BLOCKS_KEY = "superartex_report_hide_code_blocks";
 const REPORT_KEEP_TABLE_HEADERS_KEY = "superartex_report_keep_table_headers";
+const REPORT_KEEP_FIRST_TABLE_COLUMN_KEY = "superartex_report_keep_first_table_column";
 const REPORT_SHADE_TABLE_ROWS_KEY = "superartex_report_shade_table_rows";
 const REPORT_WRAP_TABLE_TEXT_KEY = "superartex_report_wrap_table_text";
 const REPORT_WRAP_LONG_TEXT_KEY = "superartex_report_wrap_long_text";
@@ -150,6 +151,7 @@ type ReportReadingSettings = {
   limitCodeHeight: boolean;
   hideCodeBlocks: boolean;
   keepTableHeaders: boolean;
+  keepFirstTableColumn: boolean;
   shadeTableRows: boolean;
   wrapTableText: boolean;
   wrapLongText: boolean;
@@ -167,6 +169,7 @@ const defaultReportReadingSettings: ReportReadingSettings = {
   limitCodeHeight: false,
   hideCodeBlocks: false,
   keepTableHeaders: false,
+  keepFirstTableColumn: false,
   shadeTableRows: false,
   wrapTableText: false,
   wrapLongText: false,
@@ -184,6 +187,7 @@ const reportReadingStorageKeys = [
   REPORT_LIMIT_CODE_HEIGHT_KEY,
   REPORT_HIDE_CODE_BLOCKS_KEY,
   REPORT_KEEP_TABLE_HEADERS_KEY,
+  REPORT_KEEP_FIRST_TABLE_COLUMN_KEY,
   REPORT_SHADE_TABLE_ROWS_KEY,
   REPORT_WRAP_TABLE_TEXT_KEY,
   REPORT_WRAP_LONG_TEXT_KEY,
@@ -1333,6 +1337,11 @@ function ReportPreview({
     false,
     reportToggleChoices,
   );
+  const [keepFirstTableColumn, setKeepFirstTableColumn] = useReportReaderChoice(
+    REPORT_KEEP_FIRST_TABLE_COLUMN_KEY,
+    false,
+    reportToggleChoices,
+  );
   const [shadeTableRows, setShadeTableRows] = useReportReaderChoice(
     REPORT_SHADE_TABLE_ROWS_KEY,
     false,
@@ -1462,6 +1471,7 @@ function ReportPreview({
     limitCodeHeight ||
     hideCodeBlocks ||
     keepTableHeaders ||
+    keepFirstTableColumn ||
     shadeTableRows ||
     wrapTableText ||
     wrapLongText ||
@@ -1603,8 +1613,8 @@ function ReportPreview({
   // biome-ignore lint/correctness/useExhaustiveDependencies: The rendered scroll regions can change when the report does.
   React.useLayoutEffect(() => {
     const container = preview.current;
-    if (container) return observeReportScrollRegions(container, limitCodeHeight && !hideCodeBlocks);
-  }, [preview, report, limitCodeHeight, hideCodeBlocks]);
+    if (container) return observeReportScrollRegions(container, limitCodeHeight && !hideCodeBlocks, keepFirstTableColumn);
+  }, [preview, report, limitCodeHeight, hideCodeBlocks, keepFirstTableColumn]);
 
   function chooseSection(next: string) {
     if (next !== selectedSection) setIncludeSubsections(false);
@@ -1913,6 +1923,7 @@ function ReportPreview({
     setLimitCodeHeight(settings.limitCodeHeight);
     setHideCodeBlocks(settings.hideCodeBlocks);
     setKeepTableHeaders(settings.keepTableHeaders);
+    setKeepFirstTableColumn(settings.keepFirstTableColumn);
     setShadeTableRows(settings.shadeTableRows);
     setWrapTableText(settings.wrapTableText);
     setWrapLongText(settings.wrapLongText);
@@ -1933,6 +1944,7 @@ function ReportPreview({
       limitCodeHeight,
       hideCodeBlocks,
       keepTableHeaders,
+      keepFirstTableColumn,
       shadeTableRows,
       wrapTableText,
       wrapLongText,
@@ -2319,6 +2331,16 @@ function ReportPreview({
                   size="sm"
                   variant="outline"
                   aria-controls={previewId}
+                  aria-description="In wide tables, pins the first column when there is room beside it to read other columns."
+                  pressed={keepFirstTableColumn}
+                  onPressedChange={setKeepFirstTableColumn}
+                >
+                  Keep first table column visible
+                </Toggle>
+                <Toggle
+                  size="sm"
+                  variant="outline"
+                  aria-controls={previewId}
                   pressed={shadeTableRows}
                   onPressedChange={setShadeTableRows}
                 >
@@ -2647,6 +2669,28 @@ function ReportPreview({
             "[&_[data-report-sticky-table-header]>table>thead]:top-0",
             "[&_[data-report-sticky-table-header]>table>thead]:z-10",
             "[&_[data-report-sticky-table-header]>table>thead]:bg-muted",
+          ],
+          keepFirstTableColumn && [
+            "[&_[data-report-sticky-first-column]>table>:is(thead,tbody)>tr>:first-child]:sticky",
+            "[&_[data-report-sticky-first-column]>table>:is(thead,tbody)>tr>:first-child]:start-0",
+            "[&_[data-report-sticky-first-column]>table>:is(thead,tbody)>tr>:first-child]:z-1",
+            "[&_[data-report-sticky-first-column]>table>:is(thead,tbody)>tr>:first-child]:after:pointer-events-none",
+            "[&_[data-report-sticky-first-column]>table>:is(thead,tbody)>tr>:first-child]:after:absolute",
+            "[&_[data-report-sticky-first-column]>table>:is(thead,tbody)>tr>:first-child]:after:inset-y-0",
+            "[&_[data-report-sticky-first-column]>table>:is(thead,tbody)>tr>:first-child]:after:end-0",
+            "[&_[data-report-sticky-first-column]>table>:is(thead,tbody)>tr>:first-child]:after:w-px",
+            "[&_[data-report-sticky-first-column]>table>:is(thead,tbody)>tr>:first-child]:after:bg-border",
+            "[&_[data-report-sticky-first-column]>table>:is(thead,tbody)>tr>:first-child[data-report-matches]:not([data-report-match])]:before:pointer-events-none",
+            "[&_[data-report-sticky-first-column]>table>:is(thead,tbody)>tr>:first-child[data-report-matches]:not([data-report-match])]:before:absolute",
+            "[&_[data-report-sticky-first-column]>table>:is(thead,tbody)>tr>:first-child[data-report-matches]:not([data-report-match])]:before:inset-0",
+            "[&_[data-report-sticky-first-column]>table>:is(thead,tbody)>tr>:first-child[data-report-matches]:not([data-report-match])]:before:bg-sky-500/20",
+            "[&_[data-report-sticky-first-column]>table>thead>tr>:first-child]:bg-muted",
+            "[&_[data-report-sticky-first-column]>table>thead>tr>:first-child]:z-2",
+            highContrast
+              ? "[&_[data-report-sticky-first-column]>table>tbody>tr>:first-child]:bg-white dark:[&_[data-report-sticky-first-column]>table>tbody>tr>:first-child]:bg-black"
+              : "[&_[data-report-sticky-first-column]>table>tbody>tr>:first-child]:bg-background",
+            shadeTableRows &&
+              "[&_[data-report-sticky-first-column]>table>tbody>tr:nth-child(even)>:first-child]:bg-muted",
           ],
           shadeTableRows && "[&_[data-report-table-scroll]>table>tbody>tr:nth-child(even)]:bg-muted",
           wrapTableText && "[&_[data-report-table-scroll]_:is(th,td)]:wrap-anywhere",
@@ -3071,8 +3115,13 @@ function readSectionText(container: HTMLElement, heading: HTMLHeadingElement, ne
   return chunks.join("").trim();
 }
 
-function observeReportScrollRegions(preview: HTMLElement, limitCodeHeight: boolean) {
-  const tables = preview.querySelectorAll<HTMLElement>("[data-report-table-scroll]");
+function observeReportScrollRegions(preview: HTMLElement, limitCodeHeight: boolean, keepFirstTableColumn: boolean) {
+  const tables = Array.from(preview.querySelectorAll<HTMLElement>("[data-report-table-scroll]"), (region) => ({
+    region,
+    firstColumn: keepFirstTableColumn
+      ? region.querySelector<HTMLElement>(":scope > table > thead > tr > :first-child")
+      : null,
+  }));
   const codeBlocks = limitCodeHeight ? preview.querySelectorAll<HTMLElement>("pre") : [];
   if (!tables.length && !codeBlocks.length) return;
 
@@ -3090,8 +3139,9 @@ function observeReportScrollRegions(preview: HTMLElement, limitCodeHeight: boole
 
   function updateRegions() {
     const keepTableHeaders = preview.dataset?.keepTableHeaders === "true";
-    tables.forEach((region, index) => {
+    tables.forEach(({ region, firstColumn }, index) => {
       const overflowsVertically = region.scrollHeight > region.clientHeight;
+      const overflowsHorizontally = region.scrollWidth > region.clientWidth;
       const header =
         keepTableHeaders && overflowsVertically ? region.querySelector<HTMLElement>(":scope > table > thead") : null;
       // A tall header should not cover the entire scrollable table body.
@@ -3100,7 +3150,12 @@ function observeReportScrollRegions(preview: HTMLElement, limitCodeHeight: boole
       } else {
         region.removeAttribute("data-report-sticky-table-header");
       }
-      if (region.scrollWidth > region.clientWidth || overflowsVertically) {
+      // A pinned column must leave at least half the scrollable width available for the other columns.
+      region.toggleAttribute(
+        "data-report-sticky-first-column",
+        Boolean(firstColumn && overflowsHorizontally && firstColumn.offsetWidth * 2 <= region.clientWidth),
+      );
+      if (overflowsHorizontally || overflowsVertically) {
         region.tabIndex = 0;
         region.setAttribute("aria-label", `Scrollable report table ${index + 1}`);
       } else {
@@ -3122,9 +3177,12 @@ function observeReportScrollRegions(preview: HTMLElement, limitCodeHeight: boole
 
   updateRegions();
   const observer = new ResizeObserver(updateRegions);
-  for (const region of [...tables, ...codeBlocks]) {
+  for (const region of [...tables.map(({ region }) => region), ...codeBlocks]) {
     observer.observe(region);
     if (region.firstElementChild) observer.observe(region.firstElementChild);
+  }
+  for (const { firstColumn } of tables) {
+    if (firstColumn) observer.observe(firstColumn);
   }
   return () => {
     observer.disconnect();
