@@ -70,6 +70,7 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     "@/lib/session-expiry-reminder.client": reminder,
     "date-fns": { formatDuration },
     react: {
+      useId: () => "fixture-reminder-summary",
       useState(initial) {
         const index = stateIndex++;
         if (state[index] === undefined) state[index] = initial;
@@ -214,6 +215,16 @@ function readLabel(view) {
   return { exact: time.props.dateTime, remaining: remaining.props.children };
 }
 
+function readReminderSummary(label) {
+  const trigger = label.reminderMenu().children[0].props;
+  const [name, summary] = trigger.children;
+  assert.equal(name.props.children, "Sign-in reminder");
+  assert.equal(trigger["aria-label"], name.props.children);
+  assert.equal(trigger.textValue, name.props.children);
+  assert.equal(trigger["aria-describedby"], summary.props.id);
+  return summary.props.children;
+}
+
 test("the UTC preference stays in the account menu, persists on reopen, and syncs other local tabs", async () => {
   const expiry = new Date(start + 5 * minute);
   const labels = [];
@@ -269,7 +280,7 @@ test("the reminder menu offers lead times up to 30 minutes and follows another t
   const second = mount(expiry, true, stored);
   const group = (label) => label.reminderMenu()?.children[1].props.children.props.children[0].props;
 
-  assert.equal(first.reminderMenu()?.children[0].props.children, "Sign-in reminder");
+  assert.equal(readReminderSummary(first), "5 minutes before");
   assert.deepEqual(
     Array.from(group(first).children, (child) => child.props.value),
     ["1", "5", "15", "30", "off"],
@@ -280,25 +291,34 @@ test("the reminder menu offers lead times up to 30 minutes and follows another t
   group(first).onValueChange("30");
   assert.equal(stored.get(reminderKey), "30");
   assert.equal(group(first).value, "30");
+  assert.equal(readReminderSummary(first), "30 minutes before");
   assert.equal(group(second).value, "5");
+  assert.equal(readReminderSummary(second), "5 minutes before");
 
   second.storageChanged(reminderKey, {});
   assert.equal(group(second).value, "5");
   second.storageChanged(reminderKey);
   assert.equal(group(second).value, "30");
+  assert.equal(readReminderSummary(second), "30 minutes before");
   assert.equal(group(mount(expiry, true, stored)).value, "30");
 
   group(first).onValueChange("off");
   assert.equal(stored.get(reminderKey), "off");
   assert.equal(group(first).value, "off");
+  assert.equal(readReminderSummary(first), "Off");
   assert.deepEqual(readLabel(first.render()), { exact: expiry.toISOString(), remaining: "20 minutes left" });
   second.storageChanged(reminderKey);
   assert.equal(group(second).value, "off");
+  assert.equal(readReminderSummary(second), "Off");
   assert.equal(group(mount(expiry, true, stored)).value, "off");
 
   stored.set(reminderKey, "invalid");
   second.storageChanged(reminderKey);
   assert.equal(group(second).value, "5");
+  assert.equal(readReminderSummary(second), "5 minutes before");
+
+  group(first).onValueChange("1");
+  assert.equal(readReminderSummary(first), "1 minute before");
 });
 
 test("the five-minute snooze preference syncs independently of reminder lead and survives blocked writes", () => {
@@ -345,17 +365,27 @@ test("the account menu offers Resume only during a snooze in its own tab", () =>
     resume: () => first.setPendingSnooze(null),
   };
   assert.equal(first.resumeItem(), undefined);
+  assert.equal(readReminderSummary(first), "15 minutes before");
   first.setPendingSnooze(snooze);
+  assert.equal(readReminderSummary(first), "Snoozed");
   assert.equal(otherTab.resumeItem(), undefined);
+  assert.equal(readReminderSummary(otherTab), "15 minutes before");
   first.reopen();
   assert.equal(first.resumeItem().onSelect, snooze.resume);
   first.resumeItem().onSelect();
   assert.equal(first.resumeItem(), undefined);
+  assert.equal(readReminderSummary(first), "15 minutes before");
   assert.deepEqual([...stored], preferences);
 
   first.setPendingSnooze(snooze);
   first.advance(5 * minute);
   assert.equal(first.resumeItem(), undefined);
+  assert.equal(readReminderSummary(first), "15 minutes before");
+
+  first.setPendingSnooze({ ...snooze, until: start + 10 * minute });
+  first.advance(3 * minute);
+  assert.equal(first.resumeItem(), undefined);
+  assert.equal(readReminderSummary(first), "Expired");
 });
 
 test("the 24-hour clock uses midnight as 00:00 and stays independent of UTC, countdown, and copying", async () => {

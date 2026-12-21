@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { formatDuration } from "date-fns";
 import { toast } from "sonner";
@@ -58,11 +58,16 @@ function getTimeLeft(milliseconds: number): { text: string; nextUpdateIn?: numbe
   };
 }
 
+function reminderLeadLabel(option: ReturnType<typeof getSessionExpiryReminder>) {
+  return option === "off" ? "Off" : `${option} ${option === "1" ? "minute" : "minutes"} before`;
+}
+
 export function SessionExpiryLabel() {
+  const reminderSummaryId = useId();
   const [session, setSession] = useState<{ expiry: Date; timeLeft: string } | null>(null);
   const [showUtc, setShowUtc] = useState(false);
   const [use24HourClock, setUse24HourClock] = useState(false);
-  const [reminder, setReminder] = useState<string>(DEFAULT_SESSION_EXPIRY_REMINDER);
+  const [reminder, setReminder] = useState<ReturnType<typeof getSessionExpiryReminder>>(DEFAULT_SESSION_EXPIRY_REMINDER);
   const [useLongSnooze, setUseLongSnooze] = useState(false);
   const [pendingSnooze, setPendingSnooze] = useState<PendingSessionExpirySnooze | null>(null);
 
@@ -151,6 +156,13 @@ export function SessionExpiryLabel() {
   if (!session) return null;
   const { expiry, timeLeft } = session;
   const timestamp = expiry.toISOString();
+  const now = Date.now();
+  const expired = expiry.getTime() <= now;
+  const activeSnooze =
+    !expired && reminder !== "off" && pendingSnooze && pendingSnooze.until > now ? pendingSnooze : null;
+  let reminderSummary = reminderLeadLabel(reminder);
+  if (expired) reminderSummary = "Expired";
+  else if (activeSnooze) reminderSummary = "Snoozed";
 
   function changeTimeZone(checked: boolean) {
     setShowUtc(checked);
@@ -218,13 +230,22 @@ export function SessionExpiryLabel() {
       </DropdownMenuCheckboxItem>
       <DropdownMenuItem onSelect={(event) => void copyExpiry(event)}>Copy sign-in expiry (UTC)</DropdownMenuItem>
       <DropdownMenuSub>
-        <DropdownMenuSubTrigger>Sign-in reminder</DropdownMenuSubTrigger>
+        <DropdownMenuSubTrigger
+          aria-label="Sign-in reminder"
+          aria-describedby={reminderSummaryId}
+          textValue="Sign-in reminder"
+        >
+          <span className="min-w-0 flex-1">Sign-in reminder</span>
+          <span id={reminderSummaryId} className="shrink-0 text-muted-foreground text-xs">
+            {reminderSummary}
+          </span>
+        </DropdownMenuSubTrigger>
         <DropdownMenuPortal>
           <DropdownMenuSubContent>
             <DropdownMenuRadioGroup value={reminder} onValueChange={setSessionExpiryReminder}>
               {SESSION_EXPIRY_REMINDER_OPTIONS.map((option) => (
                 <DropdownMenuRadioItem key={option} value={option}>
-                  {option === "off" ? "Off" : `${option} ${option === "1" ? "minute" : "minutes"} before`}
+                  {reminderLeadLabel(option)}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
@@ -238,8 +259,8 @@ export function SessionExpiryLabel() {
           </DropdownMenuSubContent>
         </DropdownMenuPortal>
       </DropdownMenuSub>
-      {pendingSnooze && pendingSnooze.until > Date.now() && (
-        <DropdownMenuItem onSelect={pendingSnooze.resume}>Resume sign-in reminder</DropdownMenuItem>
+      {activeSnooze && (
+        <DropdownMenuItem onSelect={activeSnooze.resume}>Resume sign-in reminder</DropdownMenuItem>
       )}
     </>
   );
