@@ -121,6 +121,7 @@ const REPORT_SERIF_TEXT_KEY = "superartex_report_serif_text";
 const REPORT_LIMIT_LINE_WIDTH_KEY = "superartex_report_limit_line_width";
 const REPORT_EXTRA_LINE_SPACING_KEY = "superartex_report_extra_line_spacing";
 const REPORT_EXTRA_LETTER_SPACING_KEY = "superartex_report_extra_letter_spacing";
+const REPORT_EMPHASIZE_HEADINGS_KEY = "superartex_report_emphasize_headings";
 const REPORT_HIGH_CONTRAST_KEY = "superartex_report_high_contrast";
 const reportHighContrastPalette = [
   "bg-white text-foreground dark:bg-black",
@@ -154,6 +155,7 @@ type ReportReadingSettings = {
   limitLineWidth: boolean;
   extraLineSpacing: boolean;
   extraLetterSpacing: boolean;
+  emphasizeHeadings: boolean;
   highContrast: boolean;
 };
 const defaultReportReadingSettings: ReportReadingSettings = {
@@ -170,6 +172,7 @@ const defaultReportReadingSettings: ReportReadingSettings = {
   limitLineWidth: false,
   extraLineSpacing: false,
   extraLetterSpacing: false,
+  emphasizeHeadings: false,
   highContrast: false,
 };
 const reportReadingStorageKeys = [
@@ -186,6 +189,7 @@ const reportReadingStorageKeys = [
   REPORT_LIMIT_LINE_WIDTH_KEY,
   REPORT_EXTRA_LINE_SPACING_KEY,
   REPORT_EXTRA_LETTER_SPACING_KEY,
+  REPORT_EMPHASIZE_HEADINGS_KEY,
   REPORT_HIGH_CONTRAST_KEY,
 ];
 function normalizeStoredReportReadingSetting(key: string, stored: string | null) {
@@ -1352,6 +1356,11 @@ function ReportPreview({
     false,
     reportToggleChoices,
   );
+  const [emphasizeHeadings, setEmphasizeHeadings] = useReportReaderChoice(
+    REPORT_EMPHASIZE_HEADINGS_KEY,
+    false,
+    reportToggleChoices,
+  );
   const [highContrast, setHighContrast] = useReportReaderChoice(REPORT_HIGH_CONTRAST_KEY, false, reportToggleChoices);
   const [reportBlocks, setReportBlocks] = React.useState<ReportBlock[]>([]);
   const [blockTypeFilter, setBlockTypeFilter] = React.useState<ReportBlockTypeFilter>("all");
@@ -1450,6 +1459,7 @@ function ReportPreview({
     limitLineWidth ||
     extraLineSpacing ||
     extraLetterSpacing ||
+    emphasizeHeadings ||
     highContrast;
 
   const discardReadingSettingsUndo = React.useCallback(() => {
@@ -1858,6 +1868,7 @@ function ReportPreview({
     setLimitLineWidth(settings.limitLineWidth);
     setExtraLineSpacing(settings.extraLineSpacing);
     setExtraLetterSpacing(settings.extraLetterSpacing);
+    setEmphasizeHeadings(settings.emphasizeHeadings);
     setHighContrast(settings.highContrast);
   }
 
@@ -1877,6 +1888,7 @@ function ReportPreview({
       limitLineWidth,
       extraLineSpacing,
       extraLetterSpacing,
+      emphasizeHeadings,
       highContrast,
     };
     applyReadingSettings(defaultReportReadingSettings);
@@ -2171,6 +2183,15 @@ function ReportPreview({
               onPressedChange={setExtraLetterSpacing}
             >
               Extra letter spacing
+            </Toggle>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              pressed={emphasizeHeadings}
+              onPressedChange={setEmphasizeHeadings}
+            >
+              Emphasize report headings
             </Toggle>
             <Toggle
               size="sm"
@@ -2556,6 +2577,12 @@ function ReportPreview({
           extraLetterSpacing && [
             "[&_:is(h1,h2,h3,h4,h5,h6,p,li,th,td)]:tracking-[0.08em]",
             "[&_:is(pre,code)]:[letter-spacing:normal]",
+          ],
+          emphasizeHeadings && [
+            "[&_[data-markdown-heading-level]]:border-primary",
+            "[&_[data-markdown-heading-level]]:border-s-2",
+            "[&_[data-markdown-heading-level]]:ps-2",
+            "[&_[data-markdown-heading-level]]:font-semibold",
           ],
           reportTextSizes.find(({ value }) => value === textSize)?.className,
         )}
