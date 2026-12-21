@@ -90,13 +90,40 @@ function shortcutKeys(key: string, platform: ShortcutPlatform): [string, string?
   return [`Ctrl + ${letter}`, `Command + ${letter}`];
 }
 
-function matchesShortcutChord(label: string, query: string) {
+function shortcutChordVariants(label: string) {
   const keys = label.toLowerCase().split(" + ");
-  const variants = keys.reduce(
-    (prefixes, key) => prefixes.flatMap((prefix) => [key, ...(shortcutKeyAliases[key] ?? [])].map((name) => prefix + name)),
+  return keys.reduce(
+    (prefixes, key) =>
+      prefixes.flatMap((prefix) => [key, ...(shortcutKeyAliases[key] ?? [])].map((name) => prefix + name)),
     [""],
   );
-  return variants.some((variant) => variant.includes(query));
+}
+
+function matchesShortcutFilter(label: string, key: string, query: string, platform: ShortcutPlatform) {
+  const action = label.toLowerCase();
+  const words = query.split(" ");
+  const matchesAction = (terms: string[]) => terms.every((term) => action.includes(term));
+  if (matchesAction(words)) return true;
+
+  const chords = shortcutKeys(key, platform).flatMap((name) => (name ? shortcutChordVariants(name) : []));
+  const keyTerms = words.map((word) => word.replace(/\+/g, ""));
+  const chordQuery = keyTerms.join("");
+  if (chordQuery && chords.some((chord) => chord.includes(chordQuery))) return true;
+
+  // A mixed query pairs a full chord at either end with words from the same action.
+  const longestChord = Math.max(...chords.map((chord) => chord.length));
+  let first = "";
+  let last = "";
+  for (let split = 1; split < words.length; split++) {
+    const firstTerm = keyTerms[split - 1];
+    const lastTerm = keyTerms[keyTerms.length - split];
+    first += firstTerm;
+    last = lastTerm + last;
+    if (firstTerm && chords.includes(first) && matchesAction(words.slice(split))) return true;
+    if (lastTerm && chords.includes(last) && matchesAction(words.slice(0, -split))) return true;
+    if (first.length >= longestChord && last.length >= longestChord) break;
+  }
+  return false;
 }
 
 function ShortcutReferenceActions({
@@ -178,17 +205,8 @@ export function KeyboardShortcutsDialog({
     return true;
   });
   const filterTerm = filter.trim().toLowerCase().replace(/\s+/g, " ");
-  const filterWords = filterTerm.split(" ");
-  const chordTerm = filterTerm.replace(/[\s+]/g, "");
   const matchingShortcuts = filterTerm
-    ? availableShortcuts.filter(({ label, key }) => {
-        const action = label.toLowerCase();
-        return (
-          filterWords.every((word) => action.includes(word)) ||
-          (chordTerm !== "" &&
-            shortcutKeys(key, platform).some((keyLabel) => keyLabel && matchesShortcutChord(keyLabel, chordTerm)))
-        );
-      })
+    ? availableShortcuts.filter(({ label, key }) => matchesShortcutFilter(label, key, filterTerm, platform))
     : availableShortcuts;
   const shortcutNotes = [
     {
@@ -417,7 +435,7 @@ export function KeyboardShortcutsDialog({
                   id={filterId}
                   type="search"
                   autoComplete="off"
-                  placeholder="Action or keys"
+                  placeholder="Action, keys, or both"
                   aria-controls={shortcutListId}
                   aria-keyshortcuts={filter ? "Control+F Meta+F Escape" : "Control+F Meta+F"}
                   className="appearance-none pe-9 [&::-webkit-search-cancel-button]:hidden"

@@ -90,15 +90,19 @@ function mountPreferences(storage) {
     subscribe(listener) {
       return store.subscribe(listener);
     },
-    renderDialog() {
+    renderDialog({ filter = "", platform = "all", showReportFind = false } = {}) {
       const dialogExports = {};
       const storageExports = {};
       runInNewContext(storageCode, { exports: storageExports, window, process: { env: { NODE_ENV: "production" } } });
+      const stateDefaults = new Map([
+        ["", filter],
+        ["all", platform],
+      ]);
       const react = {
         useEffect: () => undefined,
         useId: () => "switch-id",
         useRef: () => ({}),
-        useState: (initial) => [initial, () => undefined],
+        useState: (initial) => [stateDefaults.get(initial) ?? initial, () => undefined],
       };
       const dialogImports = {
         ...imports,
@@ -122,7 +126,7 @@ function mountPreferences(storage) {
         "@/stores/preferences/preferences-provider": { usePreferencesStore: (selector) => selector(store.getState()) },
       };
       runInNewContext(dialogCode, { exports: dialogExports, require: (name) => dialogImports[name] });
-      return dialogExports.KeyboardShortcutsDialog({});
+      return dialogExports.KeyboardShortcutsDialog({ showReportFind });
     },
     optOut() {
       const preferences = store.getState();
@@ -275,6 +279,30 @@ test("the shortcut reference handles Find chords only when its filter is present
   preferences.optOut();
   press({}, preferences.renderDialog());
   assert.deepEqual(calls, []);
+});
+
+test("the shortcut reference can match an action and a full key chord on the same row", (t) => {
+  const preferences = mountPreferences(new Map());
+  t.after(() => preferences.unmount());
+  const matches = (filter, platform = "all") => {
+    const view = preferences.renderDialog({ filter, platform, showReportFind: true });
+    return Array.from(
+      findElement(view, (element) => element.type === "dl").props.children,
+      ({ props }) => props.children[0].props.children,
+    );
+  };
+
+  assert.deepEqual(matches("toggle sidebar"), ["Toggle sidebar"]);
+  assert.deepEqual(matches("Ctrl B"), ["Toggle sidebar"]);
+  assert.deepEqual(matches("sidebar Ctrl + B"), ["Toggle sidebar"]);
+  assert.deepEqual(matches("Ctrl B toggle sidebar", "pc"), ["Toggle sidebar"]);
+  assert.deepEqual(matches("⌘J search", "macos"), ["Search pages"]);
+  assert.deepEqual(matches("report Esc"), ["Hide report preview"]);
+  assert.deepEqual(matches("opt + return current match", "macos"), ["Read current match"]);
+  assert.deepEqual(matches("Ctrl D sidebar"), []);
+  assert.deepEqual(matches("sidebar Cmd + J"), []);
+  assert.deepEqual(matches("sidebar Ctrl + B", "macos"), []);
+  assert.deepEqual(matches("report Return"), []);
 });
 
 test("shortcut sync preserves an in-memory opt-out when browser storage cannot be read", () => {
