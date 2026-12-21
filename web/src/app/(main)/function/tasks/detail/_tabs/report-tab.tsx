@@ -53,6 +53,7 @@ type ReportSection = {
 };
 type ReportBlock = {
   element: HTMLElement;
+  index: number;
   kind: "Table" | "Code block";
   label: string;
   sizeLabel: string;
@@ -1271,6 +1272,7 @@ function ReportPreview({
   const blockPicker = React.useRef<HTMLDivElement>(null);
   const blockSelect = React.useRef<HTMLSelectElement>(null);
   const blockTypeSelect = React.useRef<HTMLSelectElement>(null);
+  const blockNavigation = React.useRef<HTMLDivElement>(null);
   const showCodeBlocksButton = React.useRef<HTMLButtonElement>(null);
   const resetReadingButton = React.useRef<HTMLButtonElement>(null);
   const undoReadingButton = React.useRef<HTMLButtonElement>(null);
@@ -1296,12 +1298,17 @@ function ReportPreview({
         }
         return;
       }
-      const pickerWillHide =
-        blockPicker.current?.contains(focused) && !container.querySelector("[data-report-table-scroll]");
-      if (pickerWillHide || container.contains(focused?.closest("pre") ?? null)) {
+      if (container.contains(focused?.closest("pre") ?? null)) {
         container.focus({ preventScroll: true });
-      } else if (focused && focused === blockTypeSelect.current) {
-        blockSelect.current?.focus({ preventScroll: true });
+      } else if (blockPicker.current?.contains(focused)) {
+        const visibleTables = container.querySelectorAll("[data-report-table-scroll]").length;
+        if (visibleTables === 0) container.focus({ preventScroll: true });
+        else if (
+          focused === blockTypeSelect.current ||
+          (visibleTables === 1 && blockNavigation.current?.contains(focused))
+        ) {
+          blockSelect.current?.focus({ preventScroll: true });
+        }
       }
     },
     [preview],
@@ -1367,11 +1374,13 @@ function ReportPreview({
   const hasVisibleCodeBlocks = hasCodeBlocks && !hideCodeBlocks;
   const canFilterBlocks = hasTables && hasVisibleCodeBlocks;
   const activeBlockType = canFilterBlocks ? blockTypeFilter : "all";
-  function isBlockTypeInPicker(kind: ReportBlock["kind"]) {
-    return (kind === "Table" || hasVisibleCodeBlocks) && (activeBlockType === "all" || kind === activeBlockType);
-  }
-  const pickedBlock = selectedBlockIndex === "" ? undefined : reportBlocks[Number(selectedBlockIndex)];
-  const selectedBlock = pickedBlock && isBlockTypeInPicker(pickedBlock.kind) ? pickedBlock : undefined;
+  const visibleBlocks = hideCodeBlocks ? reportBlocks.filter(({ kind }) => kind === "Table") : reportBlocks;
+  const filteredBlocks =
+    activeBlockType === "all" ? visibleBlocks : visibleBlocks.filter(({ kind }) => kind === activeBlockType);
+  const filteredBlockIndex = filteredBlocks.findIndex(({ index }) => String(index) === selectedBlockIndex);
+  const selectedBlock = filteredBlocks[filteredBlockIndex];
+  const previousBlock = filteredBlocks[filteredBlockIndex - 1];
+  const nextBlock = filteredBlocks[filteredBlockIndex + 1];
   const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
   const filterTerms = getSectionFilterTerms(sectionFilter, matchSectionPhrase);
   const hasSectionFilter = filterTerms.length > 0;
@@ -1486,6 +1495,7 @@ function ReportPreview({
       blockCounts[kind] += 1;
       blocks.push({
         element,
+        index: blocks.length,
         kind,
         label: `${kind} ${blockCounts[kind]}`,
         sizeLabel: getReportBlockSizeLabel(element, kind),
@@ -1493,8 +1503,13 @@ function ReportPreview({
     }
     const focused = container.ownerDocument.activeElement;
     const filterWillHide = blockCounts.Table === 0 || blockCounts["Code block"] === 0;
-    if (filterWillHide && focused && focused === blockTypeSelect.current) {
-      const focusTarget = blocks.length > 0 ? (blockSelect.current ?? container) : container;
+    const visibleBlockCount = hideCodeBlocks ? blockCounts.Table : blocks.length;
+    if (
+      (visibleBlockCount === 0 && blockPicker.current?.contains(focused)) ||
+      (filterWillHide && focused && focused === blockTypeSelect.current) ||
+      (visibleBlockCount < 2 && blockNavigation.current?.contains(focused))
+    ) {
+      const focusTarget = visibleBlockCount > 0 ? (blockSelect.current ?? container) : container;
       focusTarget.focus({ preventScroll: true });
     } else if (blockCounts["Code block"] === 0 && focused && focused === showCodeBlocksButton.current) {
       container.focus({ preventScroll: true });
@@ -1677,17 +1692,21 @@ function ReportPreview({
     focusReportPreview(container);
   }
 
-  function jumpToSelectedBlock() {
+  function jumpToBlock(block: ReportBlock | undefined, stayInPicker = false) {
     const container = preview.current;
-    if (!container || !selectedBlock || !container.contains(selectedBlock.element)) return;
+    if (!container || !block || !container.contains(block.element)) return;
 
     const from = { top: container.scrollTop, left: container.scrollLeft };
+    if (block !== selectedBlock) {
+      // Let block-scoped Find update before aligning the block and recording the original position.
+      flushSync(() => setSelectedBlockIndex(String(block.index)));
+    }
     const offset =
-      selectedBlock.element.getBoundingClientRect().top - container.getBoundingClientRect().top - container.clientTop;
+      block.element.getBoundingClientRect().top - container.getBoundingClientRect().top - container.clientTop;
     container.scrollLeft = 0;
-    jumpPreviewTo(container, from.top + offset, from);
-    focusReportPreview(container);
-    setBlockJumpStatus(`At ${selectedBlock.label.toLowerCase()}.`);
+    jumpPreviewTo(container, container.scrollTop + offset, from);
+    if (!stayInPicker) focusReportPreview(container);
+    setBlockJumpStatus(`At ${block.label.toLowerCase()}.`);
   }
 
   function jumpToReadingPercentage(percentage: number) {
@@ -2309,7 +2328,7 @@ function ReportPreview({
               {readingMarkStatus}
             </p>
           </ReportControlsDisclosure>
-          {(hasTables || hasVisibleCodeBlocks) && (
+          {visibleBlocks.length > 0 && (
             <div ref={blockPicker} className="flex flex-wrap items-center gap-2">
               {canFilterBlocks && (
                 <div className="flex max-w-full flex-wrap items-center gap-2">
@@ -2349,13 +2368,11 @@ function ReportPreview({
                 <NativeSelectOption value="" disabled>
                   Select a block
                 </NativeSelectOption>
-                {reportBlocks.map(({ kind, label, sizeLabel }, index) =>
-                  isBlockTypeInPicker(kind) ? (
-                    <NativeSelectOption key={label} value={String(index)}>
-                      {label} · {sizeLabel}
-                    </NativeSelectOption>
-                  ) : null,
-                )}
+                {filteredBlocks.map(({ index, label, sizeLabel }) => (
+                  <NativeSelectOption key={label} value={String(index)}>
+                    {label} · {sizeLabel}
+                  </NativeSelectOption>
+                ))}
               </NativeSelect>
               <Button
                 type="button"
@@ -2363,10 +2380,36 @@ function ReportPreview({
                 variant="outline"
                 aria-controls={previewId}
                 disabled={!selectedBlock}
-                onClick={jumpToSelectedBlock}
+                onClick={() => jumpToBlock(selectedBlock)}
               >
                 Go to block
               </Button>
+              {visibleBlocks.length > 1 && (
+                <div ref={blockNavigation} className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="aria-disabled:opacity-50"
+                    aria-controls={previewId}
+                    aria-disabled={!previousBlock}
+                    onClick={() => jumpToBlock(previousBlock, true)}
+                  >
+                    Previous block
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="aria-disabled:opacity-50"
+                    aria-controls={previewId}
+                    aria-disabled={!nextBlock}
+                    onClick={() => jumpToBlock(nextBlock, true)}
+                  >
+                    Next block
+                  </Button>
+                </div>
+              )}
               <p role="status" className="sr-only">
                 {blockJumpStatus}
               </p>
