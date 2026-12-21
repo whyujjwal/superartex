@@ -171,14 +171,18 @@ test("single-key shortcuts are stored separately and synchronize across tabs and
   assert.deepEqual(preferences.flags(), [true, false]);
 });
 
-function findButton(element, label) {
-  if (element?.type === "button" && element.props.children === label) return element;
+function findElement(element, matches) {
+  if (matches(element)) return element;
   const children = element?.props?.children;
   for (const child of Array.isArray(children) ? children : [children]) {
     if (!child || typeof child !== "object") continue;
-    const button = findButton(child, label);
-    if (button) return button;
+    const match = findElement(child, matches);
+    if (match) return match;
   }
+}
+
+function findButton(element, label) {
+  return findElement(element, (node) => node.type === "button" && node.props.children === label);
 }
 
 test("one reset enables both shortcut settings, updates other tabs, and leaves a focusable action at defaults", (t) => {
@@ -224,6 +228,53 @@ test("shortcut reset still updates the current tab when persistence fails", (t) 
   assert.deepEqual(preferences.flags(), [true, true]);
   assert.equal(storage.get(workspaceKey), "off");
   assert.equal(storage.get(singleKey), "off");
+});
+
+test("the shortcut reference handles Find chords only when its filter is present", (t) => {
+  const preferences = mountPreferences(new Map([[singleKey, "off"]]));
+  t.after(() => preferences.unmount());
+  const reference = preferences.renderDialog();
+  const input = findElement(reference, (element) => element.type === "input" && element.props.type === "search");
+  const target = {};
+  const calls = [];
+  const dialogKeydown = (view) => findElement(view, (element) => element.props?.onKeyDown).props.onKeyDown;
+  const press = (options = {}, view = reference) => {
+    dialogKeydown(view)({
+      key: "f",
+      ctrlKey: true,
+      metaKey: false,
+      nativeEvent: {},
+      currentTarget: { contains: (node) => node === target },
+      target,
+      preventDefault: () => calls.push("prevent"),
+      ...options,
+    });
+  };
+
+  assert.equal(input.props["aria-keyshortcuts"], "Control+F Meta+F");
+  input.props.ref.current = { focus: () => calls.push("focus"), select: () => calls.push("select") };
+  press();
+  press({ key: "F", ctrlKey: false, metaKey: true });
+  assert.deepEqual(calls.splice(0), ["prevent", "focus", "select", "prevent", "focus", "select"]);
+  press({ repeat: true });
+  assert.deepEqual(calls.splice(0), ["prevent"]);
+
+  for (const options of [
+    { ctrlKey: false },
+    { metaKey: true },
+    { shiftKey: true },
+    { altKey: true },
+    { key: "g" },
+    { target: {} },
+    { defaultPrevented: true },
+    { nativeEvent: { isComposing: true } },
+    { nativeEvent: { keyCode: 229 } },
+  ]) {
+    press(options);
+  }
+  preferences.optOut();
+  press({}, preferences.renderDialog());
+  assert.deepEqual(calls, []);
 });
 
 test("shortcut sync preserves an in-memory opt-out when browser storage cannot be read", () => {

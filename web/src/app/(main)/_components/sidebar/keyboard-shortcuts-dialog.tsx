@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useRef, useState } from "react";
 
 import { Keyboard, X } from "lucide-react";
 
@@ -298,6 +298,28 @@ export function KeyboardShortcutsDialog({
     filterInput.current?.focus();
   }
 
+  function handleFilterShortcut(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const input = filterInput.current;
+    if (
+      !input ||
+      event.defaultPrevented ||
+      event.ctrlKey === event.metaKey ||
+      event.altKey ||
+      event.shiftKey ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      event.key.toLowerCase() !== "f" ||
+      !event.currentTarget.contains(event.target as Node)
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    if (event.repeat) return;
+    input.focus();
+    input.select();
+  }
+
   function handleFilterEscape(event: KeyboardEvent) {
     if (event.defaultPrevented || event.target !== filterInput.current) return;
     if (event.repeat || event.isComposing || event.keyCode === 229) {
@@ -333,7 +355,7 @@ export function KeyboardShortcutsDialog({
           <Keyboard aria-hidden="true" />
         </Button>
       </DialogTrigger>
-      <DialogContent onEscapeKeyDown={handleFilterEscape}>
+      <DialogContent onEscapeKeyDown={handleFilterEscape} onKeyDown={handleFilterShortcut}>
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>
@@ -397,7 +419,7 @@ export function KeyboardShortcutsDialog({
                   autoComplete="off"
                   placeholder="Action or keys"
                   aria-controls={shortcutListId}
-                  aria-keyshortcuts={filter ? "Escape" : undefined}
+                  aria-keyshortcuts={filter ? "Control+F Meta+F Escape" : "Control+F Meta+F"}
                   className="appearance-none pe-9 [&::-webkit-search-cancel-button]:hidden"
                   value={filter}
                   onChange={(event) => setFilter(event.currentTarget.value)}
