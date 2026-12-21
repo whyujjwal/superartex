@@ -82,12 +82,16 @@ function scrollTermsTo(terms: HTMLElement, top: number, readToEnd: boolean) {
   terms.scrollTop = Math.min(top, limit);
 }
 
-function findTermsMatches(terms: HTMLElement | null, query: string, wholeWords: boolean): Range[] {
+function findTermsMatches(
+  terms: HTMLElement | null,
+  query: string,
+  { wholeWords, matchCase }: { wholeWords: boolean; matchCase: boolean },
+): Range[] {
   const literal = query.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (!terms || !literal) return [];
 
   const source = wholeWords ? String.raw`(?<![\p{L}\p{N}\p{M}_])${literal}(?![\p{L}\p{N}\p{M}_])` : literal;
-  const pattern = new RegExp(source, "giu");
+  const pattern = new RegExp(source, matchCase ? "gu" : "giu");
   const doc = terms.ownerDocument;
   const matches: Range[] = [];
   for (const block of terms.querySelectorAll("h4, p, li")) {
@@ -162,6 +166,7 @@ export default function LoginPage() {
   const [termsFindOpen, setTermsFindOpen] = useState(false);
   const [termsArticleOnly, setTermsArticleOnly] = useState(false);
   const [termsWholeWords, setTermsWholeWords] = useState(false);
+  const [termsMatchCase, setTermsMatchCase] = useState(false);
   const [termsQuery, setTermsQuery] = useState("");
   const [termsMatches, setTermsMatches] = useState<Range[]>([]);
   const [termsMatchIndex, setTermsMatchIndex] = useState<number | null>(null);
@@ -322,11 +327,15 @@ export default function LoginPage() {
 
   function changeTermsQuery(
     query: string,
-    { article = termsArticleOnly ? selectedTermsArticle : 0, wholeWords = termsWholeWords } = {},
+    {
+      article = termsArticleOnly ? selectedTermsArticle : 0,
+      wholeWords = termsWholeWords,
+      matchCase = termsMatchCase,
+    } = {},
   ) {
     const root = article ? (getTermsArticleHeading(article)?.parentElement ?? null) : termsBodyRef.current;
     setTermsQuery(query);
-    setTermsMatches(findTermsMatches(root, query, wholeWords));
+    setTermsMatches(findTermsMatches(root, query, { wholeWords, matchCase }));
     setTermsMatchIndex(null);
   }
 
@@ -350,6 +359,12 @@ export default function LoginPage() {
     changeTermsQuery(termsQuery, { wholeWords: next });
   }
 
+  function toggleTermsMatchCase() {
+    const next = !termsMatchCase;
+    setTermsMatchCase(next);
+    changeTermsQuery(termsQuery, { matchCase: next });
+  }
+
   function clearTermsSearch() {
     changeTermsQuery("");
     termsFindInputRef.current?.focus({ preventScroll: true });
@@ -371,6 +386,7 @@ export default function LoginPage() {
     setTermsFindOpen(false);
     setTermsArticleOnly(false);
     setTermsWholeWords(false);
+    setTermsMatchCase(false);
     changeTermsQuery("");
     setTermsFindOrigin(null);
   }
@@ -1067,6 +1083,16 @@ export default function LoginPage() {
                       onClick={toggleTermsWholeWords}
                     >
                       Whole words only
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-controls={TERMS_TEXT_ID}
+                      aria-pressed={termsMatchCase}
+                      onClick={toggleTermsMatchCase}
+                    >
+                      Match case
                     </Button>
                     <span
                       role="status"
