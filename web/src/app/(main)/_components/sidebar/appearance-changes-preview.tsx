@@ -69,6 +69,16 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
   } = review;
   const selectionCount = `${selectedKeys.length} of ${changes.length} ${changes.length === 1 ? "change" : "changes"} selected`;
   const matchingCount = matchingSettings.length;
+  const selectedComparison = changes
+    .filter(({ key }) => selectedKeys.includes(key))
+    .map(
+      ({ key, current, next }) =>
+        `${appearanceLabels[key]}: ${appearanceValueLabel(key, current)} → ${appearanceValueLabel(key, next)}`,
+    )
+    .join("\n");
+  const comparisonHref = selectedComparison
+    ? `data:text/plain;charset=utf-8,${encodeURIComponent(selectedComparison)}`
+    : undefined;
   let status = "No appearance changes.";
   if (changes.length) status = canApply ? "Changes on apply" : "Select at least one change to apply.";
   let allChecked: boolean | "indeterminate" = false;
@@ -81,17 +91,6 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
     } else {
       toast.error(`Could not copy ${label.toLowerCase()}.`);
     }
-  }
-
-  function copySelectedComparison(trigger: HTMLButtonElement) {
-    const text = changes
-      .filter(({ key }) => selectedKeys.includes(key))
-      .map(
-        ({ key, current, next }) =>
-          `${appearanceLabels[key]}: ${appearanceValueLabel(key, current)} → ${appearanceValueLabel(key, next)}`,
-      )
-      .join("\n");
-    return copySelection(text, trigger, "Selected appearance comparison");
   }
 
   function downloadSelectedChanges() {
@@ -178,10 +177,27 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
             size="xs"
             variant="outline"
             className="h-auto min-h-6 max-w-full whitespace-normal py-1"
-            disabled={selectedKeys.length === 0}
-            onClick={(event) => void copySelectedComparison(event.currentTarget)}
+            disabled={!selectedComparison}
+            onClick={(event) =>
+              void copySelection(selectedComparison, event.currentTarget, "Selected appearance comparison")
+            }
           >
             Copy selected comparison as text
+          </Button>
+          <Button
+            asChild
+            size="xs"
+            variant="outline"
+            className="h-auto min-h-6 max-w-full whitespace-normal py-1 aria-disabled:opacity-50"
+          >
+            <a
+              href={comparisonHref}
+              role={selectedComparison ? undefined : "link"}
+              aria-disabled={!selectedComparison || undefined}
+              download="superartex-appearance-comparison.txt"
+            >
+              Download selected comparison as text
+            </a>
           </Button>
           <Button
             type="button"
