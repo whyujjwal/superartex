@@ -21,6 +21,7 @@ const start = 1_800_000_000_000;
 const minute = 60_000;
 const zoneKey = "superartex-session-expiry-time-zone";
 const clockKey = "superartex-session-expiry-clock-format";
+const countdownOnlyKey = "superartex-session-expiry-countdown-only";
 const reminderKey = "superartex-session-expiry-reminder-minutes";
 const snoozeKey = "superartex-session-expiry-snooze-minutes";
 
@@ -36,6 +37,7 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
   let scheduled;
   let onSessionChange;
   let clockWriteBlocked = false;
+  let countdownOnlyWriteBlocked = false;
   let snoozeWriteBlocked = false;
   const writes = [];
   const feedback = [];
@@ -45,6 +47,7 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     getItem: (key) => stored.get(key) ?? null,
     setItem(key, value) {
       if (key === clockKey && clockWriteBlocked) throw new Error("synthetic preference write failure");
+      if (key === countdownOnlyKey && countdownOnlyWriteBlocked) throw new Error("synthetic preference write failure");
       if (key === snoozeKey && snoozeWriteBlocked) throw new Error("synthetic preference write failure");
       stored.set(key, value);
     },
@@ -71,6 +74,11 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     "date-fns": { formatDuration },
     react: {
       useId: () => "fixture-reminder-summary",
+      useRef(initial) {
+        const index = stateIndex++;
+        state[index] ??= { current: initial };
+        return state[index];
+      },
       useState(initial) {
         const index = stateIndex++;
         if (state[index] === undefined) state[index] = initial;
@@ -138,22 +146,31 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     effectIndex = 0;
     return exports.SessionExpiryLabel();
   }
+  function findAction(name) {
+    return (render()?.props.children ?? [])
+      .flatMap((child) => (child?.type === jsxRuntime.Fragment ? child.props.children : child))
+      .find((child) => child?.props?.children === name)?.props;
+  }
   render();
   return {
     render,
     writes,
     feedback,
-    timeZoneCheckbox: () => render().props.children.find((child) => child.type === "menuitemcheckbox")?.props,
-    clockCheckbox: () =>
-      render().props.children.find((child) => child.props.children === "Use 24-hour clock for sign-in expiry")?.props,
+    timeZoneCheckbox: () => findAction("Show sign-in expiry in UTC"),
+    clockCheckbox: () => findAction("Use 24-hour clock for sign-in expiry"),
+    countdownOnlyCheckbox: () => findAction("Show sign-in countdown only"),
+    copyAction: () => findAction("Copy sign-in expiry (UTC)"),
     blockClockWrite() {
       clockWriteBlocked = true;
     },
     blockSnoozeWrite() {
       snoozeWriteBlocked = true;
     },
+    blockCountdownOnlyWrite() {
+      countdownOnlyWriteBlocked = true;
+    },
     reminderMenu() {
-      return render().props.children.find((child) => child.type === "submenu")?.props;
+      return render().props.children.find((child) => child?.type === "submenu")?.props;
     },
     resumeItem() {
       return render()?.props.children.find((child) => child?.props?.children === "Resume sign-in reminder")?.props;
@@ -162,14 +179,16 @@ function mount(initialExpiry, copied = true, stored = new Map()) {
     storageChanged(key, storageArea = localStorage) {
       window.dispatchEvent(Object.assign(new Event("storage"), { key, storageArea }));
     },
+    pageShow() {
+      window.dispatchEvent(new Event("pageshow"));
+    },
     async activateCopy() {
-      const action = render().props.children.find((child) => child.type === "menuitem");
+      const action = findAction("Copy sign-in expiry (UTC)");
       assert.ok(action, "a known expiry should expose a copy menu item");
-      assert.equal(action.props.children, "Copy sign-in expiry (UTC)");
       const trigger = new HTMLElement();
       const event = new Event("menu.itemSelect", { cancelable: true });
       Object.defineProperty(event, "currentTarget", { value: trigger });
-      action.props.onSelect(event);
+      action.onSelect(event);
       assert.equal(event.defaultPrevented, true);
       await setImmediate();
       return trigger;
@@ -209,10 +228,10 @@ function readLabel(view) {
   const label = view.type === jsxRuntime.Fragment ? view.props.children[0] : view;
   const [heading, time, remaining] = label.props.children;
   assert.equal(heading.props.children, "Sign-in expiry");
-  assert.equal(time.type, "time");
+  if (time) assert.equal(time.type, "time");
   assert.ok(remaining, "the account menu should show the remaining time");
   assert.equal(remaining.props["aria-live"], undefined);
-  return { exact: time.props.dateTime, remaining: remaining.props.children };
+  return { exact: time?.props.dateTime ?? null, remaining: remaining.props.children };
 }
 
 function readReminderSummary(label) {
@@ -458,6 +477,73 @@ test("the 24-hour choice survives menu reopen when its storage write fails", () 
   stored.set(clockKey, "24");
   label.storageChanged(clockKey);
   assert.equal(label.clockCheckbox().checked, false);
+});
+
+test("countdown-only mode omits the timestamp and copy action while preserving countdown and reminder choices", async () => {
+  const expiry = new Date(start + 5 * minute);
+  const stored = new Map([
+    [zoneKey, "utc"],
+    [clockKey, "24"],
+    [reminderKey, "15"],
+  ]);
+  const first = mount(expiry, true, stored);
+  const second = mount(expiry, true, stored);
+  const preference = first.countdownOnlyCheckbox();
+  const earlierCopy = first.copyAction();
+  assert.equal(preference.checked, false);
+  const selection = new Event("menu.itemSelect", { cancelable: true });
+  preference.onSelect(selection);
+  assert.equal(selection.defaultPrevented, true);
+
+  preference.onCheckedChange(true);
+  assert.equal(stored.get(countdownOnlyKey), "true");
+  assert.deepEqual(readLabel(first.render()), { exact: null, remaining: "5 minutes left" });
+  assert.equal(first.copyAction(), undefined);
+  assert.equal(first.timeZoneCheckbox(), undefined);
+  assert.equal(first.clockCheckbox(), undefined);
+  assert.equal(readReminderSummary(first), "15 minutes before");
+  first.advance(30_001);
+  assert.deepEqual(readLabel(first.render()), { exact: null, remaining: "4 minutes left" });
+
+  earlierCopy.onSelect(new Event("menu.itemSelect", { cancelable: true }));
+  await setImmediate();
+  assert.deepEqual(first.writes, []);
+
+  second.storageChanged(countdownOnlyKey, {});
+  assert.equal(second.countdownOnlyCheckbox().checked, false);
+  second.storageChanged(countdownOnlyKey);
+  assert.equal(second.countdownOnlyCheckbox().checked, true);
+  first.reopen();
+  assert.equal(first.countdownOnlyCheckbox().checked, true);
+  assert.equal(readLabel(first.render()).exact, null);
+
+  first.countdownOnlyCheckbox().onCheckedChange(false);
+  assert.equal(stored.get(countdownOnlyKey), "false");
+  assert.equal(readLabel(first.render()).exact, expiry.toISOString());
+  assert.equal(first.timeZoneCheckbox().checked, true);
+  assert.equal(first.clockCheckbox().checked, true);
+  assert.equal(stored.get(reminderKey), "15");
+  await first.activateCopy();
+  assert.equal(first.writes[0][0], expiry.toISOString());
+  second.pageShow();
+  assert.equal(second.countdownOnlyCheckbox().checked, false);
+});
+
+test("countdown-only mode remains in the same tab when storage writes are blocked", () => {
+  const expiry = new Date(start + 5 * minute);
+  const stored = new Map([[countdownOnlyKey, "unexpected"]]);
+  const label = mount(expiry, true, stored);
+  assert.equal(label.countdownOnlyCheckbox().checked, false);
+  label.blockCountdownOnlyWrite();
+  label.countdownOnlyCheckbox().onCheckedChange(true);
+  assert.equal(stored.get(countdownOnlyKey), "unexpected");
+  label.reopen();
+  assert.equal(readLabel(label.render()).exact, null);
+  label.storageChanged(clockKey);
+  assert.equal(readLabel(label.render()).exact, null);
+  stored.clear();
+  label.storageChanged(null);
+  assert.equal(readLabel(label.render()).exact, expiry.toISOString());
 });
 
 test("the account menu shows time remaining alongside the exact session expiry", () => {

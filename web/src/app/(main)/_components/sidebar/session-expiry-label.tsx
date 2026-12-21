@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { formatDuration } from "date-fns";
 import { toast } from "sonner";
@@ -35,7 +35,10 @@ const MINUTE_MS = 60_000;
 const TIME_ZONE_STORAGE_KEY = "superartex-session-expiry-time-zone";
 const CLOCK_FORMAT_STORAGE_KEY = "superartex-session-expiry-clock-format";
 const CLOCK_FORMAT_CHANGE_EVENT = "superartex-session-expiry-clock-format-changed";
+const COUNTDOWN_ONLY_STORAGE_KEY = "superartex-session-expiry-countdown-only";
+const COUNTDOWN_ONLY_CHANGE_EVENT = "superartex-session-expiry-countdown-only-changed";
 let clockFormatOverride: boolean | undefined;
+let countdownOnlyOverride: boolean | undefined;
 
 function getTimeLeft(milliseconds: number): { text: string; nextUpdateIn?: number } {
   if (milliseconds <= 0) return { text: "Expired" };
@@ -62,11 +65,17 @@ function reminderLeadLabel(option: ReturnType<typeof getSessionExpiryReminder>) 
   return option === "off" ? "Off" : `${option} ${option === "1" ? "minute" : "minutes"} before`;
 }
 
+function getCountdownOnlyPreference() {
+  return countdownOnlyOverride ?? getLocalStorageValue(COUNTDOWN_ONLY_STORAGE_KEY) === "true";
+}
+
 export function SessionExpiryLabel() {
   const reminderSummaryId = useId();
+  const countdownOnlyControl = useRef<HTMLDivElement>(null);
   const [session, setSession] = useState<{ expiry: Date; timeLeft: string } | null>(null);
   const [showUtc, setShowUtc] = useState(false);
   const [use24HourClock, setUse24HourClock] = useState(false);
+  const [countdownOnly, setCountdownOnly] = useState(false);
   const [reminder, setReminder] = useState<ReturnType<typeof getSessionExpiryReminder>>(DEFAULT_SESSION_EXPIRY_REMINDER);
   const [useLongSnooze, setUseLongSnooze] = useState(false);
   const [pendingSnooze, setPendingSnooze] = useState<PendingSessionExpirySnooze | null>(null);
@@ -99,28 +108,59 @@ export function SessionExpiryLabel() {
       setUse24HourClock(clockFormatOverride ?? getLocalStorageValue(CLOCK_FORMAT_STORAGE_KEY) === "24");
     }
 
+    function refreshCountdownOnly() {
+      const next = getCountdownOnlyPreference();
+      const control = countdownOnlyControl.current;
+      const focused = control?.ownerDocument.activeElement;
+      if (
+        next &&
+        control &&
+        focused?.hasAttribute("data-expiry-timestamp-action") &&
+        focused.parentElement === control.parentElement
+      ) {
+        control.focus({ preventScroll: true });
+      }
+      setCountdownOnly(next);
+    }
+
     function handleStorage(event: StorageEvent) {
-      if (event.key !== TIME_ZONE_STORAGE_KEY && event.key !== CLOCK_FORMAT_STORAGE_KEY && event.key !== null) return;
+      if (
+        event.key !== null &&
+        event.key !== TIME_ZONE_STORAGE_KEY &&
+        event.key !== CLOCK_FORMAT_STORAGE_KEY &&
+        event.key !== COUNTDOWN_ONLY_STORAGE_KEY
+      ) {
+        return;
+      }
       try {
         if (event.storageArea !== window.localStorage) return;
       } catch {
         return;
       }
 
-      if (event.key !== CLOCK_FORMAT_STORAGE_KEY) refreshTimeZone();
-      if (event.key !== TIME_ZONE_STORAGE_KEY) {
+      if (event.key === null || event.key === TIME_ZONE_STORAGE_KEY) refreshTimeZone();
+      if (event.key === null || event.key === CLOCK_FORMAT_STORAGE_KEY) {
         clockFormatOverride = undefined;
         refreshClockFormat();
+      }
+      if (event.key === null || event.key === COUNTDOWN_ONLY_STORAGE_KEY) {
+        countdownOnlyOverride = undefined;
+        refreshCountdownOnly();
       }
     }
 
     refreshTimeZone();
     refreshClockFormat();
+    refreshCountdownOnly();
     window.addEventListener(CLOCK_FORMAT_CHANGE_EVENT, refreshClockFormat);
+    window.addEventListener(COUNTDOWN_ONLY_CHANGE_EVENT, refreshCountdownOnly);
     window.addEventListener("storage", handleStorage);
+    window.addEventListener("pageshow", refreshCountdownOnly);
     return () => {
       window.removeEventListener(CLOCK_FORMAT_CHANGE_EVENT, refreshClockFormat);
+      window.removeEventListener(COUNTDOWN_ONLY_CHANGE_EVENT, refreshCountdownOnly);
       window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("pageshow", refreshCountdownOnly);
     };
   }, []);
 
@@ -155,7 +195,7 @@ export function SessionExpiryLabel() {
 
   if (!session) return null;
   const { expiry, timeLeft } = session;
-  const timestamp = expiry.toISOString();
+  const timestamp = countdownOnly ? null : expiry.toISOString();
   const now = Date.now();
   const expired = expiry.getTime() <= now;
   const activeSnooze =
@@ -179,10 +219,20 @@ export function SessionExpiryLabel() {
     window.dispatchEvent(new Event(CLOCK_FORMAT_CHANGE_EVENT));
   }
 
+  function changeCountdownOnly(checked: boolean) {
+    try {
+      window.localStorage.setItem(COUNTDOWN_ONLY_STORAGE_KEY, String(checked));
+      countdownOnlyOverride = undefined;
+    } catch {
+      countdownOnlyOverride = checked;
+    }
+    window.dispatchEvent(new Event(COUNTDOWN_ONLY_CHANGE_EVENT));
+  }
+
   async function copyExpiry(event: Event) {
     event.preventDefault();
     const trigger = event.currentTarget;
-    if (!(trigger instanceof HTMLElement)) return;
+    if (!timestamp || getCountdownOnlyPreference() || !(trigger instanceof HTMLElement)) return;
 
     try {
       const currentTimestamp = auth.getSessionExpiry()?.toISOString();
@@ -200,35 +250,53 @@ export function SessionExpiryLabel() {
     <>
       <DropdownMenuLabel className="grid gap-0.5">
         <span>Sign-in expiry</span>
-        <time className="text-foreground" dateTime={timestamp}>
-          {expiry.toLocaleString(undefined, {
-            year: "numeric",
-            month: "short",
-            day: "numeric",
-            hour: use24HourClock ? "2-digit" : "numeric",
-            hourCycle: use24HourClock ? "h23" : undefined,
-            minute: "2-digit",
-            timeZone: showUtc ? "UTC" : undefined,
-            timeZoneName: "short",
-          })}
-        </time>
+        {timestamp && (
+          <time className="text-foreground" dateTime={timestamp}>
+            {expiry.toLocaleString(undefined, {
+              year: "numeric",
+              month: "short",
+              day: "numeric",
+              hour: use24HourClock ? "2-digit" : "numeric",
+              hourCycle: use24HourClock ? "h23" : undefined,
+              minute: "2-digit",
+              timeZone: showUtc ? "UTC" : undefined,
+              timeZoneName: "short",
+            })}
+          </time>
+        )}
         <span className="font-normal text-muted-foreground">{timeLeft}</span>
       </DropdownMenuLabel>
       <DropdownMenuCheckboxItem
-        checked={showUtc}
-        onCheckedChange={changeTimeZone}
+        ref={countdownOnlyControl}
+        checked={countdownOnly}
+        onCheckedChange={changeCountdownOnly}
         onSelect={(event) => event.preventDefault()}
       >
-        Show sign-in expiry in UTC
+        Show sign-in countdown only
       </DropdownMenuCheckboxItem>
-      <DropdownMenuCheckboxItem
-        checked={use24HourClock}
-        onCheckedChange={changeClockFormat}
-        onSelect={(event) => event.preventDefault()}
-      >
-        Use 24-hour clock for sign-in expiry
-      </DropdownMenuCheckboxItem>
-      <DropdownMenuItem onSelect={(event) => void copyExpiry(event)}>Copy sign-in expiry (UTC)</DropdownMenuItem>
+      {!countdownOnly && (
+        <>
+          <DropdownMenuCheckboxItem
+            data-expiry-timestamp-action=""
+            checked={showUtc}
+            onCheckedChange={changeTimeZone}
+            onSelect={(event) => event.preventDefault()}
+          >
+            Show sign-in expiry in UTC
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuCheckboxItem
+            data-expiry-timestamp-action=""
+            checked={use24HourClock}
+            onCheckedChange={changeClockFormat}
+            onSelect={(event) => event.preventDefault()}
+          >
+            Use 24-hour clock for sign-in expiry
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuItem data-expiry-timestamp-action="" onSelect={(event) => void copyExpiry(event)}>
+            Copy sign-in expiry (UTC)
+          </DropdownMenuItem>
+        </>
+      )}
       <DropdownMenuSub>
         <DropdownMenuSubTrigger
           aria-label="Sign-in reminder"
