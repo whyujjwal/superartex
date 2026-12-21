@@ -7,6 +7,7 @@ import {
   getPendingSessionExpirySnooze,
   getSessionExpiryReminder,
   getSessionExpirySnooze,
+  isSessionExpiryReminderPaused,
   onSessionExpiryReminderChange,
   type PendingSessionExpirySnooze,
   setPendingSessionExpirySnooze,
@@ -127,7 +128,7 @@ export function SessionExpiryNotice() {
     function checkExpiry() {
       window.clearTimeout(timer);
       const reminder = getSessionExpiryReminder();
-      if (reminder === "off") {
+      if (reminder === "off" || isSessionExpiryReminderPaused()) {
         clearWarning();
         warned = false;
         clearSnooze();

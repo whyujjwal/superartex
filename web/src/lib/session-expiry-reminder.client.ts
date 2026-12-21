@@ -16,6 +16,7 @@ export type PendingSessionExpirySnooze = { until: number; resume: () => void };
 
 let localOverride: ReminderOption | undefined;
 let snoozeOverride: SnoozeMinutes | undefined;
+let reminderPaused = false;
 let pendingSnooze: PendingSessionExpirySnooze | null = null;
 
 export function getSessionExpiryReminder(): ReminderOption {
@@ -33,6 +34,16 @@ export function setSessionExpiryReminder(value: string) {
   } catch {
     localOverride = option;
   }
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
+export function isSessionExpiryReminderPaused() {
+  return reminderPaused;
+}
+
+export function setSessionExpiryReminderPaused(paused: boolean) {
+  if (reminderPaused === paused) return;
+  reminderPaused = paused;
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 

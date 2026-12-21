@@ -517,6 +517,38 @@ test("the five-minute snooze preference syncs independently of reminder lead and
   assert.equal(checkbox(first).checked, true);
 });
 
+test("the reminder menu shows a tab-only pause without changing saved reminder choices", () => {
+  const expiry = new Date(start + 20 * minute);
+  const preferences = [
+    [reminderKey, "15"],
+    [snoozeKey, "5"],
+  ];
+  const stored = new Map(preferences);
+  const first = mount(expiry, true, stored);
+  const otherTab = mount(expiry, true, stored);
+  const pause = (label) => {
+    const items = label.reminderMenu().children[1].props.children.props.children;
+    return items.find((item) => item.props.children === "Pause reminders until reload").props;
+  };
+
+  assert.equal(pause(first).checked, false);
+  const selection = new Event("menu.itemSelect", { cancelable: true });
+  pause(first).onSelect(selection);
+  assert.equal(selection.defaultPrevented, true);
+  pause(first).onCheckedChange(true);
+
+  assert.equal(pause(first).checked, true);
+  assert.equal(readReminderSummary(first), "Paused in this tab");
+  assert.equal(readReminderSummary(otherTab), "15 minutes before");
+  assert.deepEqual([...stored], preferences);
+  assert.equal(readLabel(first.render()).exact, expiry.toISOString());
+  first.reopen();
+  assert.equal(pause(first).checked, true);
+  assert.equal(pause(mount(expiry, true, stored)).checked, false);
+  pause(first).onCheckedChange(false);
+  assert.equal(readReminderSummary(first), "15 minutes before");
+});
+
 test("the account menu offers Resume only during a snooze in its own tab", () => {
   const expiry = new Date(start + 8 * minute);
   const preferences = [

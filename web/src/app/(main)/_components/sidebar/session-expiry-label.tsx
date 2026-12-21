@@ -21,11 +21,13 @@ import {
   getPendingSessionExpirySnooze,
   getSessionExpiryReminder,
   getSessionExpirySnooze,
+  isSessionExpiryReminderPaused,
   onPendingSessionExpirySnoozeChange,
   onSessionExpiryReminderChange,
   type PendingSessionExpirySnooze,
   SESSION_EXPIRY_REMINDER_OPTIONS,
   setSessionExpiryReminder,
+  setSessionExpiryReminderPaused,
   setSessionExpirySnooze,
 } from "@/lib/session-expiry-reminder.client";
 import { copyText } from "@/lib/utils";
@@ -112,11 +114,13 @@ export function SessionExpiryLabel() {
   const [tabTimeHidden, setTabTimeHidden] = useState(timeHiddenInTab);
   const timeHidden = savedTimeHidden || tabTimeHidden;
   const [reminder, setReminder] = useState<ReturnType<typeof getSessionExpiryReminder>>(DEFAULT_SESSION_EXPIRY_REMINDER);
+  const [reminderPaused, setReminderPaused] = useState(false);
   const [useLongSnooze, setUseLongSnooze] = useState(false);
 
   useEffect(() => {
     function refreshReminder() {
       setReminder(getSessionExpiryReminder());
+      setReminderPaused(isSessionExpiryReminderPaused());
       setUseLongSnooze(getSessionExpirySnooze() === "5");
     }
 
@@ -248,9 +252,12 @@ export function SessionExpiryLabel() {
   const now = Date.now();
   const expired = expiry.getTime() <= now;
   const activeSnooze =
-    !expired && reminder !== "off" && pendingSnooze && pendingSnooze.until > now ? pendingSnooze : null;
+    !expired && !reminderPaused && reminder !== "off" && pendingSnooze && pendingSnooze.until > now
+      ? pendingSnooze
+      : null;
   let reminderSummary = reminderLeadLabel(reminder);
   if (expired) reminderSummary = "Expired";
+  else if (reminderPaused) reminderSummary = "Paused in this tab";
   else if (activeSnooze) {
     const snoozeTimeLeft = timeHidden ? null : getSnoozeTimeLeft(activeSnooze.until - now);
     reminderSummary = snoozeTimeLeft ? `Snoozed · ${snoozeTimeLeft.text}` : "Snoozed";
@@ -438,6 +445,14 @@ export function SessionExpiryLabel() {
               onSelect={(event) => event.preventDefault()}
             >
               Snooze for 5 minutes when available
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem
+              aria-description="Applies only to this tab."
+              checked={reminderPaused}
+              onCheckedChange={setSessionExpiryReminderPaused}
+              onSelect={(event) => event.preventDefault()}
+            >
+              Pause reminders until reload
             </DropdownMenuCheckboxItem>
           </DropdownMenuSubContent>
         </DropdownMenuPortal>

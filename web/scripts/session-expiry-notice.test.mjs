@@ -114,6 +114,7 @@ function mount({
     timers,
     pendingSnooze: reminder.getPendingSessionExpirySnooze,
     changeReminder: reminder.setSessionExpiryReminder,
+    pauseReminder: reminder.setSessionExpiryReminderPaused,
     changeSnooze: reminder.setSessionExpirySnooze,
     updateStoredReminder(value) {
       reminderMinutes = value;
@@ -211,6 +212,47 @@ test("turning off a visible reminder dismisses it even if storage writes are blo
 
   fixture.changeReminder("5");
   assert.equal(fixture.notices.length, 2);
+});
+
+test("a temporary pause silences and rearms the reminder in its own tab", () => {
+  const options = { expiry: now + 10 * minute, reminderMinutes: "15", snoozeMinutes: "5" };
+  const first = mount(options);
+  const otherTab = mount(options);
+  assert.equal(first.notices[0].options.action.label, "Snooze 5 minutes");
+
+  first.pauseReminder(true);
+  assert.deepEqual(first.dismissals, [1]);
+  assert.equal(first.timers.size, 0);
+  assert.equal(first.clickSnooze().defaultPrevented, true);
+  assert.equal(otherTab.notices.length, 1);
+  assert.deepEqual(otherTab.dismissals, []);
+
+  first.updateStoredReminder("5");
+  first.storageChanged();
+  first.advance(now + 4 * minute);
+  assert.equal(first.notices.length, 1);
+  first.pauseReminder(false);
+  assert.equal(first.notices.length, 1);
+  first.advance(now + 5 * minute);
+  assert.equal(first.notices.length, 2);
+  assert.equal(first.notices[1].options.action.label, "Snooze 1 minute");
+});
+
+test("pausing clears a pending snooze and leaves the saved Off setting in effect", () => {
+  const fixture = mount({ expiry: now + 8 * minute, reminderMinutes: "15", snoozeMinutes: "5" });
+  assert.equal(fixture.clickSnooze().defaultPrevented, false);
+  const pending = fixture.pendingSnooze();
+  assert.ok(pending);
+  fixture.pauseReminder(true);
+  assert.equal(fixture.pendingSnooze(), null);
+  assert.equal(fixture.timers.size, 0);
+  pending.resume();
+  assert.equal(fixture.notices.length, 1);
+
+  fixture.changeReminder("off");
+  fixture.pauseReminder(false);
+  assert.equal(fixture.notices.length, 1);
+  assert.equal(fixture.timers.size, 0);
 });
 
 test("turning off reminders from another tab clears a pending snooze", () => {
