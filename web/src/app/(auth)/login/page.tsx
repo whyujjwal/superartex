@@ -46,6 +46,7 @@ const TERMS_ARTICLE_ID_PREFIX = `${TERMS_TEXT_ID}-article-`;
 const TERMS_CURRENT_ARTICLE_ID = "login-terms-current-article";
 const TERMS_TEXT_SIZE_ID = "login-terms-text-size";
 const TERMS_FIND_ID = "login-terms-find";
+const TERMS_FIND_OPTIONS_KEY = "superartex_terms_find_options";
 const TERMS_FIND_ALL_HIGHLIGHT = "superartex-terms-matches";
 const TERMS_FIND_HIGHLIGHT = "superartex-terms-match";
 const TERMS_END_TOLERANCE = 8;
@@ -55,6 +56,8 @@ const termsTextSizes = {
   "extra-large": { label: "Extra large", className: "text-2xl" },
 };
 type TermsTextSize = keyof typeof termsTextSizes;
+const defaultTermsFindOptions = { wholeWords: false, matchCase: false };
+type TermsFindOptions = typeof defaultTermsFindOptions;
 const TERMS_ARTICLES = [
   "Article 1 · Definitions and Open-Source License",
   "Article 2 · Permitted Scope of Use",
@@ -74,6 +77,38 @@ function readTermsTextSize(): TermsTextSize {
   const saved = getLocalStorageValue(TERMS_TEXT_SIZE_KEY);
   if (isTermsTextSize(saved)) return saved;
   return getLocalStorageValue(TERMS_LARGE_TEXT_KEY) === "true" ? "large" : "standard";
+}
+
+function readTermsFindOptions(): TermsFindOptions | null {
+  const text = getLocalStorageValue(TERMS_FIND_OPTIONS_KEY);
+  if (!text) return null;
+  try {
+    const options: unknown = JSON.parse(text);
+    if (
+      options &&
+      typeof options === "object" &&
+      Object.keys(options).length === 2 &&
+      "wholeWords" in options &&
+      typeof options.wholeWords === "boolean" &&
+      "matchCase" in options &&
+      typeof options.matchCase === "boolean"
+    ) {
+      return { wholeWords: options.wholeWords, matchCase: options.matchCase };
+    }
+  } catch {
+    // Older or malformed values should not enable remembering.
+  }
+  return null;
+}
+
+function writeTermsFindOptions(options: TermsFindOptions | null) {
+  try {
+    if (options) window.localStorage.setItem(TERMS_FIND_OPTIONS_KEY, JSON.stringify(options));
+    else window.localStorage.removeItem(TERMS_FIND_OPTIONS_KEY);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function scrollTermsTo(terms: HTMLElement, top: number, readToEnd: boolean) {
@@ -168,8 +203,8 @@ export default function LoginPage() {
   const [termsActionStatus, setTermsActionStatus] = useState("");
   const [termsFindOpen, setTermsFindOpen] = useState(false);
   const [termsArticleOnly, setTermsArticleOnly] = useState(false);
-  const [termsWholeWords, setTermsWholeWords] = useState(false);
-  const [termsMatchCase, setTermsMatchCase] = useState(false);
+  const [termsFindOptions, setTermsFindOptions] = useState(defaultTermsFindOptions);
+  const [rememberTermsFind, setRememberTermsFind] = useState(false);
   const [termsQuery, setTermsQuery] = useState("");
   const [termsMatches, setTermsMatches] = useState<Range[]>([]);
   const [termsMatchIndex, setTermsMatchIndex] = useState<number | null>(null);
@@ -354,8 +389,8 @@ export default function LoginPage() {
     query: string,
     {
       article = termsArticleOnly ? selectedTermsArticle : 0,
-      wholeWords = termsWholeWords,
-      matchCase = termsMatchCase,
+      wholeWords = termsFindOptions.wholeWords,
+      matchCase = termsFindOptions.matchCase,
     } = {},
   ) {
     const root = article ? (getTermsArticleHeading(article)?.parentElement ?? null) : termsBodyRef.current;
@@ -378,16 +413,27 @@ export default function LoginPage() {
     changeTermsQuery(termsQuery, { article: next ? selectedTermsArticle : 0 });
   }
 
-  function toggleTermsWholeWords() {
-    const next = !termsWholeWords;
-    setTermsWholeWords(next);
-    changeTermsQuery(termsQuery, { wholeWords: next });
+  function changeTermsFindOptions(changes: Partial<TermsFindOptions>) {
+    const next = { ...termsFindOptions, ...changes };
+    setTermsFindOptions(next);
+    changeTermsQuery(termsQuery, next);
+    if (!rememberTermsFind) return;
+
+    const saved = readTermsFindOptions();
+    if (!saved) setRememberTermsFind(false);
+    else if (!writeTermsFindOptions({ ...saved, ...changes })) {
+      setTermsActionStatus("Could not save Terms Find options.");
+    }
   }
 
-  function toggleTermsMatchCase() {
-    const next = !termsMatchCase;
-    setTermsMatchCase(next);
-    changeTermsQuery(termsQuery, { matchCase: next });
+  function toggleRememberTermsFind() {
+    const enabled = !rememberTermsFind;
+    if (writeTermsFindOptions(enabled ? termsFindOptions : null)) {
+      setRememberTermsFind(enabled);
+      setTermsActionStatus("");
+    } else {
+      setTermsActionStatus(enabled ? "Could not save Terms Find options." : "Could not clear saved Terms Find options.");
+    }
   }
 
   function clearTermsSearch() {
@@ -410,8 +456,8 @@ export default function LoginPage() {
   function closeTermsFind() {
     setTermsFindOpen(false);
     setTermsArticleOnly(false);
-    setTermsWholeWords(false);
-    setTermsMatchCase(false);
+    setTermsFindOptions(defaultTermsFindOptions);
+    setRememberTermsFind(false);
     changeTermsQuery("");
     setTermsFindOrigin(null);
   }
@@ -422,7 +468,12 @@ export default function LoginPage() {
       return;
     }
 
-    resizeTermsReader(() => setTermsFindOpen(true));
+    const remembered = readTermsFindOptions();
+    resizeTermsReader(() => {
+      setTermsFindOptions(remembered ?? defaultTermsFindOptions);
+      setRememberTermsFind(remembered !== null);
+      setTermsFindOpen(true);
+    });
     termsFindInputRef.current?.focus({ preventScroll: true });
   }
 
@@ -477,6 +528,23 @@ export default function LoginPage() {
   const termsMatchCount = `${termsMatches.length} ${termsMatches.length === 1 ? "match" : "matches"}`;
   const termsFindStatus =
     termsMatchIndex === null ? termsMatchCount : `Match ${termsMatchIndex + 1} of ${termsMatches.length}`;
+
+  useEffect(() => {
+    if (!termsFindOpen || typeof window === "undefined") return;
+
+    function followTermsFindStorage({ key, storageArea }: StorageEvent) {
+      if (key !== null && key !== TERMS_FIND_OPTIONS_KEY) return;
+      try {
+        if (storageArea !== window.localStorage) return;
+      } catch {
+        return;
+      }
+      setRememberTermsFind(readTermsFindOptions() !== null);
+    }
+
+    window.addEventListener("storage", followTermsFindStorage);
+    return () => window.removeEventListener("storage", followTermsFindStorage);
+  }, [termsFindOpen]);
 
   useEffect(() => {
     if (!termsMatches.length || typeof CSS === "undefined" || !CSS.highlights || typeof Highlight === "undefined") {
@@ -1116,8 +1184,8 @@ export default function LoginPage() {
                       size="sm"
                       variant="outline"
                       aria-controls={TERMS_TEXT_ID}
-                      aria-pressed={termsWholeWords}
-                      onClick={toggleTermsWholeWords}
+                      aria-pressed={termsFindOptions.wholeWords}
+                      onClick={() => changeTermsFindOptions({ wholeWords: !termsFindOptions.wholeWords })}
                     >
                       Whole words only
                     </Button>
@@ -1126,10 +1194,20 @@ export default function LoginPage() {
                       size="sm"
                       variant="outline"
                       aria-controls={TERMS_TEXT_ID}
-                      aria-pressed={termsMatchCase}
-                      onClick={toggleTermsMatchCase}
+                      aria-pressed={termsFindOptions.matchCase}
+                      onClick={() => changeTermsFindOptions({ matchCase: !termsFindOptions.matchCase })}
                     >
                       Match case
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-pressed={rememberTermsFind}
+                      title="Remember Match case and Whole words only in this browser"
+                      onClick={toggleRememberTermsFind}
+                    >
+                      Remember Find options
                     </Button>
                     <span
                       role="status"

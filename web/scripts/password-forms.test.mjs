@@ -1668,6 +1668,69 @@ test("Terms Find highlights literal matches and can restore the reading position
   assert.deepEqual(form.calls, []);
 });
 
+test("remembered Terms Find saves only the two matching options and honors opting out", async () => {
+  const key = "superartex_terms_find_options";
+  const localPreferences = new Map();
+  const storage = {
+    setItem: (name, value) => localPreferences.set(name, value),
+    removeItem: (name) => localPreferences.delete(name),
+  };
+  const browserWindow = Object.assign(new EventTarget(), { localStorage: storage });
+  const makeForm = () =>
+    fixture({
+      login: true,
+      authStatus: async () => ({ initialized: true }),
+      localPreferences,
+      printBrowser: { window: browserWindow },
+    });
+  const control = (view, label) =>
+    findElement(view.render(), (element) => element.props.children === label || element.props["aria-label"] === label)
+      .props;
+  const button = (view) => control(view, "Remember Find options");
+  const find = (view) => control(view, "Find in Terms");
+  const whole = (view) => control(view, "Whole words only");
+  const casing = (view) => control(view, "Match case");
+  const first = makeForm();
+  first.render();
+  await setImmediate();
+  first.byId("agree-terms-link").onClick();
+  find(first).onClick();
+  assert.equal(button(first)["aria-pressed"], false);
+  control(first, "Search Terms").onChange({ target: { value: "Private synthetic search" } });
+  whole(first).onClick();
+  casing(first).onClick();
+  control(first, "Jump to article").onChange({ currentTarget: { value: "3" } });
+  control(first, "Selected article only").onClick();
+  assert.equal(localPreferences.size, 0);
+  button(first).onClick();
+  assert.deepEqual(JSON.parse(localPreferences.get(key)), { wholeWords: true, matchCase: true });
+  casing(first).onClick();
+  assert.deepEqual(JSON.parse(localPreferences.get(key)), { wholeWords: true, matchCase: false });
+  find(first).onClick();
+
+  const reloaded = makeForm();
+  reloaded.render();
+  await setImmediate();
+  reloaded.byId("agree-terms-link").onClick();
+  find(reloaded).onClick();
+  assert.equal(button(reloaded)["aria-pressed"], true);
+  assert.equal(whole(reloaded)["aria-pressed"], true);
+  assert.equal(casing(reloaded)["aria-pressed"], false);
+  assert.equal(control(reloaded, "Search Terms").value, "");
+  assert.equal(control(reloaded, "Selected article only")["aria-pressed"], false);
+  button(reloaded).onClick();
+  assert.equal(localPreferences.has(key), false);
+  assert.equal(whole(reloaded)["aria-pressed"], true);
+  find(reloaded).onClick();
+  localPreferences.set(key, '{"wholeWords":true,"matchCase":true,"query":"unexpected"}');
+  find(reloaded).onClick();
+  assert.equal(button(reloaded)["aria-pressed"], false);
+  assert.equal(whole(reloaded)["aria-pressed"], false);
+  assert.equal(casing(reloaded)["aria-pressed"], false);
+  assert.deepEqual(first.calls, []);
+  assert.deepEqual(reloaded.calls, []);
+});
+
 test("copying the Terms or an identified article preserves sign-in and agreement state", async () => {
   const writes = [];
   const write = Promise.withResolvers();
