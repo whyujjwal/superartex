@@ -45,8 +45,14 @@ const reportShortcutScope = "Focus the report preview in the Report tab first.";
 const reportSectionShortcutScope = "For section shortcuts, focus the report preview or a report heading.";
 const readMatchShortcutScope = "Focus Find in report with a matching search first.";
 const sectionShortcutKeys: readonly string[] = [REPORT_PREVIOUS_SECTION_KEY, REPORT_NEXT_SECTION_KEY];
+const SHORTCUT_REFERENCE_PLATFORM_KEY = "superartex-shortcut-reference-platform";
+const SHORTCUT_REFERENCE_PLATFORM_CHANGED = "superartex:shortcut-reference-platform-changed";
 const shortcutPlatforms = { all: "All platforms", macos: "macOS", pc: "Windows and Linux" } as const;
 type ShortcutPlatform = keyof typeof shortcutPlatforms;
+
+function isShortcutPlatform(value: unknown): value is ShortcutPlatform {
+  return typeof value === "string" && Object.hasOwn(shortcutPlatforms, value);
+}
 
 const shortcuts = [
   { label: "Search pages", key: SEARCH_PAGES_KEY },
@@ -194,6 +200,42 @@ export function KeyboardShortcutsDialog({
       : `${matchCount} matching ${matchCount === 1 ? "shortcut" : "shortcuts"}.`;
 
   useEffect(() => {
+    function syncPlatform(expectedStorage?: Storage) {
+      try {
+        const storage = window.localStorage;
+        if (expectedStorage && storage !== expectedStorage) return;
+        const saved = storage.getItem(SHORTCUT_REFERENCE_PLATFORM_KEY);
+        setPlatform(isShortcutPlatform(saved) ? saved : "all");
+      } catch {
+        // Keep the current platform when the browser blocks storage reads.
+      }
+    }
+
+    function handleStorage({ key, storageArea }: StorageEvent) {
+      if (storageArea && (key === null || key === SHORTCUT_REFERENCE_PLATFORM_KEY)) syncPlatform(storageArea);
+    }
+
+    function handlePlatformChange(event: Event) {
+      const next = (event as CustomEvent<unknown>).detail;
+      if (isShortcutPlatform(next)) setPlatform(next);
+    }
+
+    function handlePageShow(event: PageTransitionEvent) {
+      if (event.persisted) syncPlatform();
+    }
+
+    syncPlatform();
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener(SHORTCUT_REFERENCE_PLATFORM_CHANGED, handlePlatformChange);
+    window.addEventListener("pageshow", handlePageShow);
+    return () => {
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener(SHORTCUT_REFERENCE_PLATFORM_CHANGED, handlePlatformChange);
+      window.removeEventListener("pageshow", handlePageShow);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!singleKeyShortcutsActive) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -220,6 +262,13 @@ export function KeyboardShortcutsDialog({
     if (!shortcutsEnabled) return;
     setSingleKeyShortcutsEnabled(enabled);
     setLocalStorageValue(SINGLE_KEY_SHORTCUTS_STORAGE_KEY, enabled ? "on" : "off");
+  }
+
+  function changeReferencePlatform(next: string) {
+    if (!isShortcutPlatform(next)) return;
+    setPlatform(next);
+    setLocalStorageValue(SHORTCUT_REFERENCE_PLATFORM_KEY, next);
+    window.dispatchEvent(new CustomEvent(SHORTCUT_REFERENCE_PLATFORM_CHANGED, { detail: next }));
   }
 
   function resetShortcuts() {
@@ -315,10 +364,7 @@ export function KeyboardShortcutsDialog({
                 id={platformId}
                 size="sm"
                 value={platform}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-                  if (Object.hasOwn(shortcutPlatforms, value)) setPlatform(value as ShortcutPlatform);
-                }}
+                onChange={(event) => changeReferencePlatform(event.currentTarget.value)}
               >
                 {Object.entries(shortcutPlatforms).map(([value, label]) => (
                   <NativeSelectOption key={value} value={value}>
