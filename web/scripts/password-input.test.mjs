@@ -136,24 +136,32 @@ function clickReveal(button, detail = 0) {
   button.onClick({ detail, currentTarget: { ownerDocument: {}, parentElement: { contains: () => true } } });
 }
 
-test("Caps Lock feedback updates on keydown and keyup and clears on blur", () => {
-  const { render } = mountPasswordInput();
+test("Caps Lock feedback supplements the field descriptions until Caps Lock or focus clears", () => {
+  const { render, blurWindow } = mountPasswordInput({ "aria-describedby": "requirements error" });
   const input = () => findElement(render(), (element) => element.type === "input").props;
-  const hint = () => findElement(render(), (element) => element.props.role === "status")?.props.children;
+  const hint = () => findElement(render(), (element) => element.props.role === "status").props;
 
+  assert.equal(input()["aria-describedby"], "requirements error");
   input().onKeyDown?.(capsLockEvent(true));
-  assert.equal(hint(), "Caps Lock is on");
+  assert.equal(hint().children, "Caps Lock is on");
+  assert.equal(hint().id, "password-caps-lock");
+  assert.equal(input()["aria-describedby"], "requirements error password-caps-lock");
 
   input().onKeyUp(capsLockEvent(false));
-  assert.equal(hint(), "");
+  assert.equal(hint().children, "");
+  assert.equal(input()["aria-describedby"], "requirements error");
 
   input().onKeyDown(capsLockEvent(true));
   input().onBlur({});
-  assert.equal(hint(), "");
+  assert.equal(hint().children, "");
+  input().onKeyDown(capsLockEvent(true));
+  blurWindow();
+  assert.equal(hint().children, "");
+  assert.equal(input()["aria-describedby"], "requirements error");
 });
 
 test("the visible countdown updates without repeating the reveal announcement", () => {
-  const fixture = mountPasswordInput({ passwordLabel: "setup token" });
+  const fixture = mountPasswordInput({ passwordLabel: "setup token", "aria-keyshortcuts": "Enter" });
   const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
   const reveal = () => findElement(fixture.render(), (element) => element.type === "button").props;
   const statuses = () =>
@@ -167,10 +175,14 @@ test("the visible countdown updates without repeating the reveal announcement", 
 
   assert.deepEqual(statuses(), ["", ""]);
   assert.equal(countdown(), undefined);
+  assert.equal(input()["aria-keyshortcuts"], "Enter");
+  assert.equal(reveal()["aria-keyshortcuts"], undefined);
   input().onKeyDown(capsLockEvent(true));
   clickReveal(reveal());
   assert.deepEqual(statuses(), ["Caps Lock is on", "The setup token is visible for up to 30 seconds."]);
   assert.equal(countdown(), "Hides in 30 seconds.");
+  assert.equal(input()["aria-keyshortcuts"], "Enter Escape");
+  assert.equal(reveal()["aria-keyshortcuts"], "Escape");
 
   fixture.advance(17_250);
   assert.equal(countdown(), "Hides in 13 seconds.");
@@ -179,6 +191,8 @@ test("the visible countdown updates without repeating the reveal announcement", 
   clickReveal(reveal());
   assert.deepEqual(statuses(), ["Caps Lock is on", ""]);
   assert.equal(countdown(), undefined);
+  assert.equal(input()["aria-keyshortcuts"], "Enter");
+  assert.equal(reveal()["aria-keyshortcuts"], undefined);
 
   clickReveal(reveal());
   assert.equal(countdown(), "Hides in 30 seconds.");

@@ -18,6 +18,8 @@ export function PasswordInput({
   disabled,
   id,
   passwordLabel = "password",
+  "aria-describedby": describedBy,
+  "aria-keyshortcuts": keyShortcuts,
   onKeyDown,
   onKeyUp,
   onBlur,
@@ -26,6 +28,12 @@ export function PasswordInput({
   const [revealSecondsLeft, setRevealSecondsLeft] = useState<number | null>(null);
   const visible = revealSecondsLeft !== null;
   const [capsLock, setCapsLock] = useState(false);
+  const capsLockNoticeId = `${id}-caps-lock`;
+  const description = capsLock ? [describedBy, capsLockNoticeId].filter(Boolean).join(" ") : describedBy;
+  const shortcuts =
+    visible && !keyShortcuts?.split(/\s+/).includes("Escape")
+      ? [keyShortcuts, "Escape"].filter(Boolean).join(" ")
+      : keyShortcuts;
   const [escapeHeld, setEscapeHeld] = useState(false);
   const fieldRef = useRef<HTMLDivElement>(null);
   const pointerVisibility = useRef<boolean | null>(null);
@@ -41,6 +49,7 @@ export function PasswordInput({
     }
 
     function hideOnWindowBlur() {
+      setCapsLock(false);
       setEscapeHeld(false);
       remask();
     }
@@ -143,6 +152,8 @@ export function PasswordInput({
           id={id}
           type={visible ? "text" : "password"}
           disabled={disabled}
+          aria-describedby={description}
+          aria-keyshortcuts={shortcuts}
           spellCheck={false}
           autoCapitalize="none"
           autoCorrect="off"
@@ -167,6 +178,7 @@ export function PasswordInput({
           className="absolute inset-y-0 right-0.5 my-auto text-muted-foreground"
           aria-controls={id}
           aria-label={visible ? `Hide ${passwordLabel}` : `Show ${passwordLabel}`}
+          aria-keyshortcuts={visible ? "Escape" : undefined}
           disabled={disabled}
           onPointerDown={(event) => {
             pointerVisibility.current = event.button === 0 && event.isPrimary ? !visible : null;
@@ -195,7 +207,7 @@ export function PasswordInput({
           {visible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
         </Button>
       </div>
-      <p role="status" className={cn("text-muted-foreground text-xs", capsLock && "mt-1")}>
+      <p id={capsLockNoticeId} role="status" className={cn("text-muted-foreground text-xs", capsLock && "mt-1")}>
         {capsLock ? "Caps Lock is on" : ""}
       </p>
       <p role="status" className="sr-only">
