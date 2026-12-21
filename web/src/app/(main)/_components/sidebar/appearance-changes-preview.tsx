@@ -33,6 +33,12 @@ export function useAppearanceReview(appearance: PreferenceValueMap, settings: Im
       return [...new Set([...keys, ...changedKeys])];
     });
   };
+  const invertSelection = () => {
+    setExcludedKeys((keys) => [
+      ...keys.filter((key) => !changedKeys.includes(key)),
+      ...changedKeys.filter((key) => !keys.includes(key)),
+    ]);
+  };
   return {
     changes,
     matchingSettings,
@@ -44,6 +50,7 @@ export function useAppearanceReview(appearance: PreferenceValueMap, settings: Im
     setSelected: (key: PreferenceKey, selected: boolean) =>
       setExcludedKeys((keys) => (selected ? keys.filter((existing) => existing !== key) : [...keys, key])),
     setAllSelected,
+    invertSelection,
   };
 }
 
@@ -58,6 +65,7 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
     serializeSelectedChanges,
     setSelected,
     setAllSelected,
+    invertSelection,
   } = review;
   const selectionCount = `${selectedKeys.length} of ${changes.length} ${changes.length === 1 ? "change" : "changes"} selected`;
   const matchingCount = matchingSettings.length;
@@ -99,16 +107,27 @@ export function AppearanceChangesPreview({ review }: { review: ReturnType<typeof
       </div>
       {changes.length > 0 && (
         <>
-          <div className="flex items-center gap-2 border-border border-b pb-2">
-            <Checkbox
-              id={`${id}-all`}
-              checked={allChecked}
-              onCheckedChange={(checked) => setAllSelected(checked === true)}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-border border-b pb-2">
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id={`${id}-all`}
+                checked={allChecked}
+                onCheckedChange={(checked) => setAllSelected(checked === true)}
+                aria-controls={`${id}-changes`}
+              />
+              <Label htmlFor={`${id}-all`} className="text-xs">
+                Select all changes
+              </Label>
+            </div>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
               aria-controls={`${id}-changes`}
-            />
-            <Label htmlFor={`${id}-all`} className="text-xs">
-              Select all changes
-            </Label>
+              onClick={invertSelection}
+            >
+              Invert selection
+            </Button>
           </div>
           <dl id={`${id}-changes`} className="space-y-1">
             {changes.map(({ key, current, next }) => (
