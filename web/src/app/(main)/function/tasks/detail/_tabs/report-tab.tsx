@@ -1182,22 +1182,25 @@ function ReportControlsDisclosure({
   storageKey,
   label,
   collapsedSummary,
+  triggerRef,
   children,
 }: {
   storageKey: string;
   label: string;
   collapsedSummary?: string;
+  triggerRef?: React.RefObject<HTMLButtonElement | null>;
   children: React.ReactNode;
 }) {
   const id = React.useId();
-  const trigger = React.useRef<HTMLButtonElement>(null);
+  const localTrigger = React.useRef<HTMLButtonElement>(null);
+  const trigger = triggerRef ?? localTrigger;
   const panel = React.useRef<HTMLDivElement>(null);
   const focusBeforeCollapse = React.useCallback((nextExpanded: boolean) => {
     const button = trigger.current;
     if (!nextExpanded && button && panel.current?.contains(button.ownerDocument.activeElement)) {
       button.focus({ preventScroll: true });
     }
-  }, []);
+  }, [trigger]);
   const [expanded, setExpanded] = useReportReaderChoice(storageKey, true, reportToggleChoices, focusBeforeCollapse);
   const summaryId = !expanded && collapsedSummary ? `${id}-summary` : undefined;
 
@@ -1283,7 +1286,10 @@ function ReportPreview({
   const findShortcutDescriptionId = React.useId();
   const hideShortcutDescriptionId = React.useId();
   const sectionShortcutDescriptionId = React.useId();
+  const outlineTrigger = React.useRef<HTMLButtonElement>(null);
+  const outlineReturnButton = React.useRef<HTMLButtonElement>(null);
   const sectionFilterInput = React.useRef<HTMLInputElement>(null);
+  const sectionSelect = React.useRef<HTMLSelectElement>(null);
   const queryInput = React.useRef<HTMLInputElement>(null);
   const blockPicker = React.useRef<HTMLDivElement>(null);
   const blockSelect = React.useRef<HTMLSelectElement>(null);
@@ -1617,6 +1623,9 @@ function ReportPreview({
     } else if (blockCounts["Code block"] === 0 && focused && focused === showCodeBlocksButton.current) {
       container.focus({ preventScroll: true });
     }
+    if (nextSections.length === 0 && focused && focused === outlineReturnButton.current) {
+      container.focus({ preventScroll: true });
+    }
     setReportBlocks(blocks);
     setSelectedBlockIndex("");
     setBlockJumpStatus("");
@@ -1666,6 +1675,16 @@ function ReportPreview({
   function clearSectionFilter() {
     sectionFilterInput.current?.focus({ preventScroll: true });
     setSectionFilter("");
+  }
+
+  function focusReportOutline() {
+    const trigger = outlineTrigger.current;
+    if (!trigger) return;
+    const target =
+      trigger.getAttribute("aria-expanded") === "true"
+        ? (sectionFilterInput.current ?? sectionSelect.current ?? trigger)
+        : trigger;
+    target.focus();
   }
 
   function handleSectionFilterKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
@@ -2008,7 +2027,11 @@ function ReportPreview({
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {sections.length > 0 && (
-          <ReportControlsDisclosure storageKey={REPORT_OUTLINE_EXPANDED_KEY} label="Report outline">
+          <ReportControlsDisclosure
+            storageKey={REPORT_OUTLINE_EXPANDED_KEY}
+            label="Report outline"
+            triggerRef={outlineTrigger}
+          >
             {sections.length > 1 && (
               <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor={sectionFilterId} className="font-medium text-sm">
@@ -2081,6 +2104,7 @@ function ReportPreview({
               Jump to section
             </label>
             <NativeSelect
+              ref={sectionSelect}
               id={selectId}
               size="sm"
               className="w-56 min-w-0 max-w-full"
@@ -2771,6 +2795,18 @@ function ReportPreview({
           reportTableRegions
         />
       </section>
+      {sections.length > 0 && (
+        <Button
+          ref={outlineReturnButton}
+          type="button"
+          size="xs"
+          variant="outline"
+          className="mt-2"
+          onClick={focusReportOutline}
+        >
+          Back to report outline
+        </Button>
+      )}
     </>
   );
 }
