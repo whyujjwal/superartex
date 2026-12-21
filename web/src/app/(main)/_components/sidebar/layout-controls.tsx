@@ -63,6 +63,7 @@ import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 import { AppearanceChangesPreview, useAppearanceReview } from "./appearance-changes-preview";
 import {
   appearanceLabels,
+  appearanceValueLabel,
   formatChangedAppearanceSettings,
   matchesAppearanceFilter,
   normalizeAppearanceFilter,
@@ -615,21 +616,27 @@ export function LayoutControls() {
   };
 
   const renderSettingHeading = (key: PreferenceKey, labelId: string, controlId?: string) => (
-    <div className="flex items-center justify-between gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
       <Label id={labelId} htmlFor={controlId} className="font-medium text-xs">
         {appearanceLabels[key]}
       </Label>
       {isChanged(key) && (
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost"
-          className="text-muted-foreground"
-          aria-label={`Restore default for ${appearanceLabels[key]}`}
-          onClick={(event) => restoreSettingDefault(key, event.currentTarget)}
-        >
-          Restore default
-        </Button>
+        <div className="flex max-w-full flex-wrap items-center gap-x-1 gap-y-0.5">
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="text-muted-foreground"
+            aria-label={`Restore default for ${appearanceLabels[key]}`}
+            aria-describedby={`${labelId}-default`}
+            onClick={(event) => restoreSettingDefault(key, event.currentTarget)}
+          >
+            Restore default
+          </Button>
+          <span id={`${labelId}-default`} className="wrap-anywhere min-w-0 text-muted-foreground text-xs">
+            Default is {appearanceValueLabel(key, PREFERENCE_DEFAULTS[key])}
+          </span>
+        </div>
       )}
     </div>
   );
