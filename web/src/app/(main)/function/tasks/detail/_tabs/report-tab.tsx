@@ -20,7 +20,7 @@ import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { Toggle } from "@/components/ui/toggle";
 import { api } from "@/lib/api";
@@ -59,6 +59,7 @@ type ReportBlock = {
   kind: "Table" | "Code block";
   label: string;
   sizeLabel: string;
+  section: ReportSection | null;
 };
 type ReportBlockTypeFilter = "all" | ReportBlock["kind"];
 type ReportScrollPosition = { top: number; left: number };
@@ -1410,6 +1411,12 @@ function ReportPreview({
   const visibleBlocks = hideCodeBlocks ? reportBlocks.filter(({ kind }) => kind === "Table") : reportBlocks;
   const filteredBlocks =
     activeBlockType === "all" ? visibleBlocks : visibleBlocks.filter(({ kind }) => kind === activeBlockType);
+  const blockGroups = new Map<ReportSection | null, ReportBlock[]>();
+  for (const block of filteredBlocks) {
+    const group = blockGroups.get(block.section);
+    if (group) group.push(block);
+    else blockGroups.set(block.section, [block]);
+  }
   const filteredBlockIndex = filteredBlocks.findIndex(({ index }) => String(index) === selectedBlockIndex);
   const selectedBlock = filteredBlocks[filteredBlockIndex];
   const previousBlock = filteredBlocks[filteredBlockIndex - 1];
@@ -1535,35 +1542,6 @@ function ReportPreview({
   React.useLayoutEffect(() => {
     const container = preview.current;
     if (!container) return;
-    const blockCounts = { Table: 0, "Code block": 0 };
-    const blocks: ReportBlock[] = [];
-    for (const element of container.querySelectorAll<HTMLElement>("pre, [data-report-table-scroll]")) {
-      const kind = element.tagName === "PRE" ? "Code block" : "Table";
-      blockCounts[kind] += 1;
-      blocks.push({
-        element,
-        index: blocks.length,
-        kind,
-        label: `${kind} ${blockCounts[kind]}`,
-        sizeLabel: getReportBlockSizeLabel(element, kind),
-      });
-    }
-    const focused = container.ownerDocument.activeElement;
-    const filterWillHide = blockCounts.Table === 0 || blockCounts["Code block"] === 0;
-    const visibleBlockCount = hideCodeBlocks ? blockCounts.Table : blocks.length;
-    if (
-      (visibleBlockCount === 0 && blockPicker.current?.contains(focused)) ||
-      (filterWillHide && focused && focused === blockTypeSelect.current) ||
-      (visibleBlockCount < 2 && blockNavigation.current?.contains(focused))
-    ) {
-      const focusTarget = visibleBlockCount > 0 ? (blockSelect.current ?? container) : container;
-      focusTarget.focus({ preventScroll: true });
-    } else if (blockCounts["Code block"] === 0 && focused && focused === showCodeBlocksButton.current) {
-      container.focus({ preventScroll: true });
-    }
-    setReportBlocks(blocks);
-    setSelectedBlockIndex("");
-    setBlockJumpStatus("");
     const headings = container.querySelectorAll<HTMLHeadingElement>("h1, h2, h3, h4, h5, h6");
     const visibleHeadings: Pick<ReportSection, "heading" | "label">[] = [];
     const counts = new Map<string, number>();
@@ -1603,6 +1581,45 @@ function ReportPreview({
       ancestors.push(section);
       return section;
     });
+
+    const blockCounts = { Table: 0, "Code block": 0 };
+    const blocks: ReportBlock[] = [];
+    let sectionIndex = -1;
+    for (const element of container.querySelectorAll<HTMLElement>("pre, [data-report-table-scroll]")) {
+      // Headings and blocks are in document order, so each heading only needs to be passed once.
+      while (
+        sectionIndex + 1 < nextSections.length &&
+        (nextSections[sectionIndex + 1].heading.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+      ) {
+        sectionIndex += 1;
+      }
+      const kind = element.tagName === "PRE" ? "Code block" : "Table";
+      blockCounts[kind] += 1;
+      blocks.push({
+        element,
+        index: blocks.length,
+        kind,
+        label: `${kind} ${blockCounts[kind]}`,
+        sizeLabel: getReportBlockSizeLabel(element, kind),
+        section: nextSections[sectionIndex] ?? null,
+      });
+    }
+    const focused = container.ownerDocument.activeElement;
+    const filterWillHide = blockCounts.Table === 0 || blockCounts["Code block"] === 0;
+    const visibleBlockCount = hideCodeBlocks ? blockCounts.Table : blocks.length;
+    if (
+      (visibleBlockCount === 0 && blockPicker.current?.contains(focused)) ||
+      (filterWillHide && focused && focused === blockTypeSelect.current) ||
+      (visibleBlockCount < 2 && blockNavigation.current?.contains(focused))
+    ) {
+      const focusTarget = visibleBlockCount > 0 ? (blockSelect.current ?? container) : container;
+      focusTarget.focus({ preventScroll: true });
+    } else if (blockCounts["Code block"] === 0 && focused && focused === showCodeBlocksButton.current) {
+      container.focus({ preventScroll: true });
+    }
+    setReportBlocks(blocks);
+    setSelectedBlockIndex("");
+    setBlockJumpStatus("");
     setOutline(nextSections);
     setSectionFilter("");
     setSelectedSection("");
@@ -2508,11 +2525,20 @@ function ReportPreview({
                   <NativeSelectOption value="" disabled>
                     Select a block
                   </NativeSelectOption>
-                  {filteredBlocks.map(({ index, label, sizeLabel }) => (
-                    <NativeSelectOption key={label} value={String(index)}>
-                      {label} · {sizeLabel}
-                    </NativeSelectOption>
-                  ))}
+                  {Array.from(blockGroups, ([section, blocks]) => {
+                    const options = blocks.map(({ index, label, sizeLabel }) => (
+                      <NativeSelectOption key={label} value={String(index)}>
+                        {label} · {sizeLabel}
+                      </NativeSelectOption>
+                    ));
+                    return section ? (
+                      <NativeSelectOptGroup key={section.id} label={section.label}>
+                        {options}
+                      </NativeSelectOptGroup>
+                    ) : (
+                      <React.Fragment key="before-first-section">{options}</React.Fragment>
+                    );
+                  })}
                 </NativeSelect>
                 <Button
                   type="button"
