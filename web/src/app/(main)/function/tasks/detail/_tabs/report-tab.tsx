@@ -51,6 +51,7 @@ type ReportSection = {
   level: number;
   sourceLevel: number;
   parent: ReportSection | null;
+  previousSibling: ReportSection | null;
   nextSibling: ReportSection | null;
 };
 type ReportBlock = {
@@ -1593,9 +1594,13 @@ function ReportPreview({
         level,
         sourceLevel,
         parent: ancestors.at(-1) ?? null,
+        previousSibling: null,
         nextSibling: null,
       };
-      if (previousSibling && previousSibling.parent === section.parent) previousSibling.nextSibling = section;
+      if (previousSibling && previousSibling.parent === section.parent) {
+        previousSibling.nextSibling = section;
+        section.previousSibling = previousSibling;
+      }
       ancestors.push(section);
       return section;
     });
@@ -2869,13 +2874,15 @@ function ReportReadingProgress({
   const [invalidPercentage, setInvalidPercentage] = React.useState(false);
   const sectionStartButton = React.useRef<HTMLButtonElement>(null);
   const parentSectionButton = React.useRef<HTMLButtonElement>(null);
+  const previousSiblingSectionButton = React.useRef<HTMLButtonElement>(null);
   const nextSiblingSectionButton = React.useRef<HTMLButtonElement>(null);
   const sectionLinkButton = React.useRef<HTMLButtonElement>(null);
   const percentageControls = React.useRef<HTMLDivElement>(null);
   const percentageInput = React.useRef<HTMLInputElement>(null);
   const parentSection = currentSection?.parent;
+  const previousSiblingSection = currentSection?.previousSibling;
   const nextSiblingSection = currentSection?.nextSibling;
-  const hasRelatedSection = Boolean(parentSection || nextSiblingSection);
+  const hasRelatedSection = Boolean(parentSection || previousSiblingSection || nextSiblingSection);
   const percentageId = `${previewId}-jump-percentage`;
   const percentageErrorId = `${percentageId}-error`;
 
@@ -2890,6 +2897,7 @@ function ReportReadingProgress({
         focused &&
         ((!section && (focused === sectionStartButton.current || focused === sectionLinkButton.current)) ||
           (!section?.parent && focused === parentSectionButton.current) ||
+          (!section?.previousSibling && focused === previousSiblingSectionButton.current) ||
           (!section?.nextSibling && focused === nextSiblingSectionButton.current))
       ) {
         container.focus({ preventScroll: true });
@@ -2998,6 +3006,12 @@ function ReportReadingProgress({
                 button: parentSectionButton,
                 label: "Go to parent section",
                 destinationId: `${previewId}-parent-section`,
+              },
+              {
+                section: previousSiblingSection,
+                button: previousSiblingSectionButton,
+                label: "Go to previous sibling section",
+                destinationId: `${previewId}-previous-sibling-section`,
               },
               {
                 section: nextSiblingSection,
