@@ -1263,6 +1263,7 @@ function ReportPreview({
   const sectionFilterInput = React.useRef<HTMLInputElement>(null);
   const queryInput = React.useRef<HTMLInputElement>(null);
   const blockPicker = React.useRef<HTMLDivElement>(null);
+  const showCodeBlocksButton = React.useRef<HTMLButtonElement>(null);
   const resetReadingButton = React.useRef<HTMLButtonElement>(null);
   const undoReadingButton = React.useRef<HTMLButtonElement>(null);
   const workspaceShortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
@@ -1276,11 +1277,17 @@ function ReportPreview({
     false,
     reportToggleChoices,
   );
-  const focusBeforeHidingCode = React.useCallback(
+  const focusBeforeCodeVisibilityChange = React.useCallback(
     (next: boolean) => {
       const container = preview.current;
-      if (!next || !container) return;
+      if (!container) return;
       const focused = container.ownerDocument.activeElement;
+      if (!next) {
+        if (showCodeBlocksButton.current && focused === showCodeBlocksButton.current) {
+          container.focus({ preventScroll: true });
+        }
+        return;
+      }
       const pickerWillHide = blockPicker.current?.contains(focused) && !container.querySelector("[data-report-table-scroll]");
       if (pickerWillHide || container.contains(focused?.closest("pre") ?? null)) {
         container.focus({ preventScroll: true });
@@ -1292,7 +1299,7 @@ function ReportPreview({
     REPORT_HIDE_CODE_BLOCKS_KEY,
     false,
     reportToggleChoices,
-    focusBeforeHidingCode,
+    focusBeforeCodeVisibilityChange,
   );
   const [keepTableHeaders, setKeepTableHeaders] = useReportReaderChoice(
     REPORT_KEEP_TABLE_HEADERS_KEY,
@@ -1336,7 +1343,8 @@ function ReportPreview({
   const [readingMarkStatus, setReadingMarkStatus] = React.useState("");
   const readingMarkDescription = markedPosition ? formatReadingMark(markedPosition) : undefined;
   const [readingSettingsUndo, setReadingSettingsUndo] = React.useState<ReportReadingSettingsUndo | null>(null);
-  const hasCodeBlocks = reportBlocks.some(({ kind }) => kind === "Code block");
+  const codeBlockCount = reportBlocks.filter(({ kind }) => kind === "Code block").length;
+  const hasCodeBlocks = codeBlockCount > 0;
   const hasTables = reportBlocks.some(({ kind }) => kind === "Table");
   const pickedBlock = selectedBlockIndex === "" ? undefined : reportBlocks[Number(selectedBlockIndex)];
   const selectedBlock = hideCodeBlocks && pickedBlock?.kind === "Code block" ? undefined : pickedBlock;
@@ -1457,6 +1465,10 @@ function ReportPreview({
         label: `${kind} ${blockCounts[kind]}`,
         sizeLabel: getReportBlockSizeLabel(element, kind),
       });
+    }
+    const showCodeButton = showCodeBlocksButton.current;
+    if (blockCounts["Code block"] === 0 && showCodeButton && container.ownerDocument.activeElement === showCodeButton) {
+      container.focus({ preventScroll: true });
     }
     setReportBlocks(blocks);
     setSelectedBlockIndex("");
@@ -2349,6 +2361,24 @@ function ReportPreview({
         onCopySectionLink={onCopySectionLink}
         onJumpToPercentage={jumpToReadingPercentage}
       />
+      {hideCodeBlocks && hasCodeBlocks && (
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-muted-foreground text-xs">
+          <p id={`${previewId}-hidden-code`} role="status">
+            {codeBlockCount} {codeBlockCount === 1 ? "code block is" : "code blocks are"} hidden in this preview.
+          </p>
+          <Button
+            ref={showCodeBlocksButton}
+            type="button"
+            size="xs"
+            variant="outline"
+            aria-controls={previewId}
+            aria-describedby={`${previewId}-hidden-code`}
+            onClick={() => setHideCodeBlocks(false)}
+          >
+            Show code blocks
+          </Button>
+        </div>
+      )}
       {workspaceShortcutsEnabled && (
         <p id={hideShortcutDescriptionId} className="sr-only">
           Press Escape to hide the report preview.
