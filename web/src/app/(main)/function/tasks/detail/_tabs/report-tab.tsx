@@ -32,7 +32,7 @@ import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 import { ReportFind } from "./report-find";
 
-type ReportSnapshot = { text: string; loadedAt: Date; markedPosition: ReportScrollPosition | null };
+type ReportSnapshot = { text: string; loadedAt: Date; markedPosition: ReportReadingMark | null };
 type ReportState =
   | { status: "loading" | "error"; snapshot?: ReportSnapshot }
   | { status: "ready"; snapshot: ReportSnapshot; refreshMessage?: "Report updated." | "Report is unchanged." };
@@ -52,6 +52,7 @@ type ReportBlock = {
   label: string;
 };
 type ReportScrollPosition = { top: number; left: number };
+type ReportReadingMark = ReportScrollPosition & { percentage: number | null; sectionLabel: string | null };
 type ReportJumpHistory = { previous: readonly ReportScrollPosition[]; next: readonly ReportScrollPosition[] };
 const reportIdleMinuteChoices = [1, 5, 15] as const;
 type ReportIdleMinutes = (typeof reportIdleMinuteChoices)[number];
@@ -620,7 +621,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     else if (!getBackgroundHideReason(reportPrivacy)) setPreviewHiddenReason(false);
   }
 
-  function changeReadingMark(markedPosition: ReportScrollPosition | null) {
+  function changeReadingMark(markedPosition: ReportReadingMark | null) {
     setState((current) => {
       const currentSnapshot = current.snapshot;
       if (!currentSnapshot || currentSnapshot.text !== report) return current;
@@ -1094,7 +1095,7 @@ function ReportControlsDisclosure({
         <ChevronDownIcon aria-hidden="true" className={expanded ? "rotate-180" : undefined} />
       </Button>
       {summaryId && (
-        <span id={summaryId} className="text-muted-foreground text-xs">
+        <span id={summaryId} className="wrap-anywhere min-w-0 text-muted-foreground text-xs">
           {collapsedSummary}
         </span>
       )}
@@ -1139,8 +1140,8 @@ function ReportPreview({
   onSectionLinkConsumed?: () => void;
   onHidePreview: () => void;
   onFocusPreview: () => void;
-  markedPosition: ReportScrollPosition | null;
-  onReadingMarkChange: (position: ReportScrollPosition | null) => void;
+  markedPosition: ReportReadingMark | null;
+  onReadingMarkChange: (position: ReportReadingMark | null) => void;
   onCopySection: (text: string, trigger: HTMLButtonElement) => void;
   onCopyOutline: (text: string, trigger: HTMLButtonElement) => void;
   onDownloadOutline: (text: string) => void;
@@ -1153,6 +1154,7 @@ function ReportPreview({
   const blockSelectId = React.useId();
   const sectionFilterId = React.useId();
   const sectionFilterJumpHintId = React.useId();
+  const readingMarkDescriptionId = React.useId();
   const subsectionsHintId = React.useId();
   const textSizeId = React.useId();
   const findShortcutDescriptionId = React.useId();
@@ -1215,6 +1217,7 @@ function ReportPreview({
   const [includeSubsections, setIncludeSubsections] = React.useState(false);
   const [jumpHistory, setJumpHistory] = React.useState(emptyReportJumpHistory);
   const [readingMarkStatus, setReadingMarkStatus] = React.useState("");
+  const readingMarkDescription = markedPosition ? formatReadingMark(markedPosition) : undefined;
   const [readingSettingsUndo, setReadingSettingsUndo] = React.useState<ReportReadingSettingsUndo | null>(null);
   const hasCodeBlocks = reportBlocks.some(({ kind }) => kind === "Code block");
   const hasTables = reportBlocks.some(({ kind }) => kind === "Table");
@@ -1536,7 +1539,14 @@ function ReportPreview({
   function markReadingPosition() {
     const container = preview.current;
     if (!container) return;
-    onReadingMarkChange({ top: container.scrollTop, left: container.scrollLeft });
+    const percentage = getReportReadingPercentage(container);
+    const section = percentage === null ? null : getReportReadingSection(container, sections);
+    onReadingMarkChange({
+      top: container.scrollTop,
+      left: container.scrollLeft,
+      percentage,
+      sectionLabel: section?.label ?? null,
+    });
     setReadingMarkStatus(markedPosition ? "Reading mark updated." : "Reading position marked.");
   }
 
@@ -1814,7 +1824,11 @@ function ReportPreview({
           </ReportControlsDisclosure>
         )}
         <div className="ms-auto flex flex-wrap items-center gap-2">
-          <ReportControlsDisclosure storageKey={REPORT_READING_CONTROLS_EXPANDED_KEY} label="Reading controls">
+          <ReportControlsDisclosure
+            storageKey={REPORT_READING_CONTROLS_EXPANDED_KEY}
+            label="Reading controls"
+            collapsedSummary={readingMarkDescription}
+          >
             <div className="flex flex-wrap items-center gap-2">
               <label htmlFor={textSizeId} className="font-medium text-sm">
                 Report text size
@@ -1978,6 +1992,7 @@ function ReportPreview({
               className="aria-disabled:opacity-50"
               aria-controls={previewId}
               aria-disabled={markedPosition === null}
+              aria-describedby={readingMarkDescription ? readingMarkDescriptionId : undefined}
               onClick={returnToMarkedPosition}
             >
               Return to marked position
@@ -1992,6 +2007,11 @@ function ReportPreview({
             >
               Clear reading mark
             </Button>
+            {readingMarkDescription && (
+              <p id={readingMarkDescriptionId} className="wrap-anywhere min-w-0 basis-full text-muted-foreground text-xs">
+                {readingMarkDescription}
+              </p>
+            )}
             <p role="status" className="sr-only">
               {readingMarkStatus}
             </p>
@@ -2206,8 +2226,8 @@ function ReportReadingProgress({
     };
 
     const updateProgress = () => {
-      const scrollRange = container.scrollHeight - container.clientHeight;
-      if (scrollRange <= 0) {
+      const percentage = getReportReadingPercentage(container);
+      if (percentage === null) {
         if (percentageControls.current?.contains(container.ownerDocument.activeElement)) {
           container.focus({ preventScroll: true });
         }
@@ -2217,16 +2237,8 @@ function ReportReadingProgress({
         setInvalidPercentage(false);
         return;
       }
-      const fraction = Math.min(1, Math.max(0, container.scrollTop / scrollRange));
-      setPercent(Math.round(fraction * 100));
-
-      let section: ReportSection | undefined;
-      if (sections?.length) {
-        const paddingTop = Number.parseFloat(window.getComputedStyle(container).paddingTop) || 0;
-        const readingLine = container.getBoundingClientRect().top + container.clientTop + paddingTop;
-        section = findSectionAtReadingLine(sections, readingLine);
-      }
-      updateReadingSection(section && container.contains(section.heading) ? section : null);
+      setPercent(percentage);
+      updateReadingSection(getReportReadingSection(container, sections));
     };
 
     const observer = new ResizeObserver(updateProgress);
@@ -2360,6 +2372,26 @@ function ReportReadingProgress({
 function focusReportPreview(preview: HTMLElement, target = preview) {
   target.focus({ preventScroll: true });
   preview.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function getReportReadingPercentage(container: HTMLElement) {
+  const scrollRange = container.scrollHeight - container.clientHeight;
+  if (scrollRange <= 0) return null;
+  const fraction = Math.min(1, Math.max(0, container.scrollTop / scrollRange));
+  return Math.round(fraction * 100);
+}
+
+function getReportReadingSection(container: HTMLElement, sections: ReportSection[] | null) {
+  if (!sections?.length) return null;
+  const paddingTop = Number.parseFloat(window.getComputedStyle(container).paddingTop) || 0;
+  const readingLine = container.getBoundingClientRect().top + container.clientTop + paddingTop;
+  const section = findSectionAtReadingLine(sections, readingLine);
+  return section && container.contains(section.heading) ? section : null;
+}
+
+function formatReadingMark({ percentage, sectionLabel }: ReportReadingMark) {
+  const position = percentage === null ? "the start of the report" : `${percentage}%`;
+  return sectionLabel ? `Reading mark at ${position} · ${sectionLabel}` : `Reading mark at ${position}`;
 }
 
 function findSectionAtReadingLine(sections: ReportSection[], readingLine: number) {
