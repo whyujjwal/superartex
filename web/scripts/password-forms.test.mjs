@@ -120,6 +120,8 @@ function fixture({
       AlertTriangle: "svg",
       ArrowRight: "svg",
       ChevronDown: "svg",
+      ChevronLeft: "svg",
+      ChevronRight: "svg",
       ChevronUp: "svg",
       Copy: "svg",
       Download: "svg",
@@ -1364,14 +1366,24 @@ test("Terms shows the article at the reading position without changing the selec
     findElement(form.render(), (element) => element.props["aria-label"] === "Jump to article").props;
   const go = () =>
     findElement(form.render(), (element) => element.props["aria-label"] === "Go to selected article").props;
+  const sectionButton = (label) =>
+    findElement(form.render(), (element) => element.props["aria-label"] === label).props;
+  const previous = () => sectionButton("Previous Terms section");
+  const next = () => sectionButton("Next Terms section");
   const agree = () =>
     findElement(form.render(), (element) => element.props.children === "I have read and agree to all the terms").props;
   const focused = [];
   const handlers = new Map();
-  const articlePositions = { 2: 300, 8: 870 };
-  const headings = Object.entries(articlePositions).map(([number, position]) => ({
+  const articlePositions = { 1: 180, 2: 300, 7: 825, 8: 870 };
+  const headings = Object.keys(articlePositions).map((number) => ({
     id: `login-terms-text-article-${number}`,
-    getBoundingClientRect: () => ({ top: 101 + position - scrollBox.scrollTop }),
+    get offsetTop() {
+      return articlePositions[number];
+    },
+    getBoundingClientRect: () => {
+      const top = 101 + articlePositions[number] - scrollBox.scrollTop;
+      return { top, bottom: top + 20 };
+    },
     focus: ({ preventScroll }) => focused.push({ number: Number(number), preventScroll }),
   }));
   const scrollBox = {
@@ -1384,12 +1396,16 @@ test("Terms shows the article at the reading position without changing the selec
     removeEventListener: (event) => handlers.delete(event),
     getBoundingClientRect: () => ({ top: 100 }),
     querySelector: (selector) => headings.find(({ id }) => `#${id}` === selector) ?? null,
+    focus: ({ preventScroll }) => focused.push({ number: 0, preventScroll }),
   };
   const unmountTerms = form.byId("login-terms-text").ref(scrollBox);
   const currentArticle = () => form.byId("login-terms-current-article").children;
 
   assert.equal(currentArticle(), "Introduction");
   assert.equal(go().disabled, true);
+  assert.equal(previous()["aria-disabled"], true);
+  previous().onClick();
+  assert.deepEqual(focused, []);
   assert.equal(articleSelect()["aria-controls"], "login-terms-text");
   articleSelect().onChange({ currentTarget: { value: "2" } });
   assert.equal(go().disabled, false);
@@ -1400,6 +1416,23 @@ test("Terms shows the article at the reading position without changing the selec
   assert.equal(currentArticle(), "Article 2 · Permitted Scope of Use");
   assert.deepEqual(focused, [{ number: 2, preventScroll: true }]);
 
+  previous().onClick();
+  handlers.get("scroll")();
+  assert.match(currentArticle(), /^Article 1 ·/);
+  previous().onClick();
+  assert.equal(currentArticle(), "Introduction");
+  assert.equal(scrollBox.scrollTop, 0);
+  assert.deepEqual(focused.at(-1), { number: 0, preventScroll: true });
+  next().onClick();
+  articlePositions[1] += 40;
+  form.resize();
+  assert.equal(currentArticle(), "Introduction");
+  articlePositions[1] -= 40;
+  form.resize();
+  next().onClick();
+  assert.equal(currentArticle(), "Article 2 · Permitted Scope of Use");
+  assert.equal(articleSelect().value, 2);
+
   articleSelect().onChange({ currentTarget: { value: "8" } });
   assert.equal(currentArticle(), "Article 2 · Permitted Scope of Use");
   go().onClick();
@@ -1407,6 +1440,22 @@ test("Terms shows the article at the reading position without changing the selec
   assert.ok(scrollBox.scrollTop > 600 && scrollBox.scrollTop < 792);
   assert.deepEqual(focused.at(-1), { number: 8, preventScroll: true });
   assert.equal(currentArticle(), "Article 8 · Changes to the Terms and Final Interpretation");
+  assert.equal(next()["aria-disabled"], true);
+  const clampedPosition = scrollBox.scrollTop;
+  previous().onClick();
+  handlers.get("scroll")();
+  assert.equal(scrollBox.scrollTop, clampedPosition);
+  assert.match(currentArticle(), /^Article 7 ·/);
+  assert.equal(next()["aria-disabled"], false);
+  articlePositions[7] += 200;
+  form.resize();
+  assert.match(currentArticle(), /^Article 8 ·/);
+  articlePositions[7] -= 200;
+  previous().onClick();
+  next().onClick();
+  handlers.get("scroll")();
+  assert.equal(currentArticle(), "Article 8 · Changes to the Terms and Final Interpretation");
+  assert.equal(articleSelect().value, 8);
   assert.equal(agree().disabled, true);
   scrollBox.clientHeight = 300;
   scrollBox.scrollTop = 700;

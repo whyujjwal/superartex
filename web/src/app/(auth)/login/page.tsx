@@ -8,6 +8,8 @@ import {
   AlertTriangle,
   ArrowRight,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Copy,
   Download,
@@ -223,6 +225,8 @@ export default function LoginPage() {
   const [termsMatchIndex, setTermsMatchIndex] = useState<number | null>(null);
   const [termsFindOrigin, setTermsFindOrigin] = useState<number | null>(null);
   const termsBodyRef = useRef<HTMLElement>(null);
+  const refreshTermsProgress = useRef<(() => void) | null>(null);
+  const termsArticleJump = useRef<{ article: number; heading: HTMLElement; top: number } | null>(null);
   const termsFindInputRef = useRef<HTMLInputElement>(null);
   const termsCopyRequest = useRef(0);
   const termsPrintCleanup = useRef<(() => void) | null>(null);
@@ -284,8 +288,16 @@ export default function LoginPage() {
       setTermsAtStart(top <= 0);
       setTermsScrollProgress(atEnd ? 100 : Math.floor((top / range) * 100));
 
-      let currentArticle = 0;
-      if (top > 0 && headings.length) {
+      const jump = termsArticleJump.current;
+      if (jump) {
+        const start = terms.getBoundingClientRect().top + terms.clientTop;
+        const { top: headingTop, bottom: headingBottom } = jump.heading.getBoundingClientRect();
+        if (Math.abs(top - jump.top) > 1 || headingTop >= start + terms.clientHeight || headingBottom <= start) {
+          termsArticleJump.current = null;
+        }
+      }
+      let currentArticle = termsArticleJump.current?.article ?? 0;
+      if (!termsArticleJump.current && top > 0 && headings.length) {
         const readingLine = terms.getBoundingClientRect().top + terms.clientTop + TERMS_END_TOLERANCE;
         // The final heading may never reach the reading line, even after a jump to the final article.
         const heading =
@@ -303,6 +315,7 @@ export default function LoginPage() {
       }
     };
 
+    refreshTermsProgress.current = updateProgress;
     terms.addEventListener("scroll", updateProgress, { passive: true });
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateProgress);
     observer?.observe(terms);
@@ -313,6 +326,8 @@ export default function LoginPage() {
       observer?.disconnect();
       terms.removeEventListener("scroll", updateProgress);
       termsBodyRef.current = null;
+      refreshTermsProgress.current = null;
+      termsArticleJump.current = null;
     };
   }, []);
 
@@ -376,11 +391,13 @@ export default function LoginPage() {
 
   function returnToTermsStart() {
     const terms = termsBodyRef.current;
-    if (!terms || terms.scrollTop <= 0) return;
+    if (!terms || (terms.scrollTop <= 0 && currentTermsArticle === 0)) return;
 
     setTermsResumePosition(null);
     setTermsFindOrigin(null);
+    termsArticleJump.current = null;
     scrollTermsTo(terms, 0, readToEnd);
+    setCurrentTermsArticle(0);
     terms.focus({ preventScroll: true });
   }
 
@@ -388,15 +405,26 @@ export default function LoginPage() {
     return termsBodyRef.current?.querySelector<HTMLElement>(`#${TERMS_ARTICLE_ID_PREFIX}${article}`);
   }
 
-  function jumpToTermsArticle() {
+  function jumpToTermsArticle(article: number) {
     const terms = termsBodyRef.current;
-    const heading = getTermsArticleHeading(selectedTermsArticle);
+    const heading = getTermsArticleHeading(article);
     if (!terms || !heading) return;
 
     setTermsFindOrigin(null);
-    const offset = heading.getBoundingClientRect().top - terms.getBoundingClientRect().top - terms.clientTop;
-    scrollTermsTo(terms, terms.scrollTop + offset, readToEnd);
+    const destination = heading.offsetTop;
+    scrollTermsTo(terms, destination, readToEnd);
+    // Several late headings can share the same scroll position in a tall reader.
+    termsArticleJump.current =
+      destination - terms.scrollTop > 1 ? { article, heading, top: terms.scrollTop } : null;
+    setCurrentTermsArticle(article);
     heading.focus({ preventScroll: true });
+  }
+
+  function jumpToAdjacentTermsSection(direction: -1 | 1) {
+    const article = currentTermsArticle + direction;
+    if (article < 0 || article > TERMS_ARTICLES.length) return;
+    if (article === 0) returnToTermsStart();
+    else jumpToTermsArticle(article);
   }
 
   function changeTermsQuery(
@@ -540,7 +568,9 @@ export default function LoginPage() {
     const origin = terms.scrollTop;
     setTermsFindOrigin((previous) => previous ?? origin);
     const offset = match.getBoundingClientRect().top - terms.getBoundingClientRect().top - terms.clientTop;
+    termsArticleJump.current = null;
     scrollTermsTo(terms, origin + offset, readToEnd);
+    refreshTermsProgress.current?.();
     setTermsMatchIndex(index);
   }
 
@@ -1010,7 +1040,7 @@ export default function LoginPage() {
                     aria-label="Go to selected article"
                     aria-controls={TERMS_TEXT_ID}
                     disabled={!selectedTermsArticle}
-                    onClick={jumpToTermsArticle}
+                    onClick={() => jumpToTermsArticle(selectedTermsArticle)}
                   >
                     Go
                   </Button>
@@ -1288,7 +1318,7 @@ export default function LoginPage() {
             // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need focus inside the scrollable Terms.
             tabIndex={0}
             className={cn(
-              "space-y-5 overflow-y-auto px-6 py-5 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2",
+              "relative space-y-5 overflow-y-auto px-6 py-5 text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2",
               termsExpanded ? "mx-auto w-[calc(100%-2rem)] sm:w-full sm:max-w-2xl" : "max-h-[60vh]",
               termsTextSizes[termsTextSize].className,
               termsExtraLineSpacing ? "leading-[1.95]" : "leading-relaxed",
@@ -1375,36 +1405,66 @@ export default function LoginPage() {
 
           <DialogFooter className="mx-0 mb-0 flex-col items-stretch gap-2 rounded-b-xl px-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <div className="min-w-0 basis-full space-y-1.5">
-              <div className="flex items-center gap-2 text-muted-foreground text-xs">
-                <span
-                  id={TERMS_CURRENT_ARTICLE_ID}
-                  className="min-w-0 flex-1 truncate text-foreground"
-                  title={currentTermsArticleLabel}
-                >
-                  {currentTermsArticleLabel}
-                </span>
-                <progress
-                  aria-label="Terms scroll progress"
-                  aria-describedby={TERMS_CURRENT_ARTICLE_ID}
-                  className="h-2 w-14 shrink-0 accent-primary sm:w-24"
-                  value={termsScrollProgress}
-                  max={100}
-                />
-                <span aria-hidden="true" className="min-w-8 text-right tabular-nums">
-                  {termsScrollProgress}%
-                </span>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  className="aria-disabled:opacity-50"
-                  aria-label="Back to top of Terms"
-                  aria-controls={TERMS_TEXT_ID}
-                  aria-disabled={termsAtStart}
-                  onClick={returnToTermsStart}
-                >
-                  Back to top
-                </Button>
+              <div className="grid items-center gap-2 text-muted-foreground text-xs sm:grid-cols-[minmax(0,1fr)_auto]">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="outline"
+                    className="aria-disabled:opacity-50"
+                    aria-label="Previous Terms section"
+                    title="Previous Terms section"
+                    aria-controls={TERMS_TEXT_ID}
+                    aria-disabled={currentTermsArticle === 0}
+                    onClick={() => jumpToAdjacentTermsSection(-1)}
+                  >
+                    <ChevronLeft aria-hidden="true" />
+                  </Button>
+                  <span
+                    id={TERMS_CURRENT_ARTICLE_ID}
+                    className="min-w-0 flex-1 truncate text-foreground"
+                    title={currentTermsArticleLabel}
+                  >
+                    {currentTermsArticleLabel}
+                  </span>
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="outline"
+                    className="aria-disabled:opacity-50"
+                    aria-label="Next Terms section"
+                    title="Next Terms section"
+                    aria-controls={TERMS_TEXT_ID}
+                    aria-disabled={currentTermsArticle === TERMS_ARTICLES.length}
+                    onClick={() => jumpToAdjacentTermsSection(1)}
+                  >
+                    <ChevronRight aria-hidden="true" />
+                  </Button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <progress
+                    aria-label="Terms scroll progress"
+                    aria-describedby={TERMS_CURRENT_ARTICLE_ID}
+                    className="h-2 min-w-0 flex-1 accent-primary sm:w-24"
+                    value={termsScrollProgress}
+                    max={100}
+                  />
+                  <span aria-hidden="true" className="min-w-8 text-right tabular-nums">
+                    {termsScrollProgress}%
+                  </span>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    className="aria-disabled:opacity-50"
+                    aria-label="Back to top of Terms"
+                    aria-controls={TERMS_TEXT_ID}
+                    aria-disabled={termsAtStart && currentTermsArticle === 0}
+                    onClick={returnToTermsStart}
+                  >
+                    Back to top
+                  </Button>
+                </div>
               </div>
               <p role="status" className="text-muted-foreground text-xs">
                 {readToEnd ? "You have read all the terms" : "Scroll the terms to the bottom to confirm"}
