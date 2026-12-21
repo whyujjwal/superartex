@@ -355,6 +355,7 @@ export function ReportFind({
   const matchNumberErrorId = React.useId();
   const disclosure = React.useRef<HTMLButtonElement>(null);
   const matchJump = React.useRef<HTMLDivElement>(null);
+  const sectionMatchJump = React.useRef<HTMLDetailsElement>(null);
   const [query, setQuery] = React.useState("");
   const [findOptions, setFindOptions] = React.useState(defaultFindOptions);
   const [rememberFindOptions, setRememberFindOptions] = React.useState(false);
@@ -382,10 +383,22 @@ export function ReportFind({
   const canReadMatch = Boolean(activeMatch);
   const matchContext = expanded && term && activeMatch ? getMatchContext(activeMatch) : null;
   const matchSectionHeading = activeMatch?.block.sectionHeading;
-  const matchSectionLabel =
-    matchContext && matchSectionHeading
-      ? sections.find(({ heading }) => heading === matchSectionHeading)?.label
-      : undefined;
+  const matchesBySection = React.useMemo(() => {
+    const labels = new Map<Element, string>(sections.map(({ heading, label }) => [heading, label]));
+    const groups = new Map<Element | null, { label: string; firstMatchIndex: number; count: number }>();
+    for (const [firstMatchIndex, { block }] of matches.entries()) {
+      const heading = block.sectionHeading;
+      const group = groups.get(heading);
+      if (group) {
+        group.count += 1;
+      } else {
+        const label = heading ? labels.get(heading) : "Before the first heading";
+        if (label) groups.set(heading, { label, firstMatchIndex, count: 1 });
+      }
+    }
+    return groups;
+  }, [matches, sections]);
+  const matchSectionLabel = matchSectionHeading ? matchesBySection.get(matchSectionHeading)?.label : undefined;
   const canNavigateMatches = matches.length > 1;
   const readMatchShortcut = canReadMatch && previewShortcutsEnabled ? REPORT_READ_MATCH_SHORTCUT : undefined;
   const queryHintId =
@@ -453,8 +466,10 @@ export function ReportFind({
       });
     }
 
-    const jump = matchJump.current;
-    if (nextMatches.length < 2 && jump?.contains(jump.ownerDocument.activeElement)) {
+    const numberJump = matchJump.current;
+    const sectionJump = sectionMatchJump.current;
+    const focused = container?.ownerDocument.activeElement ?? null;
+    if ((nextMatches.length < 2 && numberJump?.contains(focused)) || sectionJump?.contains(focused)) {
       queryInput.current?.focus({ preventScroll: true });
     }
 
@@ -844,6 +859,31 @@ export function ReportFind({
               {invalidMatchNumber ? `Enter a whole number from 1 to ${matches.length}.` : ""}
             </p>
           </div>
+        )}
+        {matchesBySection.size > 1 && (
+          <details ref={sectionMatchJump} className="min-w-0 basis-full rounded-md border px-3 py-2 text-sm">
+            <summary className="cursor-pointer font-medium">Matches by section</summary>
+            <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto">
+              {Array.from(matchesBySection, ([heading, { label, firstMatchIndex, count }]) => (
+                <li key={firstMatchIndex}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="wrap-anywhere h-auto min-h-7 w-full justify-between whitespace-normal aria-[current=true]:bg-muted"
+                    aria-controls={previewId}
+                    aria-current={matchSectionHeading === heading ? "true" : undefined}
+                    onClick={() => selectMatch({ index: firstMatchIndex, scrollRequested: true })}
+                  >
+                    <bdi className="min-w-0 text-start">{label}</bdi>
+                    <span className="shrink-0 text-muted-foreground">
+                      {count} {count === 1 ? "match" : "matches"}
+                    </span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
         {matchContext && (
           <p
