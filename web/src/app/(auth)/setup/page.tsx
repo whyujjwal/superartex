@@ -75,6 +75,17 @@ export default function SetupPage() {
   }, [router, status]);
 
   useEffect(() => {
+    if (status !== "unavailable") return;
+
+    function retryStatusOnReconnect() {
+      setStatus("retrying");
+    }
+
+    window.addEventListener("online", retryStatusOnReconnect);
+    return () => window.removeEventListener("online", retryStatusOnReconnect);
+  }, [status]);
+
+  useEffect(() => {
     function trackFocus(event: FocusEvent) {
       // Disabling the submit button may move focus to the body while the request is pending.
       if (event.target !== document.body) focusRevision.current++;

@@ -73,6 +73,7 @@ function fixture({
   let layoutCleanup;
   const focusListeners = new Set();
   const body = {};
+  const browserWindow = printBrowser?.window ?? new EventTarget();
   const document = {
     body,
     activeElement: body,
@@ -189,7 +190,7 @@ function fixture({
   runInNewContext(setup ? setupForm : login ? loginForm : changePasswordForm, {
     exports,
     document,
-    window: printBrowser?.window,
+    window: browserWindow,
     CSS: termsHighlights && { highlights: termsHighlights },
     Highlight: class extends Set {
       constructor(...ranges) {
@@ -235,6 +236,7 @@ function fixture({
     render,
     byId,
     document,
+    reconnect: () => browserWindow.dispatchEvent(new Event("online")),
     setOpen(next) {
       open = next;
       render();
@@ -2069,6 +2071,62 @@ test("login can retry the status check without clearing the password or terms ch
   assert.equal(form.byId("agree-terms").checked, true);
   assert.deepEqual(form.redirects, []);
 });
+
+for (const login of [true, false]) {
+  const page = login ? "sign-in" : "setup";
+  test(`${page} checks status again on reconnect after a failed check`, async () => {
+    let checks = 0;
+    const retry = Promise.withResolvers();
+    const request = Promise.withResolvers();
+    const form = fixture({
+      login,
+      setup: !login,
+      async authStatus() {
+        if (++checks === 1) throw new Error("synthetic network failure");
+        return retry.promise;
+      },
+      signIn: () => request.promise,
+    });
+    form.render();
+    await setImmediate();
+    assert.ok(form.statusRetry());
+
+    if (login) {
+      form.input("password", "local fixture password");
+      form.byId("agree-terms").onCheckedChange(true);
+      const submission = form.submit();
+      form.render();
+      form.reconnect();
+      form.render();
+      assert.equal(checks, 1);
+      request.reject(new authErrors.LoginError("Synthetic rejected sign-in", "invalid-credentials"));
+      await submission;
+      form.render();
+    }
+
+    form.reconnect();
+    form.reconnect();
+    assert.equal(form.statusRetry()["aria-disabled"], true);
+    assert.equal(checks, 2);
+    form.reconnect();
+    form.render();
+    assert.equal(checks, 2);
+    retry.resolve({ initialized: login });
+    await setImmediate();
+    assert.equal(form.statusRetry(), undefined);
+    form.reconnect();
+    form.render();
+    assert.equal(checks, 2);
+    if (login) {
+      assert.equal(form.byId("password").value, "local fixture password");
+      assert.equal(form.byId("agree-terms").checked, true);
+    } else {
+      assert.equal(form.byId("setup-token").value, "");
+    }
+    assert.equal(form.calls.length, login ? 1 : 0);
+    assert.deepEqual(form.redirects, []);
+  });
+}
 
 test("rate-limited sign-in waits for a manual retry while keeping the submitted form", async () => {
   const form = fixture({

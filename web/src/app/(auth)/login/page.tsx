@@ -793,6 +793,17 @@ export default function LoginPage() {
   }, [router, status]);
 
   useEffect(() => {
+    if (status !== "unavailable" || loading) return;
+
+    function retryStatusOnReconnect() {
+      setStatus("retrying");
+    }
+
+    window.addEventListener("online", retryStatusOnReconnect);
+    return () => window.removeEventListener("online", retryStatusOnReconnect);
+  }, [loading, status]);
+
+  useEffect(() => {
     if (cooldownDeadline === undefined) return;
 
     const timer = setInterval(() => {
