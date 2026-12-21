@@ -107,6 +107,7 @@ const REPORT_OUTLINE_EXPANDED_KEY = "superartex_report_outline_expanded";
 const REPORT_PRIVACY_CONTROLS_EXPANDED_KEY = "superartex_report_privacy_controls_expanded";
 const REPORT_WRAP_CODE_LINES_KEY = "superartex_report_wrap_code_lines";
 const REPORT_LIMIT_CODE_HEIGHT_KEY = "superartex_report_limit_code_height";
+const REPORT_HIDE_CODE_BLOCKS_KEY = "superartex_report_hide_code_blocks";
 const REPORT_KEEP_TABLE_HEADERS_KEY = "superartex_report_keep_table_headers";
 const REPORT_SHADE_TABLE_ROWS_KEY = "superartex_report_shade_table_rows";
 const REPORT_WRAP_LONG_TEXT_KEY = "superartex_report_wrap_long_text";
@@ -138,6 +139,7 @@ type ReportReadingSettings = {
   expanded: boolean;
   wrapCode: boolean;
   limitCodeHeight: boolean;
+  hideCodeBlocks: boolean;
   keepTableHeaders: boolean;
   shadeTableRows: boolean;
   wrapLongText: boolean;
@@ -152,6 +154,7 @@ const defaultReportReadingSettings: ReportReadingSettings = {
   expanded: false,
   wrapCode: false,
   limitCodeHeight: false,
+  hideCodeBlocks: false,
   keepTableHeaders: false,
   shadeTableRows: false,
   wrapLongText: false,
@@ -166,6 +169,7 @@ const reportReadingStorageKeys = [
   REPORT_PREVIEW_EXPANDED_KEY,
   REPORT_WRAP_CODE_LINES_KEY,
   REPORT_LIMIT_CODE_HEIGHT_KEY,
+  REPORT_HIDE_CODE_BLOCKS_KEY,
   REPORT_KEEP_TABLE_HEADERS_KEY,
   REPORT_SHADE_TABLE_ROWS_KEY,
   REPORT_WRAP_LONG_TEXT_KEY,
@@ -369,7 +373,8 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
   }, [reportVisible]);
 
   function getPreviewText() {
-    const text = preview.current?.innerText;
+    const container = preview.current;
+    const text = container && readCompleteReportText(container, () => container.innerText);
     return text?.trim() ? text : undefined;
   }
 
@@ -1253,6 +1258,7 @@ function ReportPreview({
   const sectionShortcutDescriptionId = React.useId();
   const sectionFilterInput = React.useRef<HTMLInputElement>(null);
   const queryInput = React.useRef<HTMLInputElement>(null);
+  const blockPicker = React.useRef<HTMLDivElement>(null);
   const resetReadingButton = React.useRef<HTMLButtonElement>(null);
   const undoReadingButton = React.useRef<HTMLButtonElement>(null);
   const workspaceShortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
@@ -1265,6 +1271,24 @@ function ReportPreview({
     REPORT_LIMIT_CODE_HEIGHT_KEY,
     false,
     reportToggleChoices,
+  );
+  const focusBeforeHidingCode = React.useCallback(
+    (next: boolean) => {
+      const container = preview.current;
+      if (!next || !container) return;
+      const focused = container.ownerDocument.activeElement;
+      const pickerWillHide = blockPicker.current?.contains(focused) && !container.querySelector("[data-report-table-scroll]");
+      if (pickerWillHide || container.contains(focused?.closest("pre") ?? null)) {
+        container.focus({ preventScroll: true });
+      }
+    },
+    [preview],
+  );
+  const [hideCodeBlocks, setHideCodeBlocks] = useReportReaderChoice(
+    REPORT_HIDE_CODE_BLOCKS_KEY,
+    false,
+    reportToggleChoices,
+    focusBeforeHidingCode,
   );
   const [keepTableHeaders, setKeepTableHeaders] = useReportReaderChoice(
     REPORT_KEEP_TABLE_HEADERS_KEY,
@@ -1310,7 +1334,8 @@ function ReportPreview({
   const [readingSettingsUndo, setReadingSettingsUndo] = React.useState<ReportReadingSettingsUndo | null>(null);
   const hasCodeBlocks = reportBlocks.some(({ kind }) => kind === "Code block");
   const hasTables = reportBlocks.some(({ kind }) => kind === "Table");
-  const selectedBlock = selectedBlockIndex === "" ? undefined : reportBlocks[Number(selectedBlockIndex)];
+  const pickedBlock = selectedBlockIndex === "" ? undefined : reportBlocks[Number(selectedBlockIndex)];
+  const selectedBlock = hideCodeBlocks && pickedBlock?.kind === "Code block" ? undefined : pickedBlock;
   const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
   const filterTerms = getSectionFilterTerms(sectionFilter);
   const hasSectionFilter = filterTerms.length > 0;
@@ -1370,6 +1395,7 @@ function ReportPreview({
     expanded ||
     wrapCode ||
     limitCodeHeight ||
+    hideCodeBlocks ||
     keepTableHeaders ||
     shadeTableRows ||
     wrapLongText ||
@@ -1465,11 +1491,18 @@ function ReportPreview({
     setReadingMarkStatus("");
   }, [preview, report]);
 
+  React.useLayoutEffect(() => {
+    if (hideCodeBlocks && pickedBlock?.kind === "Code block") {
+      setSelectedBlockIndex("");
+      setBlockJumpStatus("");
+    }
+  }, [hideCodeBlocks, pickedBlock]);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: The rendered scroll regions can change when the report does.
   React.useLayoutEffect(() => {
     const container = preview.current;
-    if (container) return observeReportScrollRegions(container, limitCodeHeight);
-  }, [preview, report, limitCodeHeight]);
+    if (container) return observeReportScrollRegions(container, limitCodeHeight && !hideCodeBlocks);
+  }, [preview, report, limitCodeHeight, hideCodeBlocks]);
 
   function chooseSection(next: string) {
     if (next !== selectedSection) setIncludeSubsections(false);
@@ -1562,7 +1595,7 @@ function ReportPreview({
       return;
     }
 
-    return readSectionText(container, heading, sectionEndHeading);
+    return readCompleteReportText(container, () => readSectionText(container, heading, sectionEndHeading));
   }
 
   function copySection(trigger: HTMLButtonElement) {
@@ -1745,6 +1778,7 @@ function ReportPreview({
     setExpanded(settings.expanded);
     setWrapCode(settings.wrapCode);
     setLimitCodeHeight(settings.limitCodeHeight);
+    setHideCodeBlocks(settings.hideCodeBlocks);
     setKeepTableHeaders(settings.keepTableHeaders);
     setShadeTableRows(settings.shadeTableRows);
     setWrapLongText(settings.wrapLongText);
@@ -1762,6 +1796,7 @@ function ReportPreview({
       expanded,
       wrapCode,
       limitCodeHeight,
+      hideCodeBlocks,
       keepTableHeaders,
       shadeTableRows,
       wrapLongText,
@@ -2070,6 +2105,15 @@ function ReportPreview({
                 >
                   Limit code block height
                 </Toggle>
+                <Toggle
+                  size="sm"
+                  variant="outline"
+                  aria-controls={previewId}
+                  pressed={hideCodeBlocks}
+                  onPressedChange={setHideCodeBlocks}
+                >
+                  Hide code blocks in preview
+                </Toggle>
               </>
             )}
             {hasTables && (
@@ -2161,8 +2205,8 @@ function ReportPreview({
               {readingMarkStatus}
             </p>
           </ReportControlsDisclosure>
-          {reportBlocks.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
+          {(hasTables || (hasCodeBlocks && !hideCodeBlocks)) && (
+            <div ref={blockPicker} className="flex flex-wrap items-center gap-2">
               <label htmlFor={blockSelectId} className="font-medium text-sm">
                 Jump to report block
               </label>
@@ -2171,7 +2215,7 @@ function ReportPreview({
                 title="Choose a table or code block to jump to it or limit Find results."
                 size="sm"
                 className="w-52 min-w-0 max-w-full"
-                value={selectedBlockIndex}
+                value={selectedBlock ? selectedBlockIndex : ""}
                 onChange={(event) => {
                   setSelectedBlockIndex(event.currentTarget.value);
                   setBlockJumpStatus("");
@@ -2180,11 +2224,13 @@ function ReportPreview({
                 <NativeSelectOption value="" disabled>
                   Select a block
                 </NativeSelectOption>
-                {reportBlocks.map(({ label, sizeLabel }, index) => (
-                  <NativeSelectOption key={label} value={String(index)}>
-                    {label} · {sizeLabel}
-                  </NativeSelectOption>
-                ))}
+                {reportBlocks.map(({ kind, label, sizeLabel }, index) =>
+                  hideCodeBlocks && kind === "Code block" ? null : (
+                    <NativeSelectOption key={label} value={String(index)}>
+                      {label} · {sizeLabel}
+                    </NativeSelectOption>
+                  ),
+                )}
               </NativeSelect>
               <Button
                 type="button"
@@ -2256,6 +2302,7 @@ function ReportPreview({
         selectedHeading={selectedHeading}
         nextHeading={sectionEndHeading}
         selectedBlock={selectedBlock?.element}
+        hideCodeBlocks={hideCodeBlocks}
       />
       <ReportReadingProgress
         preview={preview}
@@ -2279,6 +2326,7 @@ function ReportPreview({
         id={previewId}
         ref={preview}
         data-keep-table-headers={keepTableHeaders || undefined}
+        data-report-hide-code={hideCodeBlocks || undefined}
         aria-labelledby={titleId}
         aria-describedby={previewShortcutHints}
         aria-keyshortcuts={previewShortcutKeys}
@@ -2288,6 +2336,7 @@ function ReportPreview({
         className={cn(
           expanded ? "max-h-[85dvh]" : "max-h-[60vh]",
           "overflow-auto rounded-md border bg-muted/20 p-4 focus-visible:outline-2 focus-visible:outline-ring",
+          "[&[data-report-hide-code]_pre]:hidden",
           highContrast && reportHighContrastPalette,
           "[&::highlight(superartex-report-match)]:bg-amber-200 [&::highlight(superartex-report-match)]:text-black [&::highlight(superartex-report-match)]:underline",
           "[&::highlight(superartex-report-matches)]:bg-sky-200 [&::highlight(superartex-report-matches)]:text-slate-950",
@@ -2580,6 +2629,22 @@ function getSectionFilterTerms(value: string) {
 
 function matchesSectionFilter(section: ReportSection, terms: readonly string[]) {
   return terms.every((term) => section.normalizedLabel.includes(term));
+}
+
+function readCompleteReportText(container: HTMLElement, read: () => string) {
+  const hiddenCode = container.getAttribute("data-report-hide-code");
+  if (hiddenCode === null) return read();
+
+  const { scrollTop, scrollLeft } = container;
+  // Read the complete rendered text before starting any export or allowing a paint.
+  container.removeAttribute("data-report-hide-code");
+  try {
+    return read();
+  } finally {
+    container.setAttribute("data-report-hide-code", hiddenCode);
+    if (container.scrollTop !== scrollTop) container.scrollTop = scrollTop;
+    if (container.scrollLeft !== scrollLeft) container.scrollLeft = scrollLeft;
+  }
 }
 
 function readSectionText(container: HTMLElement, heading: HTMLHeadingElement, nextHeading?: HTMLHeadingElement) {

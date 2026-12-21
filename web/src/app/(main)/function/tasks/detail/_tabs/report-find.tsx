@@ -326,6 +326,7 @@ export function ReportFind({
   selectedHeading,
   nextHeading,
   selectedBlock,
+  hideCodeBlocks = false,
 }: {
   preview: React.RefObject<HTMLElement | null>;
   previewId: string;
@@ -339,6 +340,7 @@ export function ReportFind({
   selectedHeading?: HTMLHeadingElement;
   nextHeading?: HTMLHeadingElement;
   selectedBlock?: HTMLElement;
+  hideCodeBlocks?: boolean;
 }) {
   const controlsId = React.useId();
   const queryId = React.useId();
@@ -369,7 +371,9 @@ export function ReportFind({
   const indexed = React.useRef<{ report: string; blocks: TextBlock[] } | null>(null);
   const term = query.trim();
   const canReturnToPreview = !query && previewShortcutsEnabled;
-  const activeMatch = matches[index];
+  const selectedMatch = matches[index];
+  const activeMatch = hideCodeBlocks && selectedMatch?.block.isCodeBlock ? undefined : selectedMatch;
+  const skipHiddenCode = skipCodeBlocks || hideCodeBlocks;
   const canReadMatch = Boolean(activeMatch);
   const matchContext = expanded && term && activeMatch ? getMatchContext(activeMatch) : null;
   const canNavigateMatches = matches.length > 1;
@@ -430,7 +434,13 @@ export function ReportFind({
       let blocks = indexed.current.blocks;
       if (sectionStart) blocks = getSectionBlocks(blocks, sectionStart, sectionEnd);
       else if (blockStart) blocks = blocks.filter(({ element }) => blockStart.contains(element));
-      nextMatches = findMatches(blocks, term, { matchCase, ignoreAccents, wholeWords, headingsOnly, skipCodeBlocks });
+      nextMatches = findMatches(blocks, term, {
+        matchCase,
+        ignoreAccents,
+        wholeWords,
+        headingsOnly,
+        skipCodeBlocks: skipHiddenCode,
+      });
     }
 
     const jump = matchJump.current;
@@ -452,7 +462,7 @@ export function ReportFind({
     ignoreAccents,
     wholeWords,
     headingsOnly,
-    skipCodeBlocks,
+    skipHiddenCode,
     sectionStart,
     sectionEnd,
     blockStart,
@@ -675,8 +685,11 @@ export function ReportFind({
           size="sm"
           variant="outline"
           aria-controls={previewId}
-          pressed={skipCodeBlocks}
-          onPressedChange={(next) => changeFindOptions({ skipCodeBlocks: next })}
+          pressed={skipHiddenCode}
+          aria-disabled={hideCodeBlocks}
+          onPressedChange={(next) => {
+            if (!hideCodeBlocks) changeFindOptions({ skipCodeBlocks: next });
+          }}
         >
           Skip code blocks
         </Toggle>
