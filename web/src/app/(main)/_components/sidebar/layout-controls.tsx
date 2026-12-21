@@ -218,6 +218,7 @@ export function LayoutControls() {
   const cancelFileImportButton = useRef<HTMLButtonElement>(null);
   const importReviewSection = useRef<HTMLElement>(null);
   const importReviewHeading = useRef<HTMLHeadingElement>(null);
+  const reviewLatestSavedButton = useRef<HTMLButtonElement>(null);
   const fileReadSequence = useRef(0);
   const undoSequence = useRef(0);
   const restoreDefaultsButton = useRef<HTMLButtonElement>(null);
@@ -287,6 +288,13 @@ export function LayoutControls() {
           stored.status !== "saved" && (action === "saved" || (action === "stored" && stored.status !== "invalid"));
         if (undoDisappears || savedActionDisappears) saveButton.focus({ preventScroll: true });
       }
+      if (
+        focused &&
+        focused === reviewLatestSavedButton.current &&
+        (stored.status !== "saved" || !getSavedReviewNotice(importReview, stored))
+      ) {
+        importReviewHeading.current?.focus();
+      }
       if (comparedAppearance && comparisonControl && stored.status === "saved") {
         const setting = focused?.closest("[data-appearance-setting]");
         const focusedKey = setting?.getAttribute("data-appearance-setting");
@@ -315,7 +323,7 @@ export function LayoutControls() {
       }
       return stored;
     },
-    [appearance, comparedAppearance],
+    [appearance, comparedAppearance, importReview],
   );
 
   useEffect(() => {
@@ -755,12 +763,14 @@ export function LayoutControls() {
     toast.success("Current appearance saved.");
   };
 
-  const reviewSavedAppearance = () => {
+  const reviewSavedAppearance = (action: "open" | "refresh") => {
     const stored = refreshSavedAppearance();
     if (stored.status !== "saved") {
       toast.error("Could not read saved appearance.");
       return;
     }
+    if (action === "refresh" && !getSavedReviewNotice(importReview, stored)) return;
+
     invalidateFileRead();
     appearanceReview.resetSelection();
     setImportReview({ origin: "saved", settings: stored.settings });
@@ -1501,7 +1511,7 @@ export function LayoutControls() {
                     variant="outline"
                     className="grow"
                     data-saved-appearance-action="saved"
-                    onClick={reviewSavedAppearance}
+                    onClick={() => reviewSavedAppearance("open")}
                   >
                     Review saved appearance
                   </Button>
@@ -1619,9 +1629,23 @@ export function LayoutControls() {
                   <p className="wrap-anywhere text-muted-foreground text-xs">{importReview.name}</p>
                 )}
                 {importReview.origin === "saved" && (
-                  <p role="status" className={savedReviewNotice ? "text-muted-foreground text-xs" : "sr-only"}>
-                    {savedReviewNotice}
-                  </p>
+                  <>
+                    <p role="status" className={savedReviewNotice ? "text-muted-foreground text-xs" : "sr-only"}>
+                      {savedReviewNotice}
+                    </p>
+                    {savedAppearanceStatus === "saved" && savedReviewNotice && (
+                      <Button
+                        ref={reviewLatestSavedButton}
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-auto min-h-7 max-w-full whitespace-normal py-1"
+                        onClick={() => reviewSavedAppearance("refresh")}
+                      >
+                        Review latest saved appearance
+                      </Button>
+                    )}
+                  </>
                 )}
                 <AppearanceChangesPreview review={appearanceReview} />
                 <div className="flex flex-wrap justify-end gap-2">
