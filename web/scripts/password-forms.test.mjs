@@ -1690,12 +1690,14 @@ test("remembered Terms Find saves only the two matching options and honors optin
   const find = (view) => control(view, "Find in Terms");
   const whole = (view) => control(view, "Whole words only");
   const casing = (view) => control(view, "Match case");
+  const reset = (view) => control(view, "Reset Terms Find options");
   const first = makeForm();
   first.render();
   await setImmediate();
   first.byId("agree-terms-link").onClick();
   find(first).onClick();
   assert.equal(button(first)["aria-pressed"], false);
+  assert.equal(reset(first)["aria-disabled"], true);
   control(first, "Search Terms").onChange({ target: { value: "Private synthetic search" } });
   whole(first).onClick();
   casing(first).onClick();
@@ -1704,7 +1706,15 @@ test("remembered Terms Find saves only the two matching options and honors optin
   assert.equal(localPreferences.size, 0);
   button(first).onClick();
   assert.deepEqual(JSON.parse(localPreferences.get(key)), { wholeWords: true, matchCase: true });
-  casing(first).onClick();
+  assert.equal(reset(first)["aria-disabled"], false);
+  reset(first).onClick();
+  assert.equal(reset(first)["aria-disabled"], true);
+  assert.equal(button(first)["aria-pressed"], true);
+  assert.equal(control(first, "Search Terms").value, "Private synthetic search");
+  assert.equal(control(first, "Selected article only")["aria-pressed"], false);
+  assert.equal(control(first, "Jump to article").value, 3);
+  assert.deepEqual(JSON.parse(localPreferences.get(key)), { wholeWords: false, matchCase: false });
+  whole(first).onClick();
   assert.deepEqual(JSON.parse(localPreferences.get(key)), { wholeWords: true, matchCase: false });
   find(first).onClick();
 

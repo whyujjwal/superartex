@@ -224,6 +224,7 @@ export default function LoginPage() {
   const secondsLeft = cooldown?.seconds ?? 0;
   const canClearPassword = !loading && password.length > 0;
   const termsTextCustomized = termsTextSize !== "standard" || termsExtraLineSpacing || termsHighContrast;
+  const termsFindCustomized = termsArticleOnly || termsFindOptions.wholeWords || termsFindOptions.matchCase;
   const currentTermsArticleLabel = TERMS_ARTICLES[currentTermsArticle - 1] ?? "Introduction";
 
   function clearPassword() {
@@ -413,10 +414,10 @@ export default function LoginPage() {
     changeTermsQuery(termsQuery, { article: next ? selectedTermsArticle : 0 });
   }
 
-  function changeTermsFindOptions(changes: Partial<TermsFindOptions>) {
+  function changeTermsFindOptions(changes: Partial<TermsFindOptions>, article?: number) {
     const next = { ...termsFindOptions, ...changes };
     setTermsFindOptions(next);
-    changeTermsQuery(termsQuery, next);
+    changeTermsQuery(termsQuery, { ...next, article });
     if (!rememberTermsFind) return;
 
     const saved = readTermsFindOptions();
@@ -424,6 +425,12 @@ export default function LoginPage() {
     else if (!writeTermsFindOptions({ ...saved, ...changes })) {
       setTermsActionStatus("Could not save Terms Find options.");
     }
+  }
+
+  function resetTermsFindOptions() {
+    if (!termsFindCustomized) return;
+    setTermsArticleOnly(false);
+    changeTermsFindOptions(defaultTermsFindOptions, 0);
   }
 
   function toggleRememberTermsFind() {
@@ -1208,6 +1215,17 @@ export default function LoginPage() {
                       onClick={toggleRememberTermsFind}
                     >
                       Remember Find options
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="aria-disabled:opacity-50"
+                      aria-controls={TERMS_TEXT_ID}
+                      aria-disabled={!termsFindCustomized}
+                      onClick={resetTermsFindOptions}
+                    >
+                      Reset Terms Find options
                     </Button>
                     <span
                       role="status"
