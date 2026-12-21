@@ -125,6 +125,7 @@ function fixture({
       Download: "svg",
       Eye: "svg",
       EyeOff: "svg",
+      Printer: "svg",
       ShieldCheck: "svg",
       Undo2: "svg",
       XIcon: "svg",
@@ -231,6 +232,7 @@ function fixture({
   return {
     render,
     byId,
+    document,
     setOpen(next) {
       open = next;
       render();
@@ -1827,7 +1829,7 @@ test("copying the Terms or an identified article preserves sign-in and agreement
   unmountTerms();
 });
 
-test("printing the Terms isolates its text and restores the unread reader after print layout removes it", async () => {
+test("printing the Terms or a selected article isolates the text and restores the unread reader", async () => {
   const browserWindow = new EventTarget();
   const sheets = [];
   const printBrowser = {
@@ -1850,6 +1852,9 @@ test("printing the Terms isolates its text and restores the unread reader after 
   form.input("password", "synthetic draft");
   form.byId("agree-terms-link").onClick();
 
+  const section = {
+    querySelectorAll: () => [{ tagName: "P", innerText: "Synthetic article text." }],
+  };
   const terms = Object.assign(new EventTarget(), {
     children: [],
     clientHeight: 200,
@@ -1857,10 +1862,14 @@ test("printing the Terms isolates its text and restores the unread reader after 
     scrollTop: 125,
     innerText: "  Synthetic terms text.  ",
     isConnected: true,
+    querySelector: (selector) => (selector === "#login-terms-text-article-5" ? { parentElement: section } : null),
   });
   const cleanupTerms = form.byId("login-terms-text").ref(terms);
   const control = (label) => findElement(form.render(), (element) => element.props.children === label).props;
+  const labeledControl = (label) => findElement(form.render(), (element) => element.props["aria-label"] === label).props;
   const agree = () => control("I have read and agree to all the terms");
+  const printTrigger = { isConnected: true, focus: () => form.focus(printTrigger) };
+  const pressPrint = (button) => button.onClick({ currentTarget: printTrigger });
   let printCalls = 0;
   browserWindow.print = () => {
     printCalls++;
@@ -1868,8 +1877,8 @@ test("printing the Terms isolates its text and restores the unread reader after 
     terms.clientHeight = terms.scrollHeight = terms.scrollTop = 0;
     form.resize();
   };
-  control("Print terms").onClick();
-  control("Print terms").onClick();
+  pressPrint(control("Print terms"));
+  pressPrint(control("Print terms"));
   assert.equal(printCalls, 1);
   assert.equal(agree().disabled, true);
   assert.deepEqual(
@@ -1886,6 +1895,41 @@ test("printing the Terms isolates its text and restores the unread reader after 
   terms.scrollHeight = 1_000;
   browserWindow.dispatchEvent(new Event("afterprint"));
   assert.equal(sheets.length, 0);
+  assert.equal(form.document.title, "Sign in");
+  assert.equal(labeledControl("Print selected article").disabled, true);
+  pressPrint(labeledControl("Print selected article"));
+  assert.equal(printCalls, 1);
+  labeledControl("Jump to article").onChange({ currentTarget: { value: "5" } });
+  assert.equal(labeledControl("Print selected article").disabled, false);
+  pressPrint(labeledControl("Print selected article"));
+  pressPrint(control("Print terms"));
+  assert.equal(printCalls, 2);
+  assert.equal(form.document.title, "SUPERARTEX Terms of Use and Disclaimer · Article 5");
+  assert.deepEqual(
+    sheets.map(({ dataset, textContent }) => ({ printRoot: dataset.printRoot, text: textContent })),
+    [
+      {
+        printRoot: "sign-in-terms",
+        text: [
+          "SUPERARTEX Terms of Use and Disclaimer",
+          "Version v1.1 · Effective 2026-10-11",
+          "",
+          "Excerpt",
+          "Article 5 · Data and Privacy",
+          "",
+          "Synthetic article text.",
+          "",
+        ].join("\n"),
+      },
+    ],
+  );
+  terms.clientHeight = 200;
+  terms.scrollHeight = 1_000;
+  form.document.activeElement = form.document.body;
+  browserWindow.dispatchEvent(new Event("afterprint"));
+  assert.equal(sheets.length, 0);
+  assert.equal(form.document.title, "Sign in");
+  assert.equal(form.document.activeElement, printTrigger);
   assert.equal(terms.scrollTop, 125);
   assert.equal(agree().disabled, true);
   assert.equal(form.byId("password").value, "synthetic draft");

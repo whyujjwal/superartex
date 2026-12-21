@@ -4,7 +4,18 @@ import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useRe
 
 import { useRouter } from "next/navigation";
 
-import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp, Copy, Download, ShieldCheck, Undo2, XIcon } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  Printer,
+  ShieldCheck,
+  Undo2,
+  XIcon,
+} from "lucide-react";
 import { flushSync } from "react-dom";
 
 import { ThemeSwitcher } from "@/components/theme-switcher";
@@ -627,8 +638,9 @@ export default function LoginPage() {
     }
   }
 
-  function printTerms() {
-    const documentText = getTermsText();
+  function printTerms(trigger: HTMLButtonElement, scope: "document" | "article") {
+    const articleOnly = scope === "article";
+    const documentText = articleOnly ? getTermsArticleText() : getTermsText();
     if (!documentText || termsPrintCleanup.current) return;
 
     termsCopyRequest.current++;
@@ -644,6 +656,7 @@ export default function LoginPage() {
     article.dataset.printRoot = "sign-in-terms";
     article.textContent = documentText;
     const originalTitle = document.title;
+    const printTitle = articleOnly ? `${TERMS_TITLE} · Article ${selectedTermsArticle}` : TERMS_TITLE;
     let printStarted = false;
 
     function beforePrint() {
@@ -654,10 +667,11 @@ export default function LoginPage() {
       window.removeEventListener("beforeprint", beforePrint);
       window.removeEventListener("afterprint", finishPrint);
       article.remove();
-      if (document.title === TERMS_TITLE) document.title = originalTitle;
+      if (document.title === printTitle) document.title = originalTitle;
       termsPrintCleanup.current = null;
       if (terms?.isConnected && termsBodyRef.current === terms) {
         scrollTermsTo(terms, readingPosition, readToEnd);
+        if (trigger.isConnected && document.activeElement === document.body) trigger.focus({ preventScroll: true });
       }
     }
 
@@ -665,12 +679,12 @@ export default function LoginPage() {
     window.addEventListener("beforeprint", beforePrint);
     window.addEventListener("afterprint", finishPrint);
     document.body.appendChild(article);
-    document.title = TERMS_TITLE;
+    document.title = printTitle;
     try {
       window.print();
     } catch {
       finishPrint();
-      setTermsActionStatus("Could not print the terms.");
+      setTermsActionStatus(articleOnly ? `Could not print article ${selectedTermsArticle}.` : "Could not print the terms.");
       return;
     }
     if (!printStarted) finishPrint();
@@ -1019,9 +1033,9 @@ export default function LoginPage() {
                 >
                   Reset text
                 </Button>
-                <div className="flex min-w-0 max-w-full items-center gap-2">
+                <div className="flex max-w-full flex-wrap items-center gap-2">
                   <NativeSelect
-                    className="min-w-0 max-w-52"
+                    className="min-w-32 max-w-52"
                     size="sm"
                     aria-label="Jump to article"
                     aria-controls={TERMS_TEXT_ID}
@@ -1069,6 +1083,17 @@ export default function LoginPage() {
                     onClick={() => downloadTerms("article")}
                   >
                     <Download aria-hidden="true" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="outline"
+                    aria-label="Print selected article"
+                    title="Print selected article"
+                    disabled={!selectedTermsArticle}
+                    onClick={(event) => printTerms(event.currentTarget, "article")}
+                  >
+                    <Printer aria-hidden="true" />
                   </Button>
                 </div>
                 <ThemeSwitcher className="size-7 shrink-0" />
@@ -1379,7 +1404,12 @@ export default function LoginPage() {
               <Button type="button" size="sm" variant="outline" onClick={() => downloadTerms("document")}>
                 Download terms as text
               </Button>
-              <Button type="button" size="sm" variant="outline" onClick={printTerms}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={(event) => printTerms(event.currentTarget, "document")}
+              >
                 Print terms
               </Button>
             </div>
