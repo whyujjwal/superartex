@@ -24,6 +24,17 @@ export const appearanceLabels = {
   sidebar_collapsible: "Sidebar Collapse Mode",
 } satisfies Record<PreferenceKey, string>;
 
+const appearanceSearchAliases: Partial<Record<PreferenceKey, readonly string[]>> = {
+  theme_preset: ["color palette"],
+  font: ["font family", "typeface"],
+  ui_scale: ["interface size", "zoom"],
+  motion: ["animations", "transitions"],
+  focus_outline: ["focus ring", "keyboard focus"],
+  theme_mode: ["color scheme"],
+  content_layout: ["page width"],
+  navbar_style: ["header", "navigation bar"],
+};
+
 const appearanceOptions: Record<PreferenceKey, readonly { value: string; label: string }[]> = {
   theme_preset: THEME_PRESET_OPTIONS,
   font: fontOptions.map(({ key, label }) => ({ value: key, label })),
@@ -65,8 +76,8 @@ export function normalizeAppearanceFilter(text: string) {
 }
 
 export function matchesAppearanceFilter(key: PreferenceKey, normalizedFilter: string, currentOption?: string) {
-  const settingLabel = normalizeAppearanceFilter(appearanceLabels[key]);
-  const optionTerms = normalizedFilter.split(" ").filter((term) => !settingLabel.includes(term));
+  const settingNames = [appearanceLabels[key], ...(appearanceSearchAliases[key] ?? [])].map(normalizeAppearanceFilter);
+  const optionTerms = normalizedFilter.split(" ").filter((term) => !settingNames.some((name) => name.includes(term)));
   if (optionTerms.length === 0) return true;
 
   return appearanceOptions[key].some(({ value, label }) => {
