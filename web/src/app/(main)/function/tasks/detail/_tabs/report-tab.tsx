@@ -218,6 +218,17 @@ function readReportPrivacy(expectedStorage?: Storage): ReportPrivacy | undefined
   }
 }
 
+function sameReportPrivacy(left: ReportPrivacy, right: ReportPrivacy) {
+  return (
+    left.hideByDefault === right.hideByDefault &&
+    left.hideInBackground === right.hideInBackground &&
+    left.hideOnWindowBlur === right.hideOnWindowBlur &&
+    left.hideWhenIdle === right.hideWhenIdle &&
+    left.idleMinutes === right.idleMinutes &&
+    left.plainTextLinks === right.plainTextLinks
+  );
+}
+
 function getReportIdleMinutes(value: string | null) {
   return reportIdleMinuteChoices.find((minutes) => String(minutes) === value);
 }
@@ -439,16 +450,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
 
   const updateReportPrivacy = React.useCallback((next: ReportPrivacy) => {
     const previous = currentReportPrivacy.current;
-    if (
-      previous.hideByDefault === next.hideByDefault &&
-      previous.hideInBackground === next.hideInBackground &&
-      previous.hideOnWindowBlur === next.hideOnWindowBlur &&
-      previous.hideWhenIdle === next.hideWhenIdle &&
-      previous.idleMinutes === next.idleMinutes &&
-      previous.plainTextLinks === next.plainTextLinks
-    ) {
-      return;
-    }
+    if (sameReportPrivacy(previous, next)) return;
     const timeout = idleTimeout.current;
     if (!next.hideWhenIdle && timeout && timeout === timeout.ownerDocument.activeElement) {
       idleSwitch.current?.focus({ preventScroll: true });
@@ -681,6 +683,25 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
     setLocalStorageValue(REPORT_PLAIN_TEXT_LINKS_KEY, String(next));
   }
 
+  function resetReportPrivacy() {
+    if (sameReportPrivacy(currentReportPrivacy.current, defaultReportPrivacy)) return;
+
+    updateReportPrivacy(defaultReportPrivacy);
+    setLocalStorageValue(HIDE_REPORT_PREVIEWS_BY_DEFAULT_KEY, String(defaultReportPrivacy.hideByDefault));
+    setLocalStorageValue(HIDE_REPORT_PREVIEWS_IN_BACKGROUND_KEY, String(defaultReportPrivacy.hideInBackground));
+    setLocalStorageValue(HIDE_REPORT_PREVIEWS_ON_WINDOW_BLUR_KEY, String(defaultReportPrivacy.hideOnWindowBlur));
+    setLocalStorageValue(HIDE_REPORT_PREVIEWS_WHEN_IDLE_KEY, String(defaultReportPrivacy.hideWhenIdle));
+    setLocalStorageValue(REPORT_IDLE_TIMEOUT_MINUTES_KEY, String(defaultReportPrivacy.idleMinutes));
+    setLocalStorageValue(REPORT_PLAIN_TEXT_LINKS_KEY, String(defaultReportPrivacy.plainTextLinks));
+
+    const saved = readReportPrivacy();
+    if (saved && sameReportPrivacy(saved, defaultReportPrivacy)) {
+      toast.success("Report preview privacy defaults restored.");
+    } else {
+      toast.info("Privacy defaults restored in this tab.");
+    }
+  }
+
   const { hideByDefault, hideInBackground, hideOnWindowBlur, hideWhenIdle, plainTextLinks } = reportPrivacy;
   const enabledPrivacySettings = [hideByDefault, hideInBackground, hideOnWindowBlur, hideWhenIdle].filter(
     Boolean,
@@ -845,6 +866,16 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
                 Show report links as plain text
               </label>
             </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-disabled={sameReportPrivacy(reportPrivacy, defaultReportPrivacy)}
+              className="aria-disabled:opacity-50"
+              onClick={resetReportPrivacy}
+            >
+              Restore preview privacy defaults
+            </Button>
           </ReportControlsDisclosure>
         </div>
         {snapshot && (
