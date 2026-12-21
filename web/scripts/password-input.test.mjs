@@ -386,6 +386,33 @@ test("copying or cutting a selection re-masks after the clipboard event without 
   assert.equal(getEventListeners(clipboardInput, "cut").length, 0);
 });
 
+test("submitting the owning form re-masks the revealed field without changing its draft or canceling submission", () => {
+  const fixture = mountPasswordInput({ value: "synthetic-password" });
+  const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
+  const reveal = () => findElement(fixture.render(), (element) => element.type === "button").props;
+  const field = findElement(fixture.render(), (element) => element.props.ref).props.ref;
+  const form = new EventTarget();
+  const otherForm = new EventTarget();
+  const control = Object.assign(new EventTarget(), { form });
+  field.current = { querySelector: () => control };
+  clickReveal(reveal());
+  assert.equal(input().type, "text");
+  assert.equal(getEventListeners(form, "submit").length, 1);
+  otherForm.dispatchEvent(new Event("submit", { cancelable: true }));
+  assert.equal(input().type, "text");
+  const submitted = new Event("submit", { cancelable: true });
+  form.dispatchEvent(submitted);
+  assert.equal(submitted.defaultPrevented, false);
+  assert.equal(input().type, "password");
+  assert.equal(input().value, "synthetic-password");
+  assert.equal(getEventListeners(form, "submit").length, 0);
+  assert.equal(fixture.timers.size, 0);
+  clickReveal(reveal());
+  assert.equal(input().type, "text");
+  fixture.unmount();
+  assert.equal(getEventListeners(form, "submit").length, 0);
+});
+
 test("Escape masks a revealed control only from its focused input or reveal button", () => {
   const fixture = mountPasswordInput({ value: "synthetic-setup-token", passwordLabel: "setup token" });
   const input = () => findElement(fixture.render(), (element) => element.type === "input").props;

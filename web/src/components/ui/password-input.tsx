@@ -32,6 +32,7 @@ export function PasswordInput({
 
   useEffect(() => {
     const input = visible ? fieldRef.current?.querySelector("input") : undefined;
+    const form = input?.form;
     let clipboardTimer: ReturnType<typeof setTimeout> | undefined;
 
     function remask() {
@@ -84,6 +85,7 @@ export function PasswordInput({
     window.addEventListener("beforeprint", remask);
     input?.addEventListener("copy", hideAfterClipboard);
     input?.addEventListener("cut", hideAfterClipboard);
+    form?.addEventListener("submit", remask, { capture: true });
     // Capture before the document so an enclosing dialog cannot dismiss the focused field first.
     const trackEscape = visible || escapeHeld;
     if (trackEscape) {
@@ -96,6 +98,7 @@ export function PasswordInput({
       window.removeEventListener("beforeprint", remask);
       input?.removeEventListener("copy", hideAfterClipboard);
       input?.removeEventListener("cut", hideAfterClipboard);
+      form?.removeEventListener("submit", remask, { capture: true });
       clearTimeout(clipboardTimer);
       if (trackEscape) {
         window.removeEventListener("keydown", hideOnEscape, { capture: true });
