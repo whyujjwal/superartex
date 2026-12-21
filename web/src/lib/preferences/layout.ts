@@ -32,6 +32,7 @@ export const NAVBAR_STYLE_VALUES = NAVBAR_STYLE_OPTIONS.map((v) => v.value);
 export type NavbarStyle = (typeof NAVBAR_STYLE_VALUES)[number];
 
 export const UI_SCALE_OPTIONS = [
+  { label: "87.5%", value: "compact" },
   { label: "100%", value: "standard" },
   { label: "112.5%", value: "large" },
   { label: "125%", value: "extra-large" },

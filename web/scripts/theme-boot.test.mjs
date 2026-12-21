@@ -80,6 +80,7 @@ test("a saved UI scale is applied before hydration", () => {
   const { attributes } = loadAppearance("ui_scale=large; navbar_style=scroll");
 
   assert.equal(attributes["data-ui-scale"], "large");
+  assert.equal(loadAppearance("ui_scale=compact").attributes["data-ui-scale"], "compact");
   assert.equal(attributes["data-navbar-style"], "scroll");
 });
 
