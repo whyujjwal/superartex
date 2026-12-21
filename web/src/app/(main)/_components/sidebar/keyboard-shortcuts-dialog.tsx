@@ -49,6 +49,13 @@ const SHORTCUT_REFERENCE_PLATFORM_KEY = "superartex-shortcut-reference-platform"
 const SHORTCUT_REFERENCE_PLATFORM_CHANGED = "superartex:shortcut-reference-platform-changed";
 const shortcutPlatforms = { all: "All platforms", macos: "macOS", pc: "Windows and Linux" } as const;
 type ShortcutPlatform = keyof typeof shortcutPlatforms;
+const shortcutKeyAliases: Readonly<Record<string, readonly string[]>> = {
+  command: ["cmd", "⌘"],
+  ctrl: ["control", "⌃"],
+  option: ["opt", "⌥"],
+  escape: ["esc"],
+  enter: ["return", "↵", "⏎"],
+};
 
 function isShortcutPlatform(value: unknown): value is ShortcutPlatform {
   return typeof value === "string" && Object.hasOwn(shortcutPlatforms, value);
@@ -81,6 +88,15 @@ function shortcutKeys(key: string, platform: ShortcutPlatform): [string, string?
   if (platform === "macos") return [`Command + ${letter}`];
   if (platform === "pc") return [`Ctrl + ${letter}`];
   return [`Ctrl + ${letter}`, `Command + ${letter}`];
+}
+
+function matchesShortcutChord(label: string, query: string) {
+  const keys = label.toLowerCase().split(" + ");
+  const variants = keys.reduce(
+    (prefixes, key) => prefixes.flatMap((prefix) => [key, ...(shortcutKeyAliases[key] ?? [])].map((name) => prefix + name)),
+    [""],
+  );
+  return variants.some((variant) => variant.includes(query));
 }
 
 function ShortcutReferenceActions({
@@ -170,9 +186,7 @@ export function KeyboardShortcutsDialog({
         return (
           filterWords.every((word) => action.includes(word)) ||
           (chordTerm !== "" &&
-            shortcutKeys(key, platform).some((keyLabel) =>
-              keyLabel?.toLowerCase().replace(/[\s+]/g, "").includes(chordTerm),
-            ))
+            shortcutKeys(key, platform).some((keyLabel) => keyLabel && matchesShortcutChord(keyLabel, chordTerm)))
         );
       })
     : availableShortcuts;
