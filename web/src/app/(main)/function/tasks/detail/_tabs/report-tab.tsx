@@ -51,6 +51,7 @@ type ReportSection = {
   level: number;
   sourceLevel: number;
   parent: ReportSection | null;
+  nextSibling: ReportSection | null;
 };
 type ReportBlock = {
   element: HTMLElement;
@@ -1562,8 +1563,10 @@ function ReportPreview({
       const optionLabel = count > 1 ? `${label} (${occurrence} of ${count})` : label;
       const level = Number(heading.tagName.slice(1));
       const sourceLevel = Number(heading.dataset?.markdownHeadingLevel ?? level);
+      let previousSibling: ReportSection | undefined;
       while (ancestors.length && ancestors[ancestors.length - 1].sourceLevel >= sourceLevel) {
-        ancestors.pop();
+        const ancestor = ancestors.pop();
+        if (ancestor?.sourceLevel === sourceLevel) previousSibling = ancestor;
       }
       const section: ReportSection = {
         id: `${occurrence}:${label}`,
@@ -1574,7 +1577,9 @@ function ReportPreview({
         level,
         sourceLevel,
         parent: ancestors.at(-1) ?? null,
+        nextSibling: null,
       };
+      if (previousSibling && previousSibling.parent === section.parent) previousSibling.nextSibling = section;
       ancestors.push(section);
       return section;
     });
@@ -2693,11 +2698,13 @@ function ReportReadingProgress({
   const [invalidPercentage, setInvalidPercentage] = React.useState(false);
   const sectionStartButton = React.useRef<HTMLButtonElement>(null);
   const parentSectionButton = React.useRef<HTMLButtonElement>(null);
+  const nextSiblingSectionButton = React.useRef<HTMLButtonElement>(null);
   const sectionLinkButton = React.useRef<HTMLButtonElement>(null);
   const percentageControls = React.useRef<HTMLDivElement>(null);
   const percentageInput = React.useRef<HTMLInputElement>(null);
   const parentSection = currentSection?.parent;
-  const parentSectionLabelId = `${previewId}-parent-section`;
+  const nextSiblingSection = currentSection?.nextSibling;
+  const hasRelatedSection = Boolean(parentSection || nextSiblingSection);
   const percentageId = `${previewId}-jump-percentage`;
   const percentageErrorId = `${percentageId}-error`;
 
@@ -2711,7 +2718,8 @@ function ReportReadingProgress({
       if (
         focused &&
         ((!section && (focused === sectionStartButton.current || focused === sectionLinkButton.current)) ||
-          (!section?.parent && focused === parentSectionButton.current))
+          (!section?.parent && focused === parentSectionButton.current) ||
+          (!section?.nextSibling && focused === nextSiblingSectionButton.current))
       ) {
         container.focus({ preventScroll: true });
       }
@@ -2772,7 +2780,12 @@ function ReportReadingProgress({
   return (
     <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs">
       {currentSection && (
-        <div className={cn("flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1", !parentSection && "sm:flex-1")}>
+        <div
+          className={cn(
+            "flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1",
+            !hasRelatedSection && "sm:flex-1",
+          )}
+        >
           <p className="flex min-w-0 basis-full items-center gap-1 whitespace-nowrap sm:flex-1 sm:basis-32">
             <span className="shrink-0">Current section</span>{" "}
             <span
@@ -2797,7 +2810,7 @@ function ReportReadingProgress({
               </span>
             </label>
           )}
-          <div className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1", parentSection && "basis-full")}>
+          <div className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1", hasRelatedSection && "basis-full")}>
             <Button
               ref={sectionStartButton}
               type="button"
@@ -2808,30 +2821,47 @@ function ReportReadingProgress({
             >
               Go to section start
             </Button>
-            {parentSection && (
-              <Button
-                ref={parentSectionButton}
-                type="button"
-                size="xs"
-                variant="outline"
-                className="min-w-0 max-w-full"
-                aria-label="Go to parent section"
-                aria-describedby={parentSectionLabelId}
-                aria-controls={previewId}
-                onClick={() => {
-                  if (sections?.[parentSection.index] === parentSection) onNavigateToSection(parentSection);
-                }}
-              >
-                Go to parent section
-                <span aria-hidden="true">·</span>
-                <span
-                  id={parentSectionLabelId}
-                  title={parentSection.label}
-                  className="min-w-0 max-w-32 truncate font-normal text-muted-foreground"
-                >
-                  {parentSection.label}
-                </span>
-              </Button>
+            {[
+              {
+                section: parentSection,
+                button: parentSectionButton,
+                label: "Go to parent section",
+                destinationId: `${previewId}-parent-section`,
+              },
+              {
+                section: nextSiblingSection,
+                button: nextSiblingSectionButton,
+                label: "Go to next sibling section",
+                destinationId: `${previewId}-next-sibling-section`,
+              },
+            ].map(
+              ({ section, button, label, destinationId }) =>
+                section && (
+                  <Button
+                    key={destinationId}
+                    ref={button}
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    className="min-w-0 max-w-full"
+                    aria-label={label}
+                    aria-describedby={destinationId}
+                    aria-controls={previewId}
+                    onClick={() => {
+                      if (sections?.[section.index] === section) onNavigateToSection(section);
+                    }}
+                  >
+                    {label}
+                    <span aria-hidden="true">·</span>
+                    <span
+                      id={destinationId}
+                      title={section.label}
+                      className="min-w-0 max-w-32 truncate font-normal text-muted-foreground"
+                    >
+                      {section.label}
+                    </span>
+                  </Button>
+                ),
             )}
             <Button
               ref={sectionLinkButton}
