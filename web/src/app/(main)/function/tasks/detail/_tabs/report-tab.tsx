@@ -1225,19 +1225,20 @@ function ReportPreview({
   const hasTables = reportBlocks.some(({ kind }) => kind === "Table");
   const selectedBlock = selectedBlockIndex === "" ? undefined : reportBlocks[Number(selectedBlockIndex)];
   const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
-  const filterTerm = normalizeSectionFilter(sectionFilter);
+  const filterTerms = getSectionFilterTerms(sectionFilter);
+  const hasSectionFilter = filterTerms.length > 0;
   // Skip a leading Markdown H1 when finding the section level. Another H1 still makes that level eligible.
   const sectionHeadings = sections[0]?.level === REPORT_PREVIEW_FIRST_HEADING_LEVEL ? sections.slice(1) : sections;
   const topLevel = sectionHeadings.reduce((shallowest, section) => Math.min(shallowest, section.level), 6);
   const hasNestedSections = sectionHeadings.some((section) => section.level > topLevel);
   const topLevelFilter = topLevelOnly && hasNestedSections;
-  const isOutlineFiltered = Boolean(filterTerm) || topLevelFilter;
+  const isOutlineFiltered = hasSectionFilter || topLevelFilter;
   const filteredSections = isOutlineFiltered
     ? sections.filter(
-        ({ level, normalizedLabel }) => (!topLevelFilter || level === topLevel) && normalizedLabel.includes(filterTerm),
+        (section) => (!topLevelFilter || section.level === topLevel) && matchesSectionFilter(section, filterTerms),
       )
     : sections;
-  const firstFilteredSection = filterTerm ? filteredSections[0] : undefined;
+  const firstFilteredSection = hasSectionFilter ? filteredSections[0] : undefined;
   const noSectionsMatch = filteredSections.length === 0;
   let sectionFilterStatus = "";
   if (isOutlineFiltered) {
@@ -1385,7 +1386,7 @@ function ReportPreview({
 
   function changeSectionFilter(next: string) {
     setSectionFilter(next);
-    if (selected && !selected.normalizedLabel.includes(normalizeSectionFilter(next))) chooseSection("");
+    if (selected && !matchesSectionFilter(selected, getSectionFilterTerms(next))) chooseSection("");
   }
 
   function changeTopLevelOnly(next: boolean) {
@@ -1438,7 +1439,7 @@ function ReportPreview({
     const from = { top: container.scrollTop, left: container.scrollLeft };
     // A scoped Find may scroll while applying the new section. Align the heading after it updates.
     flushSync(() => {
-      if (!section.normalizedLabel.includes(filterTerm)) setSectionFilter("");
+      if (!matchesSectionFilter(section, filterTerms)) setSectionFilter("");
       if (topLevelFilter && section.level !== topLevel) setTopLevelOnly(false);
       chooseSection(String(section.index));
       onNavigate?.();
@@ -2464,6 +2465,14 @@ function findSectionAtReadingLine(sections: ReportSection[], readingLine: number
 
 function normalizeSectionFilter(value: string) {
   return value.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function getSectionFilterTerms(value: string) {
+  return normalizeSectionFilter(value).split(" ").filter(Boolean);
+}
+
+function matchesSectionFilter(section: ReportSection, terms: readonly string[]) {
+  return terms.every((term) => section.normalizedLabel.includes(term));
 }
 
 function readSectionText(container: HTMLElement, heading: HTMLHeadingElement, nextHeading?: HTMLHeadingElement) {
