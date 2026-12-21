@@ -1169,7 +1169,7 @@ test("unfinished Terms reading can resume in the same sign-in page without grant
   assert.deepEqual(form.calls, []);
 });
 
-test("Terms text size and line spacing are separate browser preferences and preserve agreement eligibility", async () => {
+test("Terms text size, spacing, and contrast are browser preferences and preserve agreement eligibility", async () => {
   const localPreferences = new Map();
   const signInForm = () => fixture({ login: true, authStatus: async () => ({ initialized: true }), localPreferences });
   const form = signInForm();
@@ -1180,6 +1180,8 @@ test("Terms text size and line spacing are separate browser preferences and pres
   const textSize = (view = form) => view.byId("login-terms-text-size");
   const spacing = (view = form) =>
     findElement(view.render(), (element) => element.props.children === "Extra line spacing").props;
+  const contrast = (view = form) =>
+    findElement(view.render(), (element) => element.props.children === "High contrast Terms text").props;
   const resetText = (view = form) =>
     findElement(view.render(), (element) => element.props["aria-label"] === "Reset Terms text settings").props;
   const terms = () => form.byId("login-terms-text");
@@ -1189,6 +1191,8 @@ test("Terms text size and line spacing are separate browser preferences and pres
   assert.equal(textSize().value, "standard");
   assert.equal(textSize()["aria-controls"], "login-terms-text");
   assert.equal(spacing()["aria-pressed"], false);
+  assert.equal(contrast()["aria-pressed"], false);
+  assert.equal(terms()["data-terms-high-contrast"], undefined);
   assert.equal(resetText()["aria-disabled"], true);
   resetText().onClick();
   assert.equal(localPreferences.size, 0);
@@ -1216,22 +1220,31 @@ test("Terms text size and line spacing are separate browser preferences and pres
   assert.equal(spacing()["aria-pressed"], true);
   assert.equal(spacing()["aria-controls"], "login-terms-text");
   assert.match(terms().className, /leading-\[1\.95\]/);
+  contrast().onClick();
+  assert.equal(contrast()["aria-pressed"], true);
+  assert.equal(contrast()["aria-controls"], "login-terms-text");
+  assert.equal(terms()["data-terms-high-contrast"], true);
   assert.equal(scrollBox.scrollTop, 400);
   assert.deepEqual([...localPreferences], [
     ["superartex_terms_text_size", "extra-large"],
     ["superartex_terms_extra_line_spacing", "true"],
+    ["superartex_terms_high_contrast", "true"],
   ]);
   assert.equal(resetText()["aria-disabled"], false);
   resetText().onClick();
   assert.equal(textSize().value, "standard");
   assert.equal(spacing()["aria-pressed"], false);
+  assert.equal(contrast()["aria-pressed"], false);
+  assert.equal(terms()["data-terms-high-contrast"], undefined);
   assert.equal(resetText()["aria-disabled"], true);
   assert.equal(scrollBox.scrollTop, 400);
   assert.equal(agree().disabled, true);
   assert.equal(localPreferences.get("superartex_terms_text_size"), "standard");
   assert.equal(localPreferences.get("superartex_terms_extra_line_spacing"), "false");
+  assert.equal(localPreferences.get("superartex_terms_high_contrast"), "false");
   textSize().onChange({ currentTarget: { value: "extra-large" } });
   spacing().onClick();
+  contrast().onClick();
   scrollBox.scrollHeight = 1_200;
   form.resize();
   assert.equal(progress(), 40);
@@ -1251,6 +1264,7 @@ test("Terms text size and line spacing are separate browser preferences and pres
   reloaded.byId("agree-terms-link").onClick();
   assert.equal(textSize(reloaded).value, "extra-large");
   assert.equal(spacing(reloaded)["aria-pressed"], true);
+  assert.equal(contrast(reloaded)["aria-pressed"], true);
   spacing(reloaded).onClick();
   assert.equal(spacing(reloaded)["aria-pressed"], false);
   assert.equal(localPreferences.get("superartex_terms_extra_line_spacing"), "false");

@@ -40,6 +40,7 @@ const TERMS_VERSION = "Version v1.1 · Effective 2026-10-11";
 const TERMS_TEXT_SIZE_KEY = "superartex_terms_text_size";
 const TERMS_LARGE_TEXT_KEY = "superartex_terms_large_text";
 const TERMS_EXTRA_LINE_SPACING_KEY = "superartex_terms_extra_line_spacing";
+const TERMS_HIGH_CONTRAST_KEY = "superartex_terms_high_contrast";
 const TERMS_TEXT_ID = "login-terms-text";
 const TERMS_ARTICLE_ID_PREFIX = `${TERMS_TEXT_ID}-article-`;
 const TERMS_CURRENT_ARTICLE_ID = "login-terms-current-article";
@@ -157,6 +158,7 @@ export default function LoginPage() {
   const [termsExpanded, setTermsExpanded] = useState(false);
   const [termsTextSize, setTermsTextSize] = useState<TermsTextSize>("standard");
   const [termsExtraLineSpacing, setTermsExtraLineSpacing] = useState(false);
+  const [termsHighContrast, setTermsHighContrast] = useState(false);
   const [readToEnd, setReadToEnd] = useState(false);
   const [termsAtStart, setTermsAtStart] = useState(true);
   const [termsScrollProgress, setTermsScrollProgress] = useState(0);
@@ -186,7 +188,7 @@ export default function LoginPage() {
   const cooldownDeadline = cooldown?.deadline;
   const secondsLeft = cooldown?.seconds ?? 0;
   const canClearPassword = !loading && password.length > 0;
-  const termsTextCustomized = termsTextSize !== "standard" || termsExtraLineSpacing;
+  const termsTextCustomized = termsTextSize !== "standard" || termsExtraLineSpacing || termsHighContrast;
   const currentTermsArticleLabel = TERMS_ARTICLES[currentTermsArticle - 1] ?? "Introduction";
 
   function clearPassword() {
@@ -281,16 +283,27 @@ export default function LoginPage() {
     setLocalStorageValue(TERMS_EXTRA_LINE_SPACING_KEY, String(next));
   }
 
+  function toggleTermsContrast() {
+    const next = !termsHighContrast;
+    resizeTermsReader(() => {
+      setTermsActionStatus("");
+      setTermsHighContrast(next);
+    });
+    setLocalStorageValue(TERMS_HIGH_CONTRAST_KEY, String(next));
+  }
+
   function resetTermsText() {
     if (!termsTextCustomized) return;
     termsCopyRequest.current++;
     resizeTermsReader(() => {
       setTermsTextSize("standard");
       setTermsExtraLineSpacing(false);
+      setTermsHighContrast(false);
       setTermsActionStatus("Terms text settings reset.");
     });
     setLocalStorageValue(TERMS_TEXT_SIZE_KEY, "standard");
     setLocalStorageValue(TERMS_EXTRA_LINE_SPACING_KEY, "false");
+    setLocalStorageValue(TERMS_HIGH_CONTRAST_KEY, "false");
   }
 
   function resizeTermsReader(update: () => void, position?: number) {
@@ -800,6 +813,7 @@ export default function LoginPage() {
                 setSelectedTermsArticle(0);
                 setTermsTextSize(readTermsTextSize());
                 setTermsExtraLineSpacing(getLocalStorageValue(TERMS_EXTRA_LINE_SPACING_KEY) === "true");
+                setTermsHighContrast(getLocalStorageValue(TERMS_HIGH_CONTRAST_KEY) === "true");
                 setTermsExpanded(false);
                 setTermsOpen(true);
               }}
@@ -907,6 +921,16 @@ export default function LoginPage() {
                   onClick={toggleTermsLineSpacing}
                 >
                   Extra line spacing
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-controls={TERMS_TEXT_ID}
+                  aria-pressed={termsHighContrast}
+                  onClick={toggleTermsContrast}
+                >
+                  High contrast Terms text
                 </Button>
                 <Button
                   type="button"
@@ -1123,6 +1147,7 @@ export default function LoginPage() {
             id={TERMS_TEXT_ID}
             ref={attachTermsBody}
             aria-label="Terms text"
+            data-terms-high-contrast={termsHighContrast || undefined}
             // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need focus inside the scrollable Terms.
             tabIndex={0}
             className={cn(

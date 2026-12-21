@@ -298,6 +298,31 @@ html[data-focus-outline="strong"] [data-sidebar="sidebar"] {
   }
 }
 
+#login-terms-text[data-terms-high-contrast] {
+  --background: #fff;
+  --foreground: #111;
+  --muted: #e8e8e8;
+  --muted-foreground: #111;
+  --border: #555;
+  --destructive: #991b1b;
+  --primary: #12427d;
+  --primary-foreground: #fff;
+  --ring: #12427d;
+  background-color: var(--background);
+}
+
+.dark #login-terms-text[data-terms-high-contrast] {
+  --background: #101010;
+  --foreground: #fafafa;
+  --muted: #303030;
+  --muted-foreground: #fafafa;
+  --border: #aaa;
+  --destructive: #ffadae;
+  --primary: #ffe290;
+  --primary-foreground: #101010;
+  --ring: #ffe290;
+}
+
 /* Keep highlight names aligned with the Terms Find registry. */
 #login-terms-text ::highlight(superartex-terms-matches) {
   background-color: color-mix(in oklab, var(--primary) 26%, var(--background));
