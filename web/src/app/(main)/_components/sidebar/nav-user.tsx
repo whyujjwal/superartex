@@ -51,18 +51,20 @@ export function NavUser({
               ref={passwordDialog.triggerRef}
               size="lg"
               className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+              aria-label={hideAccountDetails ? "Sidebar account menu" : `Sidebar account menu for ${name}`}
+              tooltip="Account settings"
             >
-              <Avatar className="size-7 rounded-md group-data-[collapsible=icon]:size-4">
-                {!hideAccountDetails && <AvatarImage src={user.avatar || undefined} alt={name} />}
+              <Avatar className="size-7 rounded-md group-data-[collapsible=icon]:size-4" aria-hidden="true">
+                {!hideAccountDetails && <AvatarImage src={user.avatar || undefined} alt="" />}
                 <AvatarFallback className="rounded-md bg-sidebar-accent text-sidebar-accent-foreground text-xs group-data-[collapsible=icon]:text-[9px]">
                   {hideAccountDetails ? <UserRound aria-hidden="true" className="size-3.5" /> : getInitials(name)}
                 </AvatarFallback>
               </Avatar>
-              <div className="grid flex-1 text-left text-sm leading-tight">
+              <div className="grid flex-1 text-left text-sm leading-tight" aria-hidden="true">
                 <span className="truncate font-medium">{name}</span>
                 {email && <span className="truncate text-sidebar-foreground text-xs">{email}</span>}
               </div>
-              <EllipsisVertical className="ml-auto size-4" />
+              <EllipsisVertical className="ml-auto size-4" aria-hidden="true" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent
