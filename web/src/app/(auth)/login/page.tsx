@@ -714,9 +714,9 @@ export default function LoginPage() {
     return text ? [TERMS_TITLE, TERMS_VERSION, "", text, ""].join("\n") : "";
   }
 
-  function getTermsArticleText() {
-    const heading = TERMS_ARTICLES[selectedTermsArticle - 1];
-    const section = getTermsArticleHeading(selectedTermsArticle)?.parentElement;
+  function getTermsArticleText(article: number) {
+    const heading = TERMS_ARTICLES[article - 1];
+    const section = getTermsArticleHeading(article)?.parentElement;
     if (!heading || !section) return "";
     const body = Array.from(section.querySelectorAll<HTMLElement>(":scope > p, :scope > ol"), (part) => {
       if (part.tagName !== "OL") return part.innerText.trim();
@@ -727,12 +727,12 @@ export default function LoginPage() {
     return body ? [TERMS_TITLE, TERMS_VERSION, "", "Excerpt", heading, "", body, ""].join("\n") : "";
   }
 
-  async function copyTerms(trigger: HTMLButtonElement, scope: "document" | "article" = "document") {
+  async function copyTerms(trigger: HTMLButtonElement, article?: number) {
+    if (article === 0) return;
     const request = ++termsCopyRequest.current;
-    const articleOnly = scope === "article";
-    const label = articleOnly ? `Article ${selectedTermsArticle}` : "Terms";
-    const failure = articleOnly ? `Could not copy article ${selectedTermsArticle}.` : "Could not copy the terms.";
-    const documentText = articleOnly ? getTermsArticleText() : getTermsText();
+    const label = article === undefined ? "Terms" : `Article ${article}`;
+    const failure = article === undefined ? "Could not copy the terms." : `Could not copy article ${article}.`;
+    const documentText = article === undefined ? getTermsText() : getTermsArticleText(article);
     setTermsActionStatus("");
     const copied = documentText ? await copyText(documentText, trigger) : false;
     if (request === termsCopyRequest.current && trigger.isConnected) {
@@ -742,7 +742,7 @@ export default function LoginPage() {
 
   function downloadTerms(scope: "document" | "article") {
     const articleOnly = scope === "article";
-    const documentText = articleOnly ? getTermsArticleText() : getTermsText();
+    const documentText = articleOnly ? getTermsArticleText(selectedTermsArticle) : getTermsText();
     if (!documentText) return;
     const url = URL.createObjectURL(new Blob([documentText], { type: "text/plain;charset=utf-8" }));
     const link = document.createElement("a");
@@ -761,7 +761,7 @@ export default function LoginPage() {
 
   function printTerms(trigger: HTMLButtonElement, scope: "document" | "article") {
     const articleOnly = scope === "article";
-    const documentText = articleOnly ? getTermsArticleText() : getTermsText();
+    const documentText = articleOnly ? getTermsArticleText(selectedTermsArticle) : getTermsText();
     if (!documentText || termsPrintCleanup.current) return;
 
     termsCopyRequest.current++;
@@ -1154,7 +1154,7 @@ export default function LoginPage() {
                     aria-label="Copy selected article"
                     title="Copy selected article"
                     disabled={!selectedTermsArticle}
-                    onClick={(event) => void copyTerms(event.currentTarget, "article")}
+                    onClick={(event) => void copyTerms(event.currentTarget, selectedTermsArticle)}
                   >
                     <Copy aria-hidden="true" />
                   </Button>
@@ -1604,6 +1604,17 @@ export default function LoginPage() {
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-describedby={TERMS_CURRENT_ARTICLE_ID}
+                aria-disabled={currentTermsArticle === 0}
+                className="aria-disabled:opacity-50"
+                onClick={(event) => void copyTerms(event.currentTarget, currentTermsArticle)}
+              >
+                Copy current article
+              </Button>
               <Button type="button" size="sm" variant="outline" onClick={(event) => void copyTerms(event.currentTarget)}>
                 Copy terms as text
               </Button>

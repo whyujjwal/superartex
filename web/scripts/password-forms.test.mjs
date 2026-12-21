@@ -2003,7 +2003,7 @@ test("remembered Terms Find saves only the two matching options and honors optin
   assert.deepEqual(reloaded.calls, []);
 });
 
-test("copying the Terms or an identified article preserves sign-in and agreement state", async () => {
+test("copying the Terms, selected article, or current article preserves sign-in and agreement state", async () => {
   const writes = [];
   const write = Promise.withResolvers();
   const form = fixture({
@@ -2027,11 +2027,18 @@ test("copying the Terms or an identified article preserves sign-in and agreement
   const terms = Object.assign(new EventTarget(), {
     children: [],
     clientHeight: 200,
+    clientTop: 0,
     scrollHeight: 1000,
     scrollTop: 125,
     innerText: "  Synthetic terms text.  ",
     querySelector: (selector) => (selector === "#login-terms-text-article-3" ? { parentElement: section } : null),
   });
+  section.firstElementChild = {
+    id: "login-terms-text-article-3",
+    getBoundingClientRect: () => ({ top: 200 - terms.scrollTop }),
+  };
+  terms.children = [section];
+  terms.getBoundingClientRect = () => ({ top: 0 });
   const unmountTerms = form.byId("login-terms-text").ref(terms);
   const getButton = (label) => findElement(form.render(), (element) => element.props.children === label)?.props;
   const hasStatus = (message) =>
@@ -2059,8 +2066,13 @@ test("copying the Terms or an identified article preserves sign-in and agreement
     findElement(form.render(), (element) => element.props["aria-label"] === "Copy selected article").props;
   const downloadArticle = () =>
     findElement(form.render(), (element) => element.props["aria-label"] === "Download selected article").props;
+  const copyCurrent = () => getButton("Copy current article");
   assert.equal(copyArticle().disabled, true);
   assert.equal(downloadArticle().disabled, true);
+  assert.equal(copyCurrent()["aria-disabled"], true);
+  assert.equal(copyCurrent()["aria-describedby"], "login-terms-current-article");
+  copyCurrent().onClick({ currentTarget: trigger });
+  assert.equal(writes.length, 2);
   articleSelect().onChange({ currentTarget: { value: "3" } });
   assert.equal(copyArticle().disabled, false);
   assert.equal(downloadArticle().disabled, false);
@@ -2081,8 +2093,19 @@ test("copying the Terms or an identified article preserves sign-in and agreement
     trigger,
   });
   assert.equal(hasStatus("Article 3 copied."), true);
-
-  assert.equal(terms.scrollTop, 125);
+  const copiedArticle = writes.at(-1);
+  articleSelect().onChange({ currentTarget: { value: "5" } });
+  terms.scrollTop = 230;
+  form.resize();
+  assert.equal(form.byId("login-terms-current-article").children, "Article 3 · Prohibited Conduct");
+  assert.equal(copyCurrent()["aria-disabled"], false);
+  copyCurrent().onClick({ currentTarget: trigger });
+  await setImmediate();
+  assert.equal(writes.length, 4);
+  assert.deepEqual(writes.at(-1), copiedArticle);
+  assert.equal(hasStatus("Article 3 copied."), true);
+  assert.equal(articleSelect().value, 5);
+  assert.equal(terms.scrollTop, 230);
   assert.equal(getButton("I have read and agree to all the terms").disabled, true);
   assert.equal(form.byId("password").value, "synthetic password draft");
   assert.deepEqual(form.calls, []);
