@@ -241,6 +241,7 @@ function readReminderSummary(label) {
   assert.equal(trigger["aria-label"], name.props.children);
   assert.equal(trigger.textValue, name.props.children);
   assert.equal(trigger["aria-describedby"], summary.props.id);
+  assert.equal(summary.props["aria-live"], undefined);
   return summary.props.children;
 }
 
@@ -385,8 +386,10 @@ test("the account menu offers Resume only during a snooze in its own tab", () =>
   };
   assert.equal(first.resumeItem(), undefined);
   assert.equal(readReminderSummary(first), "15 minutes before");
-  first.setPendingSnooze(snooze);
+  first.setPendingSnooze({ ...snooze, until: Infinity });
   assert.equal(readReminderSummary(first), "Snoozed");
+  first.setPendingSnooze(snooze);
+  assert.equal(readReminderSummary(first), "Snoozed · 5 min left");
   assert.equal(otherTab.resumeItem(), undefined);
   assert.equal(readReminderSummary(otherTab), "15 minutes before");
   first.reopen();
@@ -405,6 +408,37 @@ test("the account menu offers Resume only during a snooze in its own tab", () =>
   first.advance(3 * minute);
   assert.equal(first.resumeItem(), undefined);
   assert.equal(readReminderSummary(first), "Expired");
+});
+
+test("the account menu updates the relative snooze delay independently of expiry formatting", () => {
+  const expiry = new Date(start + 12 * minute + 10_000);
+  const label = mount(expiry, true, new Map([[countdownOnlyKey, "true"]]));
+  const resume = () => label.setPendingSnooze(null);
+  label.setPendingSnooze({ until: start + 5 * minute, resume });
+
+  assert.equal(readLabel(label.render()).exact, null);
+  assert.equal(readReminderSummary(label), "Snoozed · 5 min left");
+  assert.equal(label.refreshAt(), start + 40_001);
+  label.advance(40_001);
+  assert.equal(label.refreshAt(), start + minute);
+  label.advance(minute - 40_001 - 1);
+  assert.equal(readReminderSummary(label), "Snoozed · 5 min left");
+  label.advance(1);
+  assert.equal(readReminderSummary(label), "Snoozed · 4 min left");
+
+  label.advance(3 * minute);
+  assert.equal(readReminderSummary(label), "Snoozed · 1 min left");
+  label.advance(1);
+  assert.equal(readReminderSummary(label), "Snoozed · under 1 min");
+  assert.equal(label.resumeItem().onSelect, resume);
+
+  label.visibility("hidden");
+  assert.equal(label.refreshAt(), undefined);
+  label.advance(minute - 1);
+  label.visibility("visible");
+  assert.equal(readReminderSummary(label), "5 minutes before");
+  assert.equal(label.resumeItem(), undefined);
+  assert.equal(readLabel(label.render()).exact, null);
 });
 
 test("the 24-hour clock uses midnight as 00:00 and stays independent of UTC, countdown, and copying", async () => {
