@@ -1344,6 +1344,7 @@ function ReportPreview({
   const [outline, setOutline] = React.useState<ReportSection[] | null>(null);
   const sections = outline ?? [];
   const [sectionFilter, setSectionFilter] = React.useState("");
+  const [matchSectionPhrase, setMatchSectionPhrase] = React.useState(false);
   const [topLevelOnly, setTopLevelOnly] = React.useState(false);
   const [selectedSection, setSelectedSection] = React.useState("");
   const [includeSubsections, setIncludeSubsections] = React.useState(false);
@@ -1363,7 +1364,7 @@ function ReportPreview({
   const pickedBlock = selectedBlockIndex === "" ? undefined : reportBlocks[Number(selectedBlockIndex)];
   const selectedBlock = pickedBlock && isBlockTypeInPicker(pickedBlock.kind) ? pickedBlock : undefined;
   const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
-  const filterTerms = getSectionFilterTerms(sectionFilter);
+  const filterTerms = getSectionFilterTerms(sectionFilter, matchSectionPhrase);
   const hasSectionFilter = filterTerms.length > 0;
   // Skip a leading Markdown H1 when finding the section level. Another H1 still makes that level eligible.
   const sectionHeadings = sections[0]?.level === REPORT_PREVIEW_FIRST_HEADING_LEVEL ? sections.slice(1) : sections;
@@ -1544,9 +1545,14 @@ function ReportPreview({
     setSelectedSection(next);
   }
 
-  function changeSectionFilter(next: string) {
+  function changeSectionFilter(next: string, matchPhrase = matchSectionPhrase) {
     setSectionFilter(next);
-    if (selected && !matchesSectionFilter(selected, getSectionFilterTerms(next))) chooseSection("");
+    if (selected && !matchesSectionFilter(selected, getSectionFilterTerms(next, matchPhrase))) chooseSection("");
+  }
+
+  function changeSectionPhrase(next: boolean) {
+    setMatchSectionPhrase(next);
+    changeSectionFilter(sectionFilter, next);
   }
 
   function changeTopLevelOnly(next: boolean) {
@@ -1906,6 +1912,15 @@ function ReportPreview({
                     {sectionFilterJumpHint}
                   </span>
                 )}
+                <Toggle
+                  size="sm"
+                  variant="outline"
+                  aria-controls={selectId}
+                  pressed={matchSectionPhrase}
+                  onPressedChange={changeSectionPhrase}
+                >
+                  Match section phrase
+                </Toggle>
                 {hasNestedSections && (
                   <Toggle
                     size="sm"
@@ -2730,8 +2745,10 @@ function normalizeSectionFilter(value: string) {
   return value.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-function getSectionFilterTerms(value: string) {
-  return normalizeSectionFilter(value).split(" ").filter(Boolean);
+function getSectionFilterTerms(value: string, matchPhrase: boolean) {
+  const normalized = normalizeSectionFilter(value);
+  if (!normalized) return [];
+  return matchPhrase ? [normalized] : normalized.split(" ");
 }
 
 function matchesSectionFilter(section: ReportSection, terms: readonly string[]) {
