@@ -2589,6 +2589,7 @@ function ReportReadingProgress({
 }) {
   const [percent, setPercent] = React.useState<number | null>(null);
   const [currentSection, setCurrentSection] = React.useState<ReportSection | null>(null);
+  const [sectionPercent, setSectionPercent] = React.useState<number | null>(null);
   const [targetPercentage, setTargetPercentage] = React.useState("");
   const [invalidPercentage, setInvalidPercentage] = React.useState(false);
   const sectionStartButton = React.useRef<HTMLButtonElement>(null);
@@ -2603,12 +2604,13 @@ function ReportReadingProgress({
     const container = preview.current;
     if (!container) return;
 
-    const updateReadingSection = (section: ReportSection | null) => {
+    const updateReadingSection = (section: ReportSection | null, progress: number | null = null) => {
       const focused = sectionStartButton.current?.ownerDocument.activeElement;
       if (!section && focused && (focused === sectionStartButton.current || focused === sectionLinkButton.current)) {
         container.focus({ preventScroll: true });
       }
       setCurrentSection(section);
+      setSectionPercent(progress);
     };
 
     const updateProgress = () => {
@@ -2624,7 +2626,14 @@ function ReportReadingProgress({
         return;
       }
       setPercent(percentage);
-      updateReadingSection(getReportReadingSection(container, sections));
+      const readingLine = getReportReadingLine(container);
+      const section = getReportReadingSection(container, sections, readingLine);
+      if (!section) {
+        updateReadingSection(null);
+        return;
+      }
+      const nextHeading = sections?.[section.index + 1]?.heading;
+      updateReadingSection(section, getReportSectionPercentage(container, section.heading, nextHeading, readingLine));
     };
 
     const observer = new ResizeObserver(updateProgress);
@@ -2660,10 +2669,28 @@ function ReportReadingProgress({
         <div className="flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 sm:flex-1">
           <p className="flex min-w-0 basis-full items-center gap-1 whitespace-nowrap sm:flex-1 sm:basis-32">
             <span className="shrink-0">Current section</span>{" "}
-            <span className="min-w-0 truncate font-medium text-foreground" title={currentSection.label}>
+            <span
+              id={`${previewId}-current-section`}
+              className="min-w-0 truncate font-medium text-foreground"
+              title={currentSection.label}
+            >
               {currentSection.label}
             </span>
           </p>
+          {sectionPercent !== null && (
+            <label className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+              Section progress
+              <progress
+                className="h-2 w-8 accent-primary sm:w-12"
+                value={sectionPercent}
+                max={100}
+                aria-describedby={`${previewId}-current-section`}
+              />
+              <span aria-hidden="true" className="min-w-8 text-right tabular-nums">
+                {sectionPercent}%
+              </span>
+            </label>
+          )}
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <Button
               ref={sectionStartButton}
@@ -2695,7 +2722,7 @@ function ReportReadingProgress({
         </div>
       )}
       <label className="ms-auto flex shrink-0 items-center gap-2 whitespace-nowrap">
-        Reading progress
+        Report progress
         <progress className="h-2 w-8 accent-primary sm:w-20" value={percent} max={100} />
         <span aria-hidden="true" className="min-w-8 text-right tabular-nums">
           {percent}%
@@ -2782,12 +2809,38 @@ function getReportReadingPercentage(container: HTMLElement) {
   return Math.round(fraction * 100);
 }
 
-function getReportReadingSection(container: HTMLElement, sections: ReportSection[] | null) {
-  if (!sections?.length) return null;
+function getReportReadingLine(container: HTMLElement) {
   const paddingTop = Number.parseFloat(window.getComputedStyle(container).paddingTop) || 0;
-  const readingLine = container.getBoundingClientRect().top + container.clientTop + paddingTop;
-  const section = findSectionAtReadingLine(sections, readingLine);
+  return container.getBoundingClientRect().top + container.clientTop + paddingTop;
+}
+
+function getReportReadingSection(
+  container: HTMLElement,
+  sections: ReportSection[] | null,
+  readingLine = getReportReadingLine(container),
+) {
+  if (!sections?.length) return null;
+  const scrollRange = container.scrollHeight - container.clientHeight;
+  // At the bottom, the last heading may be visible below the reading line.
+  const section =
+    scrollRange > 0 && scrollRange - container.scrollTop <= 1
+      ? sections.at(-1)
+      : findSectionAtReadingLine(sections, readingLine);
   return section && container.contains(section.heading) ? section : null;
+}
+
+function getReportSectionPercentage(
+  container: HTMLElement,
+  heading: HTMLHeadingElement,
+  nextHeading: HTMLHeadingElement | undefined,
+  readingLine: number,
+) {
+  const remainingScroll = container.scrollHeight - container.clientHeight - container.scrollTop;
+  if (remainingScroll <= 1) return 100;
+  const start = heading.getBoundingClientRect().top;
+  const end = nextHeading?.getBoundingClientRect().top ?? readingLine + remainingScroll;
+  if (end <= start) return 100;
+  return Math.round(Math.min(1, Math.max(0, (readingLine - start) / (end - start))) * 100);
 }
 
 function formatReadingMark({ percentage, sectionLabel }: ReportReadingMark) {
