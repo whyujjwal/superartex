@@ -177,6 +177,7 @@ function fixture({
     require: (name) => imports[name],
     document: { addEventListener: noop, removeEventListener: noop },
     window: { addEventListener: noop, removeEventListener: noop },
+    performance: { now: () => now },
     setTimeout: noop,
     clearTimeout: noop,
   });

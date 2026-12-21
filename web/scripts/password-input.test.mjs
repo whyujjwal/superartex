@@ -66,6 +66,7 @@ function mountPasswordInput(props = {}) {
     require: (name) => imports[name],
     document,
     window,
+    performance: { now: () => clock },
     setTimeout(callback, delay) {
       const id = nextTimer++;
       timers.set(id, { callback, expires: clock + delay });
@@ -151,7 +152,7 @@ test("Caps Lock feedback updates on keydown and keyup and clears on blur", () =>
   assert.equal(hint(), "");
 });
 
-test("reveal duration has its own live status and clears when the field is masked", () => {
+test("the visible countdown updates without repeating the reveal announcement", () => {
   const fixture = mountPasswordInput({ passwordLabel: "setup token" });
   const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
   const reveal = () => findElement(fixture.render(), (element) => element.type === "button").props;
@@ -159,19 +160,33 @@ test("reveal duration has its own live status and clears when the field is maske
     Children.toArray(fixture.render().props.children)
       .filter((element) => element.props.role === "status")
       .map((element) => element.props.children);
+  const countdown = () => {
+    const hint = findElement(fixture.render(), (element) => element.type === "p" && element.props["aria-hidden"]);
+    return hint && Children.toArray(hint.props.children).join("");
+  };
 
   assert.deepEqual(statuses(), ["", ""]);
+  assert.equal(countdown(), undefined);
   input().onKeyDown(capsLockEvent(true));
   clickReveal(reveal());
+  assert.deepEqual(statuses(), ["Caps Lock is on", "The setup token is visible for up to 30 seconds."]);
+  assert.equal(countdown(), "Hides in 30 seconds.");
+
+  fixture.advance(17_250);
+  assert.equal(countdown(), "Hides in 13 seconds.");
   assert.deepEqual(statuses(), ["Caps Lock is on", "The setup token is visible for up to 30 seconds."]);
 
   clickReveal(reveal());
   assert.deepEqual(statuses(), ["Caps Lock is on", ""]);
+  assert.equal(countdown(), undefined);
 
   clickReveal(reveal());
-  fixture.render();
-  fixture.advance(30_000);
+  assert.equal(countdown(), "Hides in 30 seconds.");
+  fixture.advance(29_999);
+  assert.equal(countdown(), "Hides in 1 second.");
+  fixture.advance(1);
   assert.deepEqual(statuses(), ["Caps Lock is on", ""]);
+  assert.equal(countdown(), undefined);
 });
 
 test("keyboard and focus callbacks still fire and the password can be revealed", () => {

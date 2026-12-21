@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-const PASSWORD_REVEAL_DURATION_MS = 30_000;
+const PASSWORD_REVEAL_SECONDS = 30;
+const SECOND_MS = 1000;
 
 type PasswordInputProps = Omit<ComponentProps<typeof Input>, "id" | "type"> & {
   id: string;
@@ -22,7 +23,8 @@ export function PasswordInput({
   onBlur,
   ...props
 }: PasswordInputProps) {
-  const [visible, setVisible] = useState(false);
+  const [revealSecondsLeft, setRevealSecondsLeft] = useState<number | null>(null);
+  const visible = revealSecondsLeft !== null;
   const [capsLock, setCapsLock] = useState(false);
   const [escapeHeld, setEscapeHeld] = useState(false);
   const fieldRef = useRef<HTMLDivElement>(null);
@@ -31,7 +33,7 @@ export function PasswordInput({
   useEffect(() => {
     function remask() {
       if (pointerVisibility.current !== null) pointerVisibility.current = false;
-      setVisible(false);
+      setRevealSecondsLeft(null);
     }
 
     function hideOnWindowBlur() {
@@ -73,7 +75,6 @@ export function PasswordInput({
       window.addEventListener("keydown", hideOnEscape, { capture: true });
       window.addEventListener("keyup", releaseEscape, { capture: true });
     }
-    const expiry = visible ? setTimeout(() => setVisible(false), PASSWORD_REVEAL_DURATION_MS) : undefined;
     return () => {
       document.removeEventListener("visibilitychange", hideOnBackground);
       window.removeEventListener("blur", hideOnWindowBlur);
@@ -82,9 +83,27 @@ export function PasswordInput({
         window.removeEventListener("keydown", hideOnEscape, { capture: true });
         window.removeEventListener("keyup", releaseEscape, { capture: true });
       }
-      clearTimeout(expiry);
     };
   }, [visible, escapeHeld]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const deadline = performance.now() + PASSWORD_REVEAL_SECONDS * SECOND_MS;
+
+    function updateCountdown() {
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) {
+        setRevealSecondsLeft(null);
+        return;
+      }
+      const seconds = Math.ceil(remaining / SECOND_MS);
+      setRevealSecondsLeft((current) => (current === null ? null : seconds));
+      timer = setTimeout(updateCountdown, Math.ceil(remaining - (seconds - 1) * SECOND_MS));
+    }
+
+    let timer = setTimeout(updateCountdown, SECOND_MS);
+    return () => clearTimeout(timer);
+  }, [visible]);
 
   return (
     <div className="print:hidden">
@@ -94,7 +113,7 @@ export function PasswordInput({
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) {
             setEscapeHeld(false);
-            setVisible(false);
+            setRevealSecondsLeft(null);
           }
         }}
       >
@@ -146,7 +165,10 @@ export function PasswordInput({
             if (!button.parentElement?.contains(button.ownerDocument.activeElement)) {
               button.focus({ preventScroll: true });
             }
-            setVisible((value) => next ?? !value);
+            setRevealSecondsLeft((current) => {
+              const reveal = next ?? (current === null);
+              return reveal ? PASSWORD_REVEAL_SECONDS : null;
+            });
           }}
         >
           {visible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
@@ -155,9 +177,14 @@ export function PasswordInput({
       <p role="status" className={cn("text-muted-foreground text-xs", capsLock && "mt-1")}>
         {capsLock ? "Caps Lock is on" : ""}
       </p>
-      <p role="status" className={cn("text-muted-foreground text-xs", visible && "mt-1")}>
-        {visible ? `The ${passwordLabel} is visible for up to ${PASSWORD_REVEAL_DURATION_MS / 1000} seconds.` : ""}
+      <p role="status" className="sr-only">
+        {visible ? `The ${passwordLabel} is visible for up to ${PASSWORD_REVEAL_SECONDS} seconds.` : ""}
       </p>
+      {revealSecondsLeft !== null && (
+        <p aria-hidden="true" className="mt-1 text-muted-foreground text-xs tabular-nums">
+          Hides in {revealSecondsLeft} {revealSecondsLeft === 1 ? "second" : "seconds"}.
+        </p>
+      )}
     </div>
   );
 }
