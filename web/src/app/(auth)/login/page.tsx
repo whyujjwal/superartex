@@ -158,6 +158,7 @@ export default function LoginPage() {
   const [selectedTermsArticle, setSelectedTermsArticle] = useState(0);
   const [termsActionStatus, setTermsActionStatus] = useState("");
   const [termsFindOpen, setTermsFindOpen] = useState(false);
+  const [termsArticleOnly, setTermsArticleOnly] = useState(false);
   const [termsQuery, setTermsQuery] = useState("");
   const [termsMatches, setTermsMatches] = useState<Range[]>([]);
   const [termsMatchIndex, setTermsMatchIndex] = useState<number | null>(null);
@@ -273,13 +274,13 @@ export default function LoginPage() {
     if (terms) scrollTermsTo(terms, top, readToEnd);
   }
 
-  function selectedTermsHeading() {
-    return termsBodyRef.current?.querySelector<HTMLElement>(`#${TERMS_ARTICLE_ID_PREFIX}${selectedTermsArticle}`);
+  function getTermsArticleHeading(article: number) {
+    return termsBodyRef.current?.querySelector<HTMLElement>(`#${TERMS_ARTICLE_ID_PREFIX}${article}`);
   }
 
   function jumpToTermsArticle() {
     const terms = termsBodyRef.current;
-    const heading = selectedTermsHeading();
+    const heading = getTermsArticleHeading(selectedTermsArticle);
     if (!terms || !heading) return;
 
     setTermsFindOrigin(null);
@@ -288,10 +289,25 @@ export default function LoginPage() {
     heading.focus({ preventScroll: true });
   }
 
-  function changeTermsQuery(query: string) {
+  function changeTermsQuery(query: string, article = termsArticleOnly ? selectedTermsArticle : 0) {
+    const root = article ? (getTermsArticleHeading(article)?.parentElement ?? null) : termsBodyRef.current;
     setTermsQuery(query);
-    setTermsMatches(findTermsMatches(termsBodyRef.current, query));
+    setTermsMatches(findTermsMatches(root, query));
     setTermsMatchIndex(null);
+  }
+
+  function changeSelectedTermsArticle(article: number) {
+    setSelectedTermsArticle(article);
+    if (!termsArticleOnly) return;
+    if (!article) setTermsArticleOnly(false);
+    changeTermsQuery(termsQuery, article);
+  }
+
+  function toggleTermsArticleScope() {
+    if (!selectedTermsArticle) return;
+    const next = !termsArticleOnly;
+    setTermsArticleOnly(next);
+    changeTermsQuery(termsQuery, next ? selectedTermsArticle : 0);
   }
 
   function clearTermsSearch() {
@@ -313,7 +329,8 @@ export default function LoginPage() {
 
   function closeTermsFind() {
     setTermsFindOpen(false);
-    changeTermsQuery("");
+    setTermsArticleOnly(false);
+    changeTermsQuery("", 0);
     setTermsFindOrigin(null);
   }
 
@@ -410,7 +427,7 @@ export default function LoginPage() {
 
   function getTermsArticleText() {
     const heading = TERMS_ARTICLES[selectedTermsArticle - 1];
-    const section = selectedTermsHeading()?.parentElement;
+    const section = getTermsArticleHeading(selectedTermsArticle)?.parentElement;
     if (!heading || !section) return "";
     const body = Array.from(section.querySelectorAll<HTMLElement>(":scope > p, :scope > ol"), (part) => {
       if (part.tagName !== "OL") return part.innerText.trim();
@@ -822,7 +839,7 @@ export default function LoginPage() {
                     aria-label="Jump to article"
                     aria-controls={TERMS_TEXT_ID}
                     value={selectedTermsArticle || ""}
-                    onChange={(event) => setSelectedTermsArticle(Number(event.currentTarget.value))}
+                    onChange={(event) => changeSelectedTermsArticle(Number(event.currentTarget.value))}
                   >
                     <NativeSelectOption value="" disabled>
                       Jump to article
@@ -948,6 +965,17 @@ export default function LoginPage() {
                       onClick={returnFromTermsFind}
                     >
                       <Undo2 aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-controls={TERMS_TEXT_ID}
+                      aria-pressed={termsArticleOnly}
+                      disabled={!selectedTermsArticle}
+                      onClick={toggleTermsArticleScope}
+                    >
+                      Selected article only
                     </Button>
                     <span
                       role="status"

@@ -1357,6 +1357,11 @@ test("Terms Find highlights literal matches and can restore the reading position
     removeEventListener: (event) => handlers.delete(event),
     getBoundingClientRect: () => ({ top: 100 }),
     querySelectorAll: () => blocks,
+    querySelector(selector) {
+      const index = { "#login-terms-text-article-1": 0, "#login-terms-text-article-2": 1 }[selector];
+      if (index === undefined) return null;
+      return { parentElement: { ownerDocument: this.ownerDocument, querySelectorAll: () => [blocks[index]] } };
+    },
     contains: (element) => blocks.includes(element),
     ownerDocument: {
       createTreeWalker(element) {
@@ -1499,6 +1504,32 @@ test("Terms Find highlights literal matches and can restore the reading position
   assert.equal(control("Search Terms").value, "");
   assert.equal(returnToReading().disabled, true);
   assert.equal(control("Next match").disabled, true);
+
+  const onlyArticle = () => control("Selected article only");
+  const selectArticle = (value) => control("Jump to article").onChange({ currentTarget: { value } });
+  assert.equal(onlyArticle().disabled, true);
+  selectArticle("1");
+  assert.equal(onlyArticle().disabled, false);
+  control("Search Terms").onChange({ target: { value: "A+B" } });
+  assert.ok(status("2 matches"));
+  onlyArticle().onClick();
+  assert.equal(onlyArticle()["aria-pressed"], true);
+  assert.ok(status("1 match"));
+  assert.equal(allHighlights().size, 1);
+  control("Next match").onClick();
+  assert.ok(status("Match 1 of 1"));
+  const afterJump = terms.scrollTop;
+  selectArticle("2");
+  assert.ok(status("0 matches"));
+  assert.equal(termsHighlights.size, 0);
+  assert.equal(terms.scrollTop, afterJump);
+  assert.equal(control("Search Terms").value, "A+B");
+  onlyArticle().onClick();
+  assert.ok(status("2 matches"));
+  onlyArticle().onClick();
+  findToggle().onClick();
+  findToggle().onClick();
+  assert.equal(onlyArticle()["aria-pressed"], false);
   unmountTerms();
   assert.deepEqual(form.calls, []);
 });
