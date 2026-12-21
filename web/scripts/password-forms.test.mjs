@@ -1050,12 +1050,16 @@ test("Terms progress tracks scrolling and resizing without changing sticky agree
     )?.props;
   const agree = () =>
     findElement(form.render(), (element) => element.props.children === "I have read and agree to all the terms").props;
+  const backToTop = () =>
+    findElement(form.render(), (element) => element.props["aria-label"] === "Back to top of Terms").props;
   const handlers = new Map();
+  let readerFocused = false;
   const scrollBox = {
     children: [{}],
     clientHeight: 200,
     scrollHeight: 1_000,
     scrollTop: 0,
+    focus: ({ preventScroll }) => (readerFocused = preventScroll),
     addEventListener: (event, handler) => handlers.set(event, handler),
     removeEventListener: (event) => handlers.delete(event),
   };
@@ -1066,10 +1070,19 @@ test("Terms progress tracks scrolling and resizing without changing sticky agree
   assert.equal(progress().max, 100);
   assert.equal(progress()["aria-live"], undefined);
   assert.equal(agree().disabled, true);
+  assert.equal(backToTop()["aria-disabled"], true);
+  assert.equal(backToTop()["aria-controls"], "login-terms-text");
 
   scrollBox.scrollTop = 400;
   handlers.get("scroll")();
   assert.equal(progress().value, 50);
+  assert.equal(agree().disabled, true);
+  assert.equal(backToTop()["aria-disabled"], false);
+  backToTop().onClick();
+  handlers.get("scroll")();
+  assert.equal(progress().value, 0);
+  assert.equal(backToTop()["aria-disabled"], true);
+  assert.equal(readerFocused, true);
   assert.equal(agree().disabled, true);
 
   scrollBox.scrollTop = 792;
@@ -1081,7 +1094,7 @@ test("Terms progress tracks scrolling and resizing without changing sticky agree
   handlers.get("scroll")();
   assert.equal(progress().value, 100);
 
-  scrollBox.scrollTop = 0;
+  backToTop().onClick();
   handlers.get("scroll")();
   assert.equal(progress().value, 0);
   assert.equal(agree().disabled, false);

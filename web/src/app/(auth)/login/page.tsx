@@ -158,6 +158,7 @@ export default function LoginPage() {
   const [termsTextSize, setTermsTextSize] = useState<TermsTextSize>("standard");
   const [termsExtraLineSpacing, setTermsExtraLineSpacing] = useState(false);
   const [readToEnd, setReadToEnd] = useState(false);
+  const [termsAtStart, setTermsAtStart] = useState(true);
   const [termsScrollProgress, setTermsScrollProgress] = useState(0);
   const [termsResumePosition, setTermsResumePosition] = useState<number | null>(null);
   const [currentTermsArticle, setCurrentTermsArticle] = useState(0);
@@ -229,6 +230,7 @@ export default function LoginPage() {
       const top = Math.max(0, terms.scrollTop);
       // A zoomed scroll offset can be fractional even though the height measurements are rounded.
       const atEnd = range <= 0 || (top > 0 && range - top <= 1);
+      setTermsAtStart(top <= 0);
       setTermsScrollProgress(atEnd ? 100 : Math.floor((top / range) * 100));
 
       let currentArticle = 0;
@@ -307,6 +309,16 @@ export default function LoginPage() {
       setTermsResumePosition(null);
       setTermsFindOrigin(null);
     }, termsResumePosition);
+    terms.focus({ preventScroll: true });
+  }
+
+  function returnToTermsStart() {
+    const terms = termsBodyRef.current;
+    if (!terms || terms.scrollTop <= 0) return;
+
+    setTermsResumePosition(null);
+    setTermsFindOrigin(null);
+    scrollTermsTo(terms, 0, readToEnd);
     terms.focus({ preventScroll: true });
   }
 
@@ -782,6 +794,7 @@ export default function LoginPage() {
               type="button"
               onClick={() => {
                 setReadToEnd(false);
+                setTermsAtStart(true);
                 setTermsScrollProgress(0);
                 setCurrentTermsArticle(0);
                 setSelectedTermsArticle(0);
@@ -1218,6 +1231,18 @@ export default function LoginPage() {
                 <span aria-hidden="true" className="min-w-8 text-right tabular-nums">
                   {termsScrollProgress}%
                 </span>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  className="aria-disabled:opacity-50"
+                  aria-label="Back to top of Terms"
+                  aria-controls={TERMS_TEXT_ID}
+                  aria-disabled={termsAtStart}
+                  onClick={returnToTermsStart}
+                >
+                  Back to top
+                </Button>
               </div>
               <p role="status" className="text-muted-foreground text-xs">
                 {readToEnd ? "You have read all the terms" : "Scroll the terms to the bottom to confirm"}
