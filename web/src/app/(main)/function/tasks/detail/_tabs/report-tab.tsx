@@ -57,6 +57,7 @@ type ReportBlock = {
   label: string;
   sizeLabel: string;
 };
+type ReportBlockTypeFilter = "all" | ReportBlock["kind"];
 type ReportScrollPosition = { top: number; left: number };
 type ReportReadingMark = ReportScrollPosition & { percentage: number | null; sectionLabel: string | null };
 type ReportJumpHistory = { previous: readonly ReportScrollPosition[]; next: readonly ReportScrollPosition[] };
@@ -1252,6 +1253,7 @@ function ReportPreview({
 }) {
   const selectId = React.useId();
   const blockSelectId = React.useId();
+  const blockTypeSelectId = React.useId();
   const sectionFilterId = React.useId();
   const sectionFilterJumpHintId = React.useId();
   const readingMarkDescriptionId = React.useId();
@@ -1263,6 +1265,8 @@ function ReportPreview({
   const sectionFilterInput = React.useRef<HTMLInputElement>(null);
   const queryInput = React.useRef<HTMLInputElement>(null);
   const blockPicker = React.useRef<HTMLDivElement>(null);
+  const blockSelect = React.useRef<HTMLSelectElement>(null);
+  const blockTypeSelect = React.useRef<HTMLSelectElement>(null);
   const showCodeBlocksButton = React.useRef<HTMLButtonElement>(null);
   const resetReadingButton = React.useRef<HTMLButtonElement>(null);
   const undoReadingButton = React.useRef<HTMLButtonElement>(null);
@@ -1288,9 +1292,12 @@ function ReportPreview({
         }
         return;
       }
-      const pickerWillHide = blockPicker.current?.contains(focused) && !container.querySelector("[data-report-table-scroll]");
+      const pickerWillHide =
+        blockPicker.current?.contains(focused) && !container.querySelector("[data-report-table-scroll]");
       if (pickerWillHide || container.contains(focused?.closest("pre") ?? null)) {
         container.focus({ preventScroll: true });
+      } else if (focused && focused === blockTypeSelect.current) {
+        blockSelect.current?.focus({ preventScroll: true });
       }
     },
     [preview],
@@ -1331,6 +1338,7 @@ function ReportPreview({
   );
   const [highContrast, setHighContrast] = useReportReaderChoice(REPORT_HIGH_CONTRAST_KEY, false, reportToggleChoices);
   const [reportBlocks, setReportBlocks] = React.useState<ReportBlock[]>([]);
+  const [blockTypeFilter, setBlockTypeFilter] = React.useState<ReportBlockTypeFilter>("all");
   const [selectedBlockIndex, setSelectedBlockIndex] = React.useState("");
   const [blockJumpStatus, setBlockJumpStatus] = React.useState("");
   const [outline, setOutline] = React.useState<ReportSection[] | null>(null);
@@ -1346,8 +1354,14 @@ function ReportPreview({
   const codeBlockCount = reportBlocks.filter(({ kind }) => kind === "Code block").length;
   const hasCodeBlocks = codeBlockCount > 0;
   const hasTables = reportBlocks.some(({ kind }) => kind === "Table");
+  const hasVisibleCodeBlocks = hasCodeBlocks && !hideCodeBlocks;
+  const canFilterBlocks = hasTables && hasVisibleCodeBlocks;
+  const activeBlockType = canFilterBlocks ? blockTypeFilter : "all";
+  function isBlockTypeInPicker(kind: ReportBlock["kind"]) {
+    return (kind === "Table" || hasVisibleCodeBlocks) && (activeBlockType === "all" || kind === activeBlockType);
+  }
   const pickedBlock = selectedBlockIndex === "" ? undefined : reportBlocks[Number(selectedBlockIndex)];
-  const selectedBlock = hideCodeBlocks && pickedBlock?.kind === "Code block" ? undefined : pickedBlock;
+  const selectedBlock = pickedBlock && isBlockTypeInPicker(pickedBlock.kind) ? pickedBlock : undefined;
   const selectedIndex = selectedSection === "" ? -1 : Number(selectedSection);
   const filterTerms = getSectionFilterTerms(sectionFilter);
   const hasSectionFilter = filterTerms.length > 0;
@@ -1466,8 +1480,12 @@ function ReportPreview({
         sizeLabel: getReportBlockSizeLabel(element, kind),
       });
     }
-    const showCodeButton = showCodeBlocksButton.current;
-    if (blockCounts["Code block"] === 0 && showCodeButton && container.ownerDocument.activeElement === showCodeButton) {
+    const focused = container.ownerDocument.activeElement;
+    const filterWillHide = blockCounts.Table === 0 || blockCounts["Code block"] === 0;
+    if (filterWillHide && focused && focused === blockTypeSelect.current) {
+      const focusTarget = blocks.length > 0 ? (blockSelect.current ?? container) : container;
+      focusTarget.focus({ preventScroll: true });
+    } else if (blockCounts["Code block"] === 0 && focused && focused === showCodeBlocksButton.current) {
       container.focus({ preventScroll: true });
     }
     setReportBlocks(blocks);
@@ -1508,11 +1526,12 @@ function ReportPreview({
   }, [preview, report]);
 
   React.useLayoutEffect(() => {
-    if (hideCodeBlocks && pickedBlock?.kind === "Code block") {
+    if (blockTypeFilter !== activeBlockType) setBlockTypeFilter(activeBlockType);
+    if (selectedBlockIndex !== "" && !selectedBlock) {
       setSelectedBlockIndex("");
       setBlockJumpStatus("");
     }
-  }, [hideCodeBlocks, pickedBlock]);
+  }, [activeBlockType, blockTypeFilter, selectedBlock, selectedBlockIndex]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: The rendered scroll regions can change when the report does.
   React.useLayoutEffect(() => {
@@ -2254,12 +2273,33 @@ function ReportPreview({
               {readingMarkStatus}
             </p>
           </ReportControlsDisclosure>
-          {(hasTables || (hasCodeBlocks && !hideCodeBlocks)) && (
+          {(hasTables || hasVisibleCodeBlocks) && (
             <div ref={blockPicker} className="flex flex-wrap items-center gap-2">
+              {canFilterBlocks && (
+                <div className="flex max-w-full flex-wrap items-center gap-2">
+                  <label htmlFor={blockTypeSelectId} className="font-medium text-sm">
+                    Report block type
+                  </label>
+                  <NativeSelect
+                    ref={blockTypeSelect}
+                    id={blockTypeSelectId}
+                    aria-controls={blockSelectId}
+                    size="sm"
+                    className="w-32 min-w-0 max-w-full"
+                    value={activeBlockType}
+                    onChange={(event) => setBlockTypeFilter(event.currentTarget.value as ReportBlockTypeFilter)}
+                  >
+                    <NativeSelectOption value="all">All</NativeSelectOption>
+                    <NativeSelectOption value="Table">Tables</NativeSelectOption>
+                    <NativeSelectOption value="Code block">Code blocks</NativeSelectOption>
+                  </NativeSelect>
+                </div>
+              )}
               <label htmlFor={blockSelectId} className="font-medium text-sm">
                 Jump to report block
               </label>
               <NativeSelect
+                ref={blockSelect}
                 id={blockSelectId}
                 title="Choose a table or code block to jump to it or limit Find results."
                 size="sm"
@@ -2274,11 +2314,11 @@ function ReportPreview({
                   Select a block
                 </NativeSelectOption>
                 {reportBlocks.map(({ kind, label, sizeLabel }, index) =>
-                  hideCodeBlocks && kind === "Code block" ? null : (
+                  isBlockTypeInPicker(kind) ? (
                     <NativeSelectOption key={label} value={String(index)}>
                       {label} · {sizeLabel}
                     </NativeSelectOption>
-                  ),
+                  ) : null,
                 )}
               </NativeSelect>
               <Button
