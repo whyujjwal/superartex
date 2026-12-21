@@ -340,6 +340,52 @@ test("printing hides the whole secret control and re-masks it without clearing t
   assert.match(fixture.render().props.className, /(?:^|\s)print:hidden(?:\s|$)/);
 });
 
+test("copying or cutting a selection re-masks after the clipboard event without canceling it", () => {
+  const fixture = mountPasswordInput({ value: "synthetic-password" });
+  const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
+  const reveal = () => findElement(fixture.render(), (element) => element.type === "button").props;
+  const field = findElement(fixture.render(), (element) => element.props.ref).props.ref;
+  const clipboardInput = Object.assign(new EventTarget(), { selectionStart: 0, selectionEnd: 0 });
+  field.current = { querySelector: () => clipboardInput };
+  const dispatch = (type) => {
+    const event = new Event(type, { cancelable: true });
+    clipboardInput.dispatchEvent(event);
+    return event;
+  };
+
+  clickReveal(reveal());
+  assert.equal(input().type, "text");
+  dispatch("copy");
+  fixture.advance(0);
+  assert.equal(input().type, "text");
+
+  clipboardInput.selectionEnd = 7;
+  const prevented = dispatch("cut");
+  prevented.preventDefault();
+  fixture.advance(0);
+  assert.equal(input().type, "text");
+
+  for (const type of ["copy", "cut"]) {
+    const event = dispatch(type);
+    assert.equal(input().type, "text");
+    assert.equal(event.defaultPrevented, false);
+    fixture.advance(0);
+    assert.equal(input().type, "password");
+    assert.equal(input().value, "synthetic-password");
+    assert.equal(fixture.timers.size, 0);
+    assert.equal(getEventListeners(clipboardInput, "copy").length, 0);
+    assert.equal(getEventListeners(clipboardInput, "cut").length, 0);
+    clickReveal(reveal());
+    assert.equal(input().type, "text");
+  }
+
+  dispatch("copy");
+  fixture.unmount();
+  assert.equal(fixture.timers.size, 0);
+  assert.equal(getEventListeners(clipboardInput, "copy").length, 0);
+  assert.equal(getEventListeners(clipboardInput, "cut").length, 0);
+});
+
 test("Escape masks a revealed control only from its focused input or reveal button", () => {
   const fixture = mountPasswordInput({ value: "synthetic-setup-token", passwordLabel: "setup token" });
   const input = () => findElement(fixture.render(), (element) => element.type === "input").props;
@@ -351,6 +397,7 @@ test("Escape masks a revealed control only from its focused input or reveal butt
   const field = {
     ownerDocument: fixture.document,
     contains: (node) => node === inputNode || node === buttonNode,
+    querySelector: () => null,
   };
   group.props.ref.current = field;
 

@@ -31,6 +31,9 @@ export function PasswordInput({
   const pointerVisibility = useRef<boolean | null>(null);
 
   useEffect(() => {
+    const input = visible ? fieldRef.current?.querySelector("input") : undefined;
+    let clipboardTimer: ReturnType<typeof setTimeout> | undefined;
+
     function remask() {
       if (pointerVisibility.current !== null) pointerVisibility.current = false;
       setRevealSecondsLeft(null);
@@ -43,6 +46,16 @@ export function PasswordInput({
 
     function hideOnBackground() {
       if (document.visibilityState === "hidden") hideOnWindowBlur();
+    }
+
+    function hideAfterClipboard(event: ClipboardEvent) {
+      if (!input || input.selectionStart === input.selectionEnd) return;
+
+      clearTimeout(clipboardTimer);
+      // Keep the input readable until the browser has copied or cut the selected text.
+      clipboardTimer = setTimeout(() => {
+        if (!event.defaultPrevented) remask();
+      }, 0);
     }
 
     function hideOnEscape(event: KeyboardEvent) {
@@ -69,6 +82,8 @@ export function PasswordInput({
     document.addEventListener("visibilitychange", hideOnBackground);
     window.addEventListener("blur", hideOnWindowBlur);
     window.addEventListener("beforeprint", remask);
+    input?.addEventListener("copy", hideAfterClipboard);
+    input?.addEventListener("cut", hideAfterClipboard);
     // Capture before the document so an enclosing dialog cannot dismiss the focused field first.
     const trackEscape = visible || escapeHeld;
     if (trackEscape) {
@@ -79,6 +94,9 @@ export function PasswordInput({
       document.removeEventListener("visibilitychange", hideOnBackground);
       window.removeEventListener("blur", hideOnWindowBlur);
       window.removeEventListener("beforeprint", remask);
+      input?.removeEventListener("copy", hideAfterClipboard);
+      input?.removeEventListener("cut", hideAfterClipboard);
+      clearTimeout(clipboardTimer);
       if (trackEscape) {
         window.removeEventListener("keydown", hideOnEscape, { capture: true });
         window.removeEventListener("keyup", releaseEscape, { capture: true });
