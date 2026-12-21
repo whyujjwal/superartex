@@ -1286,6 +1286,7 @@ function ReportPreview({
   const findShortcutDescriptionId = React.useId();
   const hideShortcutDescriptionId = React.useId();
   const sectionShortcutDescriptionId = React.useId();
+  const tableScrollHintId = React.useId();
   const outlineTrigger = React.useRef<HTMLButtonElement>(null);
   const outlineReturnButton = React.useRef<HTMLButtonElement>(null);
   const sectionFilterInput = React.useRef<HTMLInputElement>(null);
@@ -1393,6 +1394,7 @@ function ReportPreview({
   );
   const [highContrast, setHighContrast] = useReportReaderChoice(REPORT_HIGH_CONTRAST_KEY, false, reportToggleChoices);
   const [reportBlocks, setReportBlocks] = React.useState<ReportBlock[]>([]);
+  const [hasWideTable, setHasWideTable] = React.useState(false);
   const [blockTypeFilter, setBlockTypeFilter] = React.useState<ReportBlockTypeFilter>("all");
   const [selectedBlockIndex, setSelectedBlockIndex] = React.useState("");
   const [blockJumpStatus, setBlockJumpStatus] = React.useState("");
@@ -1649,8 +1651,13 @@ function ReportPreview({
   // biome-ignore lint/correctness/useExhaustiveDependencies: The rendered scroll regions can change when the report does.
   React.useLayoutEffect(() => {
     const container = preview.current;
-    if (container) return observeReportScrollRegions(container, limitCodeHeight && !hideCodeBlocks, keepFirstTableColumn);
-  }, [preview, report, limitCodeHeight, hideCodeBlocks, keepFirstTableColumn]);
+    if (container) {
+      return observeReportScrollRegions(container, limitCodeHeight && !hideCodeBlocks, keepFirstTableColumn, {
+        id: tableScrollHintId,
+        onChange: setHasWideTable,
+      });
+    }
+  }, [preview, report, limitCodeHeight, hideCodeBlocks, keepFirstTableColumn, tableScrollHintId]);
 
   function chooseSection(next: string) {
     if (next !== selectedSection) setIncludeSubsections(false);
@@ -2700,6 +2707,12 @@ function ReportPreview({
           Press the left bracket key for the previous section or the right bracket key for the next section.
         </p>
       )}
+      {hasWideTable && (
+        <p id={tableScrollHintId} className="mb-2 text-muted-foreground text-xs">
+          Scroll wide tables sideways to see more columns.
+          <span className="sr-only"> Use the Left and Right Arrow keys when the table has focus.</span>
+        </p>
+      )}
       <section
         id={previewId}
         ref={preview}
@@ -3207,7 +3220,12 @@ function readSectionText(container: HTMLElement, heading: HTMLHeadingElement, ne
   return chunks.join("").trim();
 }
 
-function observeReportScrollRegions(preview: HTMLElement, limitCodeHeight: boolean, keepFirstTableColumn: boolean) {
+function observeReportScrollRegions(
+  preview: HTMLElement,
+  limitCodeHeight: boolean,
+  keepFirstTableColumn: boolean,
+  tableScrollHint: { id: string; onChange: (hasWideTable: boolean) => void },
+) {
   const tables = Array.from(preview.querySelectorAll<HTMLElement>("[data-report-table-scroll]"), (region) => ({
     region,
     firstColumn: keepFirstTableColumn
@@ -3215,7 +3233,10 @@ function observeReportScrollRegions(preview: HTMLElement, limitCodeHeight: boole
       : null,
   }));
   const codeBlocks = limitCodeHeight ? preview.querySelectorAll<HTMLElement>("pre") : [];
-  if (!tables.length && !codeBlocks.length) return;
+  if (!tables.length && !codeBlocks.length) {
+    tableScrollHint.onChange(false);
+    return;
+  }
 
   function restorePreviewFocus(region: HTMLElement) {
     if (region === preview.ownerDocument.activeElement && preview.isConnected) preview.focus({ preventScroll: true });
@@ -3231,9 +3252,16 @@ function observeReportScrollRegions(preview: HTMLElement, limitCodeHeight: boole
 
   function updateRegions() {
     const keepTableHeaders = preview.dataset?.keepTableHeaders === "true";
+    let hasWideTable = false;
     tables.forEach(({ region, firstColumn }, index) => {
       const overflowsVertically = region.scrollHeight > region.clientHeight;
       const overflowsHorizontally = region.scrollWidth > region.clientWidth;
+      if (overflowsHorizontally) {
+        hasWideTable = true;
+        region.setAttribute("aria-describedby", tableScrollHint.id);
+      } else {
+        region.removeAttribute("aria-describedby");
+      }
       const header =
         keepTableHeaders && overflowsVertically ? region.querySelector<HTMLElement>(":scope > table > thead") : null;
       // A tall header should not cover the entire scrollable table body.
@@ -3256,6 +3284,7 @@ function observeReportScrollRegions(preview: HTMLElement, limitCodeHeight: boole
         region.removeAttribute("aria-label");
       }
     });
+    tableScrollHint.onChange(hasWideTable);
     codeBlocks.forEach((region, index) => {
       if (region.scrollHeight > region.clientHeight) {
         region.tabIndex = 0;
