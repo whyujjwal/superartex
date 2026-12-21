@@ -41,6 +41,7 @@ type ReportState =
   | { status: "loading" | "error"; snapshot?: ReportSnapshot }
   | { status: "ready"; snapshot: ReportSnapshot; refreshMessage?: "Report updated." | "Report is unchanged." };
 type ReportFormat = "markdown" | "plain text";
+type ReportOutlineKind = "outline" | "matching-outline";
 type ReportSection = {
   id: string;
   heading: HTMLHeadingElement;
@@ -973,7 +974,9 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
                 onCopySection={(text, trigger) => void copyReportText(text, "section text", trigger)}
                 onCopyOutline={(text, trigger, kind) => void copyReportText(text, kind, trigger)}
                 onDownloadOutline={(text, kind) => downloadReportText(text, "plain text", `${reportFileStem}-${kind}`)}
-                onPrintOutline={(text) => printText(text, `${reportFileStem}-outline`)}
+                onPrintOutline={(text, kind) => {
+                  if (reportVisible && mounted.current && text) printText(text, `${reportFileStem}-${kind}`);
+                }}
                 onCopySectionLink={(number, trigger) => void copyReportLink({ number, trigger })}
                 onDownloadSection={(text, sectionNumber) =>
                   downloadReportText(text, "plain text", `${reportFileStem}-section-${sectionNumber}`)
@@ -1241,8 +1244,8 @@ function ReportPreview({
   onReadingMarkChange: (position: ReportReadingMark | null) => void;
   onCopySection: (text: string, trigger: HTMLButtonElement) => void;
   onCopyOutline: (text: string, trigger: HTMLButtonElement, kind: "outline" | "matching outline headings") => void;
-  onDownloadOutline: (text: string, kind: "outline" | "matching-outline") => void;
-  onPrintOutline: (text: string) => void;
+  onDownloadOutline: (text: string, kind: ReportOutlineKind) => void;
+  onPrintOutline: (text: string, kind: ReportOutlineKind) => void;
   onCopySectionLink: (number: number, trigger: HTMLButtonElement) => void;
   onDownloadSection: (text: string, sectionNumber: number) => void;
   onPrintSection: (text: string, sectionNumber: number) => void;
@@ -2018,12 +2021,21 @@ function ReportPreview({
                 >
                   Download matching outline headings
                 </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={noSectionsMatch}
+                  onClick={() => onPrintOutline(getOutlineText(filteredSections), "matching-outline")}
+                >
+                  Print matching outline headings
+                </Button>
               </>
             )}
             <Button type="button" size="sm" variant="outline" onClick={() => onDownloadOutline(getOutlineText(), "outline")}>
               Download report outline
             </Button>
-            <Button type="button" size="sm" variant="outline" onClick={() => onPrintOutline(getOutlineText())}>
+            <Button type="button" size="sm" variant="outline" onClick={() => onPrintOutline(getOutlineText(), "outline")}>
               Print report outline
             </Button>
           </ReportControlsDisclosure>
