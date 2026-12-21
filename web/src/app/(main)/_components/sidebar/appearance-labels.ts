@@ -64,14 +64,14 @@ export function normalizeAppearanceFilter(text: string) {
     .trim();
 }
 
-export function matchesAppearanceFilter(key: PreferenceKey, normalizedFilter: string) {
+export function matchesAppearanceFilter(key: PreferenceKey, normalizedFilter: string, currentOption?: string) {
   const settingLabel = normalizeAppearanceFilter(appearanceLabels[key]);
   const optionTerms = normalizedFilter.split(" ").filter((term) => !settingLabel.includes(term));
-  return (
-    optionTerms.length === 0 ||
-    appearanceOptions[key].some(({ label }) => {
-      const optionLabel = normalizeAppearanceFilter(label);
-      return optionTerms.every((term) => optionLabel.includes(term));
-    })
-  );
+  if (optionTerms.length === 0) return true;
+
+  return appearanceOptions[key].some(({ value, label }) => {
+    if (currentOption !== undefined && currentOption !== value) return false;
+    const optionLabel = normalizeAppearanceFilter(label);
+    return optionTerms.every((term) => optionLabel.includes(term));
+  });
 }

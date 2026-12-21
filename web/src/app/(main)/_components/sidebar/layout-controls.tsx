@@ -225,11 +225,13 @@ export function LayoutControls() {
   const settingsFilterInput = useRef<HTMLInputElement>(null);
   const settingsRows = useRef<HTMLDivElement>(null);
   const filterJumpTarget = useRef<{ control: HTMLElement; key: "ArrowDown" | "ArrowUp" }>(null);
+  const currentOptionsOnlyFilter = useRef<HTMLButtonElement>(null);
   const changedOnlyFilter = useRef<HTMLButtonElement>(null);
   const savedDifferencesFilter = useRef<HTMLButtonElement>(null);
   const focusAfterSelect = useRef<{ key: PreferenceKey; target: HTMLButtonElement }>(null);
   const focusAfterSettingChange = useRef<SettingResetSnapshot & { row: Element }>(null);
   const [settingsFilter, setSettingsFilter] = useState("");
+  const [matchCurrentOptions, setMatchCurrentOptions] = useState(false);
   const [showChangedOnly, setShowChangedOnly] = useState(false);
   const [showSavedDifferencesOnly, setShowSavedDifferencesOnly] = useState(false);
   const [isImportDragOver, setIsImportDragOver] = useState(false);
@@ -255,10 +257,16 @@ export function LayoutControls() {
   const filter = normalizeAppearanceFilter(settingsFilter);
   const comparedAppearance =
     showSavedDifferencesOnly && storedAppearance.status === "saved" ? storedAppearance.settings : null;
-  const activeFilterCount = Number(Boolean(filter)) + Number(showChangedOnly) + Number(Boolean(comparedAppearance));
+  const activeFilterCount =
+    Number(Boolean(filter)) +
+    Number(Boolean(filter) && matchCurrentOptions) +
+    Number(showChangedOnly) +
+    Number(Boolean(comparedAppearance));
   const filtersActive = activeFilterCount > 0;
+  const matchesSettingSearch = (key: PreferenceKey, value: string = appearance[key]) =>
+    matchesAppearanceFilter(key, filter, matchCurrentOptions ? value : undefined);
   const matchesFilter = (key: PreferenceKey) =>
-    matchesAppearanceFilter(key, filter) &&
+    matchesSettingSearch(key) &&
     (!showChangedOnly || isChanged(key)) &&
     (!comparedAppearance || appearance[key] !== comparedAppearance[key]);
   const matchingSettingsCount = appearanceKeys.filter(matchesFilter).length;
@@ -446,6 +454,7 @@ export function LayoutControls() {
   const getFilterFocusTarget = (key: PreferenceKey, value: string) => {
     if (showChangedOnly && value === PREFERENCE_DEFAULTS[key]) return changedOnlyFilter.current;
     if (comparedAppearance && value === comparedAppearance[key]) return savedDifferencesFilter.current;
+    if (matchCurrentOptions && !matchesSettingSearch(key, value)) return currentOptionsOnlyFilter.current;
     return null;
   };
 
@@ -586,7 +595,7 @@ export function LayoutControls() {
     invalidateFileRead();
     const { key, value } = undoableSettingReset;
     const row = settingsRows.current?.querySelector(`[data-appearance-setting="${key}"]`);
-    if (row && !getFilterFocusTarget(key, value) && matchesAppearanceFilter(key, filter)) {
+    if (row && !getFilterFocusTarget(key, value) && matchesSettingSearch(key, value)) {
       focusAfterSettingChange.current = { key, row, value };
     } else {
       settingsFilterInput.current?.focus();
@@ -1045,6 +1054,7 @@ export function LayoutControls() {
           setRemovedSavedAppearance(null);
           setIsImportDragOver(false);
           setSettingsFilter("");
+          setMatchCurrentOptions(false);
           setShowChangedOnly(false);
           setShowSavedDifferencesOnly(false);
           filterJumpTarget.current = null;
@@ -1127,6 +1137,17 @@ export function LayoutControls() {
             )}
             <div className="flex items-center gap-2 pt-2">
               <Checkbox
+                id={`${appearanceId}-current-options-only`}
+                ref={currentOptionsOnlyFilter}
+                checked={matchCurrentOptions}
+                onCheckedChange={(checked) => setMatchCurrentOptions(checked === true)}
+              />
+              <Label htmlFor={`${appearanceId}-current-options-only`} className="font-medium text-xs">
+                Match current options only
+              </Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Checkbox
                 id={`${appearanceId}-changed-only`}
                 ref={changedOnlyFilter}
                 checked={showChangedOnly}
@@ -1169,6 +1190,7 @@ export function LayoutControls() {
                   variant="ghost"
                   onClick={() => {
                     clearSettingsFilter();
+                    setMatchCurrentOptions(false);
                     setShowChangedOnly(false);
                     setShowSavedDifferencesOnly(false);
                   }}
