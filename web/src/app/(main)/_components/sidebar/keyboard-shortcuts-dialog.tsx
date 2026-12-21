@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 
-import { Keyboard } from "lucide-react";
+import { Keyboard, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -13,6 +13,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -76,28 +77,40 @@ function shortcutKeys(key: string, platform: ShortcutPlatform): [string, string?
   return [`Ctrl + ${letter}`, `Command + ${letter}`];
 }
 
-function ShortcutReferenceActions({ items, platform }: { items: typeof shortcuts; platform: ShortcutPlatform }) {
+function ShortcutReferenceActions({
+  items,
+  platform,
+  notes,
+  filtered,
+}: {
+  items: typeof shortcuts;
+  platform: ShortcutPlatform;
+  notes: string[];
+  filtered: boolean;
+}) {
   const [message, setMessage] = useState("");
   const lines = items.map(({ label, key }) => `${label}: ${shortcutKeys(key, platform).join(" or ")}`);
-  if (items.some(({ requiresReportPreview }) => requiresReportPreview)) lines.push(reportShortcutScope);
-  if (items.some(({ key }) => sectionShortcutKeys.includes(key))) lines.push(reportSectionShortcutScope);
-  if (items.some(({ key }) => key === REPORT_READ_MATCH_SHORTCUT)) lines.push(readMatchShortcutHint(platform));
-  const text = lines.join("\n");
+  const text = [...lines, ...notes].join("\n");
+  const description = filtered ? "matching shortcuts" : "available shortcuts";
 
   async function copyShortcuts(button: HTMLButtonElement) {
     setMessage("");
     const copied = await copyText(text, button).catch(() => false);
-    if (button.isConnected) setMessage(copied ? "Available shortcuts copied." : "Could not copy available shortcuts.");
+    const success = filtered ? "Matching shortcuts copied." : "Available shortcuts copied.";
+    if (button.isConnected) setMessage(copied ? success : `Could not copy ${description}.`);
   }
 
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" size="sm" variant="outline" onClick={(event) => void copyShortcuts(event.currentTarget)}>
-        Copy available shortcuts
+        {`Copy ${description}`}
       </Button>
       <Button asChild size="sm" variant="outline">
-        <a href={`data:text/plain;charset=utf-8,${encodeURIComponent(text)}`} download="superartex-keyboard-shortcuts.txt">
-          Download available shortcuts
+        <a
+          href={`data:text/plain;charset=utf-8,${encodeURIComponent(text)}`}
+          download="superartex-keyboard-shortcuts.txt"
+        >
+          {`Download ${description}`}
         </a>
       </Button>
       <p role="status" className="text-muted-foreground text-xs">
@@ -117,10 +130,13 @@ export function KeyboardShortcutsDialog({
   const switchId = useId();
   const singleKeySwitchId = useId();
   const platformId = useId();
+  const filterId = useId();
+  const shortcutListId = useId();
   const reportShortcutScopeId = useId();
   const reportSectionShortcutScopeId = useId();
   const readMatchShortcutScopeId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const filterInput = useRef<HTMLInputElement>(null);
   const shortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
   const setShortcutsEnabled = usePreferencesStore((state) => state.setWorkspaceShortcutsEnabled);
   const singleKeyShortcutsEnabled = usePreferencesStore((state) => state.singleKeyShortcutsEnabled);
@@ -128,6 +144,7 @@ export function KeyboardShortcutsDialog({
   const restoreShortcutDefaults = usePreferencesStore((state) => state.restoreShortcutDefaults);
   const [defaultsRestored, setDefaultsRestored] = useState(false);
   const [platform, setPlatform] = useState<ShortcutPlatform>("all");
+  const [filter, setFilter] = useState("");
   const singleKeyShortcutsActive = shortcutsEnabled && singleKeyShortcutsEnabled;
   const availableShortcuts = shortcuts.filter(({ key }) => {
     if (key === SEARCH_PAGES_KEY) return showPageSearch;
@@ -138,6 +155,43 @@ export function KeyboardShortcutsDialog({
     if (key === REPORT_HIDE_SHORTCUT_KEY || key === REPORT_READ_MATCH_SHORTCUT) return showReportFind;
     return true;
   });
+  const filterTerm = filter.trim().toLowerCase().replace(/\s+/g, " ");
+  const filterWords = filterTerm.split(" ");
+  const chordTerm = filterTerm.replace(/[\s+]/g, "");
+  const matchingShortcuts = filterTerm
+    ? availableShortcuts.filter(({ label, key }) => {
+        const action = label.toLowerCase();
+        return (
+          filterWords.every((word) => action.includes(word)) ||
+          (chordTerm !== "" &&
+            shortcutKeys(key, platform).some((keyLabel) =>
+              keyLabel?.toLowerCase().replace(/[\s+]/g, "").includes(chordTerm),
+            ))
+        );
+      })
+    : availableShortcuts;
+  const shortcutNotes = [
+    {
+      id: reportShortcutScopeId,
+      text: reportShortcutScope,
+      included: matchingShortcuts.some(({ requiresReportPreview }) => requiresReportPreview),
+    },
+    {
+      id: reportSectionShortcutScopeId,
+      text: reportSectionShortcutScope,
+      included: matchingShortcuts.some(({ key }) => sectionShortcutKeys.includes(key)),
+    },
+    {
+      id: readMatchShortcutScopeId,
+      text: readMatchShortcutHint(platform),
+      included: matchingShortcuts.some(({ key }) => key === REPORT_READ_MATCH_SHORTCUT),
+    },
+  ].filter(({ included }) => included);
+  const matchCount = matchingShortcuts.length;
+  const filterStatus =
+    matchCount === 0
+      ? "No matching shortcuts."
+      : `${matchCount} matching ${matchCount === 1 ? "shortcut" : "shortcuts"}.`;
 
   useEffect(() => {
     if (!singleKeyShortcutsActive) return;
@@ -176,10 +230,30 @@ export function KeyboardShortcutsDialog({
     setDefaultsRestored(true);
   }
 
+  function clearFilter() {
+    setFilter("");
+    filterInput.current?.focus();
+  }
+
+  function handleFilterEscape(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.target !== filterInput.current) return;
+    if (event.repeat || event.isComposing || event.keyCode === 229) {
+      event.preventDefault();
+      return;
+    }
+    if (!filter || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+
+    event.preventDefault();
+    clearFilter();
+  }
+
   return (
     <Dialog
       onOpenChange={(open) => {
-        if (!open) setDefaultsRestored(false);
+        if (!open) {
+          setDefaultsRestored(false);
+          setFilter("");
+        }
       }}
     >
       <DialogTrigger asChild>
@@ -196,7 +270,7 @@ export function KeyboardShortcutsDialog({
           <Keyboard aria-hidden="true" />
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent onEscapeKeyDown={handleFilterEscape}>
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>
@@ -253,8 +327,41 @@ export function KeyboardShortcutsDialog({
                 ))}
               </NativeSelect>
             </div>
-            <dl className="divide-y divide-border">
-              {availableShortcuts.map(({ label, key, requiresReportPreview }) => {
+            <div className="mt-3 space-y-1">
+              <Label htmlFor={filterId}>Filter shortcuts</Label>
+              <div className="relative">
+                <Input
+                  ref={filterInput}
+                  id={filterId}
+                  type="search"
+                  autoComplete="off"
+                  placeholder="Action or keys"
+                  aria-controls={shortcutListId}
+                  aria-keyshortcuts={filter ? "Escape" : undefined}
+                  className="appearance-none pe-9 [&::-webkit-search-cancel-button]:hidden"
+                  value={filter}
+                  onChange={(event) => setFilter(event.currentTarget.value)}
+                />
+                {filter && (
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label="Clear shortcut filter"
+                    title="Clear shortcut filter"
+                    className="absolute inset-e-1 top-1/2 -translate-y-1/2 text-muted-foreground"
+                    onClick={clearFilter}
+                  >
+                    <X aria-hidden="true" />
+                  </Button>
+                )}
+              </div>
+              <p role="status" className="text-muted-foreground text-xs">
+                {filterTerm && filterStatus}
+              </p>
+            </div>
+            <dl id={shortcutListId} className="divide-y divide-border">
+              {matchingShortcuts.map(({ label, key, requiresReportPreview }) => {
                 const [primary, alternative] = shortcutKeys(key, platform);
                 let scopeId = requiresReportPreview ? reportShortcutScopeId : undefined;
                 if (sectionShortcutKeys.includes(key)) scopeId = reportSectionShortcutScopeId;
@@ -277,16 +384,26 @@ export function KeyboardShortcutsDialog({
                 );
               })}
             </dl>
-            {showReportFind && (
+            {shortcutNotes.length > 0 && (
               <div className="space-y-1 text-muted-foreground text-xs">
-                <p id={reportShortcutScopeId}>{reportShortcutScope}</p>
-                {singleKeyShortcutsActive && <p id={reportSectionShortcutScopeId}>{reportSectionShortcutScope}</p>}
-                <p id={readMatchShortcutScopeId}>{readMatchShortcutHint(platform)}</p>
+                {shortcutNotes.map(({ id, text }) => (
+                  <p key={id} id={id}>
+                    {text}
+                  </p>
+                ))}
               </div>
             )}
           </div>
         )}
-        {shortcutsEnabled && <ShortcutReferenceActions key={platform} items={availableShortcuts} platform={platform} />}
+        {shortcutsEnabled && matchCount > 0 && (
+          <ShortcutReferenceActions
+            key={`${platform}:${filterTerm}`}
+            items={matchingShortcuts}
+            platform={platform}
+            notes={shortcutNotes.map(({ text }) => text)}
+            filtered={Boolean(filterTerm)}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );

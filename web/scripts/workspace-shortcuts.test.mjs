@@ -113,6 +113,7 @@ function mountPreferences(storage) {
           DialogTitle: "h2",
           DialogTrigger: "div",
         },
+        "@/components/ui/input": { Input: "input" },
         "@/components/ui/kbd": { Kbd: "kbd" },
         "@/components/ui/label": { Label: "label" },
         "@/components/ui/native-select": { NativeSelect: "select", NativeSelectOption: "option" },
