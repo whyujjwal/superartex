@@ -1302,6 +1302,52 @@ test("Terms text size, spacing, and contrast are browser preferences and preserv
   assert.deepEqual(form.calls, []);
 });
 
+test("temporary Terms text changes and reset leave the saved preferences intact", async () => {
+  const localPreferences = new Map([
+    ["superartex_terms_text_size", "large"],
+    ["superartex_terms_extra_line_spacing", "true"],
+    ["superartex_terms_high_contrast", "true"],
+  ]);
+  const saved = [...localPreferences];
+  const signInForm = () => fixture({ login: true, authStatus: async () => ({ initialized: true }), localPreferences });
+  const button = (view, label) =>
+    findElement(view.render(), (element) => element.props.children === label || element.props["aria-label"] === label).props;
+  const temporary = (view) => button(view, "Use temporary text settings");
+  const size = (view) => view.byId("login-terms-text-size");
+  const form = signInForm();
+  form.render();
+  await setImmediate();
+  form.byId("agree-terms-link").onClick();
+  button(form, "Terms text settings").onClick();
+  temporary(form).onClick();
+  size(form).onChange({ currentTarget: { value: "extra-large" } });
+  button(form, "Extra line spacing").onClick();
+  button(form, "High contrast Terms text").onClick();
+  form.byId("agree-terms-link").onClick();
+  assert.equal(temporary(form)["aria-pressed"], true);
+  assert.equal(size(form).value, "extra-large");
+  assert.equal(button(form, "Extra line spacing")["aria-pressed"], false);
+  assert.equal(button(form, "High contrast Terms text")["aria-pressed"], false);
+  button(form, "Reset Terms text settings").onClick();
+  assert.equal(size(form).value, "standard");
+  assert.deepEqual([...localPreferences], saved);
+  assert.equal(button(form, "I have read and agree to all the terms").disabled, true);
+
+  const otherPage = signInForm();
+  otherPage.render();
+  await setImmediate();
+  otherPage.byId("agree-terms-link").onClick();
+  button(otherPage, "Terms text settings").onClick();
+  assert.equal(temporary(otherPage)["aria-pressed"], false);
+  assert.equal(size(otherPage).value, "large");
+  temporary(form).onClick();
+  assert.equal(temporary(form)["aria-pressed"], false);
+  assert.equal(size(form).value, "large");
+  assert.equal(button(form, "Extra line spacing")["aria-pressed"], true);
+  assert.equal(button(form, "High contrast Terms text")["aria-pressed"], true);
+  assert.deepEqual([...localPreferences], saved);
+});
+
 test("expanding the Terms keeps the reader and requires reaching the bottom to agree", async () => {
   const localPreferences = new Map();
   const form = fixture({ login: true, authStatus: async () => ({ initialized: true }), localPreferences });

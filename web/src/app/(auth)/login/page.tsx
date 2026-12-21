@@ -209,6 +209,7 @@ export default function LoginPage() {
   const [termsOpen, setTermsOpen] = useState(false);
   const [termsExpanded, setTermsExpanded] = useState(false);
   const [termsTextSettingsOpen, setTermsTextSettingsOpen] = useState(false);
+  const [temporaryTermsTextSettings, setTemporaryTermsTextSettings] = useState(false);
   const [termsTextSize, setTermsTextSize] = useState<TermsTextSize>("standard");
   const [termsExtraLineSpacing, setTermsExtraLineSpacing] = useState(false);
   const [termsHighContrast, setTermsHighContrast] = useState(false);
@@ -336,9 +337,11 @@ export default function LoginPage() {
 
   function changeTermsTextSize(size: string) {
     if (!isTermsTextSize(size)) return;
-    setTermsActionStatus("");
-    setTermsTextSize(size);
-    setLocalStorageValue(TERMS_TEXT_SIZE_KEY, size);
+    resizeTermsReader(() => {
+      setTermsActionStatus("");
+      setTermsTextSize(size);
+    });
+    if (!temporaryTermsTextSettings) setLocalStorageValue(TERMS_TEXT_SIZE_KEY, size);
   }
 
   function toggleTermsLineSpacing() {
@@ -347,7 +350,7 @@ export default function LoginPage() {
       setTermsActionStatus("");
       setTermsExtraLineSpacing(next);
     });
-    setLocalStorageValue(TERMS_EXTRA_LINE_SPACING_KEY, String(next));
+    if (!temporaryTermsTextSettings) setLocalStorageValue(TERMS_EXTRA_LINE_SPACING_KEY, String(next));
   }
 
   function toggleTermsContrast() {
@@ -356,7 +359,7 @@ export default function LoginPage() {
       setTermsActionStatus("");
       setTermsHighContrast(next);
     });
-    setLocalStorageValue(TERMS_HIGH_CONTRAST_KEY, String(next));
+    if (!temporaryTermsTextSettings) setLocalStorageValue(TERMS_HIGH_CONTRAST_KEY, String(next));
   }
 
   function resetTermsText() {
@@ -368,9 +371,30 @@ export default function LoginPage() {
       setTermsHighContrast(false);
       setTermsActionStatus("Terms text settings reset.");
     });
-    setLocalStorageValue(TERMS_TEXT_SIZE_KEY, "standard");
-    setLocalStorageValue(TERMS_EXTRA_LINE_SPACING_KEY, "false");
-    setLocalStorageValue(TERMS_HIGH_CONTRAST_KEY, "false");
+    if (!temporaryTermsTextSettings) {
+      setLocalStorageValue(TERMS_TEXT_SIZE_KEY, "standard");
+      setLocalStorageValue(TERMS_EXTRA_LINE_SPACING_KEY, "false");
+      setLocalStorageValue(TERMS_HIGH_CONTRAST_KEY, "false");
+    }
+  }
+
+  function restoreSavedTermsTextSettings() {
+    setTermsTextSize(readTermsTextSize());
+    setTermsExtraLineSpacing(getLocalStorageValue(TERMS_EXTRA_LINE_SPACING_KEY) === "true");
+    setTermsHighContrast(getLocalStorageValue(TERMS_HIGH_CONTRAST_KEY) === "true");
+  }
+
+  function toggleTemporaryTermsTextSettings() {
+    if (!temporaryTermsTextSettings) {
+      setTemporaryTermsTextSettings(true);
+      return;
+    }
+
+    resizeTermsReader(() => {
+      setTemporaryTermsTextSettings(false);
+      setTermsActionStatus("");
+      restoreSavedTermsTextSettings();
+    });
   }
 
   function resizeTermsReader(update: () => void, position?: number) {
@@ -979,9 +1003,7 @@ export default function LoginPage() {
                 setTermsScrollProgress(0);
                 setCurrentTermsArticle(0);
                 setSelectedTermsArticle(0);
-                setTermsTextSize(readTermsTextSize());
-                setTermsExtraLineSpacing(getLocalStorageValue(TERMS_EXTRA_LINE_SPACING_KEY) === "true");
-                setTermsHighContrast(getLocalStorageValue(TERMS_HIGH_CONTRAST_KEY) === "true");
+                if (!temporaryTermsTextSettings) restoreSavedTermsTextSettings();
                 setTermsExpanded(false);
                 setTermsOpen(true);
               }}
@@ -1219,6 +1241,16 @@ export default function LoginPage() {
                       onClick={resetTermsText}
                     >
                       Reset text
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-pressed={temporaryTermsTextSettings}
+                      aria-description="Changes apply on this page until reload. Turning this off restores your saved text settings."
+                      onClick={toggleTemporaryTermsTextSettings}
+                    >
+                      Use temporary text settings
                     </Button>
                   </div>
                 )}
