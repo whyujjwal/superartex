@@ -381,6 +381,29 @@ export function LayoutControls() {
     settingsFilterInput.current?.focus();
   };
 
+  const handleSettingsFindShortcut = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const input = settingsFilterInput.current;
+    if (
+      !appearanceOpen.current ||
+      !input ||
+      event.defaultPrevented ||
+      event.ctrlKey === event.metaKey ||
+      event.altKey ||
+      event.shiftKey ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      event.key.toLowerCase() !== "f" ||
+      !event.currentTarget.contains(event.target as Node)
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    if (event.repeat) return;
+    input.focus();
+    input.select();
+  };
+
   const handleSettingsFilterKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     const { key } = event;
     if (
@@ -1048,6 +1071,7 @@ export function LayoutControls() {
         className="max-h-(--radix-popover-content-available-height) max-w-(--radix-popover-content-available-width) overflow-y-auto"
         aria-labelledby={`${appearanceId}-title`}
         onEscapeKeyDown={handlePreferencesEscape}
+        onKeyDown={handleSettingsFindShortcut}
         onKeyDownCapture={preventFilterJumpRepeat}
         onKeyUpCapture={(event) => {
           if (event.key === filterJumpTarget.current?.key) filterJumpTarget.current = null;
@@ -1077,8 +1101,8 @@ export function LayoutControls() {
                 className="appearance-none pe-9 [&::-webkit-search-cancel-button]:hidden"
                 value={settingsFilter}
                 aria-describedby={filterJumpHintId}
-                aria-keyshortcuts={filterJumpHintId ? "ArrowDown ArrowUp" : undefined}
-                title={filterJumpHintId ? filterJumpHint : undefined}
+                aria-keyshortcuts={filterJumpHintId ? "Control+F Meta+F ArrowDown ArrowUp" : "Control+F Meta+F"}
+                title={filterJumpHintId ? `Ctrl+F or Command+F. ${filterJumpHint}` : "Ctrl+F or Command+F"}
                 onChange={(event) => setSettingsFilter(event.currentTarget.value)}
                 onKeyDown={handleSettingsFilterKeyDown}
               />
