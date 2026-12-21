@@ -7,6 +7,7 @@ import { getLocalStorageValue } from "@/lib/local-storage.client";
 const STORAGE_KEY = "superartex-hide-account-details";
 const CHANGE_EVENT = "superartex-account-details-changed";
 let localOverride: boolean | undefined;
+let hiddenUntilReload = false;
 
 function subscribe(onChange: () => void) {
   function handleStorage(event: StorageEvent) {
@@ -31,15 +32,19 @@ function subscribe(onChange: () => void) {
   };
 }
 
-function getSnapshot() {
+function getSavedHidden() {
   return localOverride ?? getLocalStorageValue(STORAGE_KEY) === "true";
+}
+
+function getHiddenUntilReload() {
+  return hiddenUntilReload;
 }
 
 function serverSnapshot() {
   return false;
 }
 
-function setHidden(hidden: boolean) {
+function setSavedHidden(hidden: boolean) {
   try {
     window.localStorage.setItem(STORAGE_KEY, String(hidden));
     localOverride = undefined;
@@ -49,6 +54,20 @@ function setHidden(hidden: boolean) {
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
+function setHiddenUntilReload(hidden: boolean) {
+  hiddenUntilReload = hidden;
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
 export function useHideAccountDetails() {
-  return [useSyncExternalStore(subscribe, getSnapshot, serverSnapshot), setHidden] as const;
+  const savedHidden = useSyncExternalStore(subscribe, getSavedHidden, serverSnapshot);
+  const temporarilyHidden = useSyncExternalStore(subscribe, getHiddenUntilReload, serverSnapshot);
+
+  return {
+    hidden: savedHidden || temporarilyHidden,
+    savedHidden,
+    temporarilyHidden,
+    setSavedHidden,
+    setHiddenUntilReload,
+  };
 }

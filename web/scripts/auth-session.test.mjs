@@ -223,7 +223,8 @@ function findElement(element, matches) {
 test("the account menu keeps its selection by ID and displays the latest details for that ID", () => {
   const exports = {};
   let selection;
-  let hideAccountDetails = false;
+  let savedHidden = false;
+  let temporarilyHidden = false;
   let signOutPromptOpened = false;
   const imports = {
     react: {
@@ -245,7 +246,13 @@ test("the account menu keeps its selection by ID and displays the latest details
       DropdownMenuTrigger: "div",
     },
     "@/hooks/use-hide-account-details": {
-      useHideAccountDetails: () => [hideAccountDetails, (hidden) => (hideAccountDetails = hidden)],
+      useHideAccountDetails: () => ({
+        hidden: savedHidden || temporarilyHidden,
+        savedHidden,
+        temporarilyHidden,
+        setSavedHidden: (hidden) => (savedHidden = hidden),
+        setHiddenUntilReload: (hidden) => (temporarilyHidden = hidden),
+      }),
     },
     "@/lib/auth": { auth: { clearToken: () => assert.fail("selecting a display account must not clear the session") } },
     "@/lib/utils": {
@@ -298,8 +305,11 @@ test("the account menu keeps its selection by ID and displays the latest details
   assert.equal(row(next, updatedSecond.name).props["aria-current"], "true");
   assert.equal(row(next, updatedFirst.name).props["aria-current"], undefined);
 
-  const toggle = (view) => findElement(view, (element) => element.type === "menuitemcheckbox");
-  toggle(next).props.onCheckedChange(true);
+  const toggle = (view, label) =>
+    findElement(view, (element) => element.type === "menuitemcheckbox" && element.props.children === label);
+  const savedToggle = (view) => toggle(view, "Hide account details in menus");
+  const temporaryToggle = (view) => toggle(view, "Hide account details until reload");
+  temporaryToggle(next).props.onCheckedChange(true);
   const masked = render([
     { ...updatedFirst, avatar: "/fixture-first-avatar.png" },
     { ...updatedSecond, avatar: "/fixture-second-avatar.png" },
@@ -311,21 +321,31 @@ test("the account menu keeps its selection by ID and displays the latest details
     findElement(masked, (element) => element.type === "img" || element.props.children === "operator"),
     undefined,
   );
-  assert.equal(toggle(masked).props.checked, true);
-  toggle(masked).props.onCheckedChange(false);
+  assert.equal(temporaryToggle(masked).props.checked, true);
+  assert.equal(savedToggle(masked).props.checked, false);
+
+  savedToggle(masked).props.onCheckedChange(true);
+  const fullyMasked = render([updatedFirst, updatedSecond]);
+  assert.equal(savedToggle(fullyMasked).props.checked, true);
+  assert.equal(temporaryToggle(fullyMasked).props.checked, true);
+  temporaryToggle(fullyMasked).props.onCheckedChange(false);
+  const stillMasked = render([updatedFirst, updatedSecond]);
+  assert.equal(trigger(stillMasked).props.title, "Account menu");
+  assert.equal(temporaryToggle(stillMasked).props.checked, false);
+  savedToggle(stillMasked).props.onCheckedChange(false);
   assert.equal(trigger(render([updatedFirst, updatedSecond])).props.title, updatedSecond.name);
 
   assert.equal(trigger(render([updatedFirst])).props.title, updatedFirst.name);
   assert.equal(render([]), null);
 });
 
-test("the account detail preference reloads, syncs storage changes, and works in the current tab without storage writes", () => {
+test("saved account privacy syncs across tabs and temporary privacy performs no storage writes", () => {
   const setting = "superartex-hide-account-details";
   const values = new Map([[setting, "true"]]);
   const events = new EventTarget();
   const exports = {};
-  let snapshot;
-  let cleanup;
+  const snapshots = [];
+  const cleanups = [];
   const localStorage = {
     setItem(name, value) {
       values.set(name, value);
@@ -335,8 +355,9 @@ test("the account detail preference reloads, syncs storage changes, and works in
     react: {
       useSyncExternalStore(subscribe, getSnapshot, serverSnapshot) {
         assert.equal(serverSnapshot(), false);
-        const refresh = () => (snapshot = getSnapshot());
-        cleanup = subscribe(refresh);
+        const index = cleanups.length;
+        const refresh = () => (snapshots[index] = getSnapshot());
+        cleanups.push(subscribe(refresh));
         return refresh();
       },
     },
@@ -348,37 +369,47 @@ test("the account detail preference reloads, syncs storage changes, and works in
     Event,
     window: Object.assign(events, { localStorage }),
   });
-  const [initial, change] = exports.useHideAccountDetails();
-  assert.equal(initial, true);
-  change(false);
+  const initial = exports.useHideAccountDetails();
+  const { setSavedHidden, setHiddenUntilReload } = initial;
+  assert.equal(initial.hidden, true);
+  assert.equal(initial.savedHidden, true);
+  assert.equal(initial.temporarilyHidden, false);
+  setHiddenUntilReload(true);
+  assert.deepEqual([...values], [[setting, "true"]]);
+  assert.deepEqual(snapshots, [true, true]);
+
+  setSavedHidden(false);
   assert.equal(values.get(setting), "false");
-  assert.equal(snapshot, false);
+  assert.deepEqual(snapshots, [false, true]);
 
   localStorage.setItem = () => {
     throw new Error("synthetic storage write failure");
   };
-  change(true);
+  setSavedHidden(true);
   assert.equal(values.get(setting), "false");
-  assert.equal(snapshot, true);
+  assert.deepEqual(snapshots, [true, true]);
 
   const storageChange = (key, storageArea = localStorage) =>
     events.dispatchEvent(Object.assign(new Event("storage"), { key, storageArea }));
   storageChange(setting, {});
-  assert.equal(snapshot, true);
+  assert.deepEqual(snapshots, [true, true]);
   storageChange("unrelated");
-  assert.equal(snapshot, true);
+  assert.deepEqual(snapshots, [true, true]);
   storageChange(setting);
-  assert.equal(snapshot, false);
+  assert.deepEqual(snapshots, [false, true]);
   values.set(setting, "true");
   events.dispatchEvent(new Event("pageshow"));
-  assert.equal(snapshot, true);
+  assert.deepEqual(snapshots, [true, true]);
   values.clear();
   storageChange(null);
-  assert.equal(snapshot, false);
-  cleanup();
+  assert.deepEqual(snapshots, [false, true]);
+  setHiddenUntilReload(false);
+  assert.deepEqual(snapshots, [false, false]);
+  assert.equal(values.size, 0);
+  for (const cleanup of cleanups) cleanup();
   values.set(setting, "true");
   storageChange(setting);
-  assert.equal(snapshot, false);
+  assert.deepEqual(snapshots, [false, false]);
 });
 
 test("the sign-out confirmation restores idle focus on cancellation and clears the session once on confirmation", () => {

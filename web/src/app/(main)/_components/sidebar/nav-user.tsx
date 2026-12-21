@@ -30,7 +30,13 @@ export function NavUser({
   };
 }) {
   const { isMobile } = useSidebar();
-  const [hideAccountDetails, setHideAccountDetails] = useHideAccountDetails();
+  const {
+    hidden: hideAccountDetails,
+    savedHidden,
+    temporarilyHidden,
+    setSavedHidden,
+    setHiddenUntilReload,
+  } = useHideAccountDetails();
   const name = hideAccountDetails ? "Account" : user.name;
   const email = hideAccountDetails ? "" : user.email;
   const passwordDialog = useChangePasswordDialog();
@@ -85,11 +91,22 @@ export function NavUser({
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuCheckboxItem
-              checked={hideAccountDetails}
-              onCheckedChange={setHideAccountDetails}
+              aria-description="Save this setting for future visits and other tabs."
+              checked={savedHidden}
+              onCheckedChange={setSavedHidden}
               onSelect={(event) => event.preventDefault()}
             >
               Hide account details in menus
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem
+              aria-description={
+                savedHidden ? "Keeps this tab hidden if the saved preference is turned off." : "Applies only to this tab."
+              }
+              checked={temporarilyHidden}
+              onCheckedChange={setHiddenUntilReload}
+              onSelect={(event) => event.preventDefault()}
+            >
+              Hide account details until reload
             </DropdownMenuCheckboxItem>
             <SessionExpiryLabel />
             <DropdownMenuItem onSelect={passwordDialog.openFromMenu}>

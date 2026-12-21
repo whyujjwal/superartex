@@ -33,7 +33,13 @@ export function AccountSwitcher({
   }>;
 }) {
   const [activeUserId, setActiveUserId] = useState(users[0]?.id);
-  const [hideAccountDetails, setHideAccountDetails] = useHideAccountDetails();
+  const {
+    hidden: hideAccountDetails,
+    savedHidden,
+    temporarilyHidden,
+    setSavedHidden,
+    setHiddenUntilReload,
+  } = useHideAccountDetails();
   const activeUser = users.find((user) => user.id === activeUserId) ?? users[0];
   const passwordDialog = useChangePasswordDialog();
   const signOutDialog = useSignOutDialog();
@@ -105,11 +111,22 @@ export function AccountSwitcher({
           ))}
           <DropdownMenuSeparator />
           <DropdownMenuCheckboxItem
-            checked={hideAccountDetails}
-            onCheckedChange={setHideAccountDetails}
+            aria-description="Save this setting for future visits and other tabs."
+            checked={savedHidden}
+            onCheckedChange={setSavedHidden}
             onSelect={(event) => event.preventDefault()}
           >
             Hide account details in menus
+          </DropdownMenuCheckboxItem>
+          <DropdownMenuCheckboxItem
+            aria-description={
+              savedHidden ? "Keeps this tab hidden if the saved preference is turned off." : "Applies only to this tab."
+            }
+            checked={temporarilyHidden}
+            onCheckedChange={setHiddenUntilReload}
+            onSelect={(event) => event.preventDefault()}
+          >
+            Hide account details until reload
           </DropdownMenuCheckboxItem>
           <SessionExpiryLabel />
           <DropdownMenuItem onSelect={passwordDialog.openFromMenu}>
