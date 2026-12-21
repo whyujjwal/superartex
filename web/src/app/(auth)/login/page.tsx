@@ -154,6 +154,7 @@ export default function LoginPage() {
   const [termsExtraLineSpacing, setTermsExtraLineSpacing] = useState(false);
   const [readToEnd, setReadToEnd] = useState(false);
   const [termsScrollProgress, setTermsScrollProgress] = useState(0);
+  const [termsResumePosition, setTermsResumePosition] = useState<number | null>(null);
   const [currentTermsArticle, setCurrentTermsArticle] = useState(0);
   const [selectedTermsArticle, setSelectedTermsArticle] = useState(0);
   const [termsActionStatus, setTermsActionStatus] = useState("");
@@ -289,6 +290,17 @@ export default function LoginPage() {
 
     flushSync(update);
     if (terms) scrollTermsTo(terms, top, readToEnd);
+  }
+
+  function resumeTermsReading() {
+    const terms = termsBodyRef.current;
+    if (!terms || termsResumePosition === null) return;
+
+    resizeTermsReader(() => {
+      setTermsResumePosition(null);
+      setTermsFindOrigin(null);
+    }, termsResumePosition);
+    terms.focus({ preventScroll: true });
   }
 
   function getTermsArticleHeading(article: number) {
@@ -786,6 +798,9 @@ export default function LoginPage() {
         open={termsOpen}
         onOpenChange={(open) => {
           if (!open) {
+            const readingPosition = termsBodyRef.current?.scrollTop ?? 0;
+            if (readToEnd) setTermsResumePosition(null);
+            else if (readingPosition > 0) setTermsResumePosition(readingPosition);
             termsCopyRequest.current++;
             setTermsActionStatus("");
             closeTermsFind();
@@ -938,6 +953,17 @@ export default function LoginPage() {
                 >
                   Find in Terms
                 </Button>
+                {termsResumePosition !== null && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-controls={TERMS_TEXT_ID}
+                    onClick={resumeTermsReading}
+                  >
+                    Resume reading Terms
+                  </Button>
+                )}
                 {termsFindOpen && (
                   <div id={TERMS_FIND_ID} className="flex basis-full flex-wrap items-center gap-1.5">
                     <Input

@@ -1100,6 +1100,62 @@ test("Terms progress tracks scrolling and resizing without changing sticky agree
   unmountReopenedTerms();
 });
 
+test("unfinished Terms reading can resume in the same sign-in page without granting consent", async () => {
+  const localPreferences = new Map();
+  const form = fixture({ login: true, authStatus: async () => ({ initialized: true }), localPreferences });
+  form.render();
+  await setImmediate();
+  const open = () => form.byId("agree-terms-link").onClick();
+  const control = (label) => findElement(form.render(), (element) => element.props.children === label)?.props;
+  const resume = () => control("Resume reading Terms");
+  const agree = () => control("I have read and agree to all the terms");
+  const close = () => {
+    findElement(form.render(), (element) => typeof element.props.onOpenChange === "function").props.onOpenChange(false);
+  };
+  const events = new Map();
+  const focused = [];
+  const scrollBox = {
+    children: [],
+    clientHeight: 200,
+    scrollHeight: 1_000,
+    scrollTop: 0,
+    addEventListener: (event, callback) => events.set(event, callback),
+    removeEventListener: (event) => events.delete(event),
+    focus: (options) => focused.push(options),
+  };
+
+  open();
+  let unmount = form.byId("login-terms-text").ref(scrollBox);
+  assert.equal(resume(), undefined);
+  scrollBox.scrollTop = 620;
+  events.get("scroll")();
+  close();
+  unmount();
+
+  scrollBox.clientHeight = 550;
+  scrollBox.scrollTop = 0;
+  open();
+  unmount = form.byId("login-terms-text").ref(scrollBox);
+  assert.equal(scrollBox.scrollTop, 0);
+  assert.equal(resume()["aria-controls"], "login-terms-text");
+  resume().onClick();
+  assert.equal(scrollBox.scrollTop, 440);
+  assert.deepEqual(focused.map(({ preventScroll }) => preventScroll), [true]);
+  assert.equal(resume(), undefined);
+  events.get("scroll")();
+  assert.equal(agree().disabled, true);
+  scrollBox.scrollTop = 450;
+  events.get("scroll")();
+  assert.equal(agree().disabled, false);
+  close();
+  unmount();
+  open();
+  assert.equal(resume(), undefined);
+  assert.equal(agree().disabled, true);
+  assert.equal(localPreferences.size, 0);
+  assert.deepEqual(form.calls, []);
+});
+
 test("Terms text size and line spacing are separate browser preferences and preserve agreement eligibility", async () => {
   const localPreferences = new Map();
   const signInForm = () => fixture({ login: true, authStatus: async () => ({ initialized: true }), localPreferences });
