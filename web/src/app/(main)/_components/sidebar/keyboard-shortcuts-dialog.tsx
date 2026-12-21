@@ -76,16 +76,16 @@ function shortcutKeys(key: string, platform: ShortcutPlatform): [string, string?
   return [`Ctrl + ${letter}`, `Command + ${letter}`];
 }
 
-function CopyAvailableShortcuts({ items, platform }: { items: typeof shortcuts; platform: ShortcutPlatform }) {
+function ShortcutReferenceActions({ items, platform }: { items: typeof shortcuts; platform: ShortcutPlatform }) {
   const [message, setMessage] = useState("");
+  const lines = items.map(({ label, key }) => `${label}: ${shortcutKeys(key, platform).join(" or ")}`);
+  if (items.some(({ requiresReportPreview }) => requiresReportPreview)) lines.push(reportShortcutScope);
+  if (items.some(({ key }) => sectionShortcutKeys.includes(key))) lines.push(reportSectionShortcutScope);
+  if (items.some(({ key }) => key === REPORT_READ_MATCH_SHORTCUT)) lines.push(readMatchShortcutHint(platform));
+  const text = lines.join("\n");
 
   async function copyShortcuts(button: HTMLButtonElement) {
     setMessage("");
-    const lines = items.map(({ label, key }) => `${label}: ${shortcutKeys(key, platform).join(" or ")}`);
-    if (items.some(({ requiresReportPreview }) => requiresReportPreview)) lines.push(reportShortcutScope);
-    if (items.some(({ key }) => sectionShortcutKeys.includes(key))) lines.push(reportSectionShortcutScope);
-    if (items.some(({ key }) => key === REPORT_READ_MATCH_SHORTCUT)) lines.push(readMatchShortcutHint(platform));
-    const text = lines.join("\n");
     const copied = await copyText(text, button).catch(() => false);
     if (button.isConnected) setMessage(copied ? "Available shortcuts copied." : "Could not copy available shortcuts.");
   }
@@ -94,6 +94,11 @@ function CopyAvailableShortcuts({ items, platform }: { items: typeof shortcuts; 
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" size="sm" variant="outline" onClick={(event) => void copyShortcuts(event.currentTarget)}>
         Copy available shortcuts
+      </Button>
+      <Button asChild size="sm" variant="outline">
+        <a href={`data:text/plain;charset=utf-8,${encodeURIComponent(text)}`} download="superartex-keyboard-shortcuts.txt">
+          Download available shortcuts
+        </a>
       </Button>
       <p role="status" className="text-muted-foreground text-xs">
         {message}
@@ -281,7 +286,7 @@ export function KeyboardShortcutsDialog({
             )}
           </div>
         )}
-        {shortcutsEnabled && <CopyAvailableShortcuts key={platform} items={availableShortcuts} platform={platform} />}
+        {shortcutsEnabled && <ShortcutReferenceActions key={platform} items={availableShortcuts} platform={platform} />}
       </DialogContent>
     </Dialog>
   );
