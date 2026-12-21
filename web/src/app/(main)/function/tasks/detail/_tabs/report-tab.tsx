@@ -50,6 +50,7 @@ type ReportSection = {
   normalizedLabel: string;
   level: number;
   sourceLevel: number;
+  parent: ReportSection | null;
 };
 type ReportBlock = {
   element: HTMLElement;
@@ -1553,20 +1554,29 @@ function ReportPreview({
     }
 
     const occurrences = new Map<string, number>();
+    const ancestors: ReportSection[] = [];
     const nextSections = visibleHeadings.map(({ heading, label }, index) => {
       const count = counts.get(label) ?? 0;
       const occurrence = (occurrences.get(label) ?? 0) + 1;
       occurrences.set(label, occurrence);
       const optionLabel = count > 1 ? `${label} (${occurrence} of ${count})` : label;
-      return {
+      const level = Number(heading.tagName.slice(1));
+      const sourceLevel = Number(heading.dataset?.markdownHeadingLevel ?? level);
+      while (ancestors.length && ancestors[ancestors.length - 1].sourceLevel >= sourceLevel) {
+        ancestors.pop();
+      }
+      const section: ReportSection = {
         id: `${occurrence}:${label}`,
         heading,
         label: optionLabel,
         index,
         normalizedLabel: normalizeSectionFilter(optionLabel),
-        level: Number(heading.tagName.slice(1)),
-        sourceLevel: Number(heading.dataset?.markdownHeadingLevel ?? heading.tagName.slice(1)),
+        level,
+        sourceLevel,
+        parent: ancestors.at(-1) ?? null,
       };
+      ancestors.push(section);
+      return section;
     });
     setOutline(nextSections);
     setSectionFilter("");
@@ -2682,9 +2692,12 @@ function ReportReadingProgress({
   const [targetPercentage, setTargetPercentage] = React.useState("");
   const [invalidPercentage, setInvalidPercentage] = React.useState(false);
   const sectionStartButton = React.useRef<HTMLButtonElement>(null);
+  const parentSectionButton = React.useRef<HTMLButtonElement>(null);
   const sectionLinkButton = React.useRef<HTMLButtonElement>(null);
   const percentageControls = React.useRef<HTMLDivElement>(null);
   const percentageInput = React.useRef<HTMLInputElement>(null);
+  const parentSection = currentSection?.parent;
+  const parentSectionLabelId = `${previewId}-parent-section`;
   const percentageId = `${previewId}-jump-percentage`;
   const percentageErrorId = `${percentageId}-error`;
 
@@ -2694,8 +2707,12 @@ function ReportReadingProgress({
     if (!container) return;
 
     const updateReadingSection = (section: ReportSection | null, progress: number | null = null) => {
-      const focused = sectionStartButton.current?.ownerDocument.activeElement;
-      if (!section && focused && (focused === sectionStartButton.current || focused === sectionLinkButton.current)) {
+      const focused = container.ownerDocument.activeElement;
+      if (
+        focused &&
+        ((!section && (focused === sectionStartButton.current || focused === sectionLinkButton.current)) ||
+          (!section?.parent && focused === parentSectionButton.current))
+      ) {
         container.focus({ preventScroll: true });
       }
       setCurrentSection(section);
@@ -2755,7 +2772,7 @@ function ReportReadingProgress({
   return (
     <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs">
       {currentSection && (
-        <div className="flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 sm:flex-1">
+        <div className={cn("flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1", !parentSection && "sm:flex-1")}>
           <p className="flex min-w-0 basis-full items-center gap-1 whitespace-nowrap sm:flex-1 sm:basis-32">
             <span className="shrink-0">Current section</span>{" "}
             <span
@@ -2780,7 +2797,7 @@ function ReportReadingProgress({
               </span>
             </label>
           )}
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <div className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1", parentSection && "basis-full")}>
             <Button
               ref={sectionStartButton}
               type="button"
@@ -2791,6 +2808,31 @@ function ReportReadingProgress({
             >
               Go to section start
             </Button>
+            {parentSection && (
+              <Button
+                ref={parentSectionButton}
+                type="button"
+                size="xs"
+                variant="outline"
+                className="min-w-0 max-w-full"
+                aria-label="Go to parent section"
+                aria-describedby={parentSectionLabelId}
+                aria-controls={previewId}
+                onClick={() => {
+                  if (sections?.[parentSection.index] === parentSection) onNavigateToSection(parentSection);
+                }}
+              >
+                Go to parent section
+                <span aria-hidden="true">·</span>
+                <span
+                  id={parentSectionLabelId}
+                  title={parentSection.label}
+                  className="min-w-0 max-w-32 truncate font-normal text-muted-foreground"
+                >
+                  {parentSection.label}
+                </span>
+              </Button>
+            )}
             <Button
               ref={sectionLinkButton}
               type="button"
