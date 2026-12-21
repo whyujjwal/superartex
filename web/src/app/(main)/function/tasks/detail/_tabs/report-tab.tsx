@@ -972,7 +972,7 @@ function TaskReport({ taskId, sectionNumber, onSectionLinkConsumed }: ReportTabP
                 onReadingMarkChange={changeReadingMark}
                 onCopySection={(text, trigger) => void copyReportText(text, "section text", trigger)}
                 onCopyOutline={(text, trigger, kind) => void copyReportText(text, kind, trigger)}
-                onDownloadOutline={(text) => downloadReportText(text, "plain text", `${reportFileStem}-outline`)}
+                onDownloadOutline={(text, kind) => downloadReportText(text, "plain text", `${reportFileStem}-${kind}`)}
                 onPrintOutline={(text) => printText(text, `${reportFileStem}-outline`)}
                 onCopySectionLink={(number, trigger) => void copyReportLink({ number, trigger })}
                 onDownloadSection={(text, sectionNumber) =>
@@ -1241,7 +1241,7 @@ function ReportPreview({
   onReadingMarkChange: (position: ReportReadingMark | null) => void;
   onCopySection: (text: string, trigger: HTMLButtonElement) => void;
   onCopyOutline: (text: string, trigger: HTMLButtonElement, kind: "outline" | "matching outline headings") => void;
-  onDownloadOutline: (text: string) => void;
+  onDownloadOutline: (text: string, kind: "outline" | "matching-outline") => void;
   onPrintOutline: (text: string) => void;
   onCopySectionLink: (number: number, trigger: HTMLButtonElement) => void;
   onDownloadSection: (text: string, sectionNumber: number) => void;
@@ -1997,19 +1997,30 @@ function ReportPreview({
               Copy report outline
             </Button>
             {filteredSections.length < sections.length && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={noSectionsMatch}
-                onClick={(event) =>
-                  onCopyOutline(getOutlineText(filteredSections), event.currentTarget, "matching outline headings")
-                }
-              >
-                Copy matching outline headings
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={noSectionsMatch}
+                  onClick={(event) =>
+                    onCopyOutline(getOutlineText(filteredSections), event.currentTarget, "matching outline headings")
+                  }
+                >
+                  Copy matching outline headings
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={noSectionsMatch}
+                  onClick={() => onDownloadOutline(getOutlineText(filteredSections), "matching-outline")}
+                >
+                  Download matching outline headings
+                </Button>
+              </>
             )}
-            <Button type="button" size="sm" variant="outline" onClick={() => onDownloadOutline(getOutlineText())}>
+            <Button type="button" size="sm" variant="outline" onClick={() => onDownloadOutline(getOutlineText(), "outline")}>
               Download report outline
             </Button>
             <Button type="button" size="sm" variant="outline" onClick={() => onPrintOutline(getOutlineText())}>
