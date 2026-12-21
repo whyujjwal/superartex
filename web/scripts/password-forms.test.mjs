@@ -1217,7 +1217,7 @@ test("expanding the Terms keeps the reader and requires reaching the bottom to a
   assert.deepEqual(form.calls, []);
 });
 
-test("jumping to a Terms article focuses the heading and leaves agreement locked until the bottom is reached", async () => {
+test("Terms shows the article at the reading position without changing the selected jump or consent", async () => {
   const form = fixture({ login: true, authStatus: async () => ({ initialized: true }) });
   form.render();
   await setImmediate();
@@ -1232,8 +1232,13 @@ test("jumping to a Terms article focuses the heading and leaves agreement locked
   const focused = [];
   const handlers = new Map();
   const articlePositions = { 2: 300, 8: 870 };
+  const headings = Object.entries(articlePositions).map(([number, position]) => ({
+    id: `login-terms-text-article-${number}`,
+    getBoundingClientRect: () => ({ top: 101 + position - scrollBox.scrollTop }),
+    focus: ({ preventScroll }) => focused.push({ number: Number(number), preventScroll }),
+  }));
   const scrollBox = {
-    children: [],
+    children: headings.map((firstElementChild) => ({ firstElementChild })),
     clientHeight: 200,
     clientTop: 1,
     scrollHeight: 1_000,
@@ -1241,39 +1246,44 @@ test("jumping to a Terms article focuses the heading and leaves agreement locked
     addEventListener: (event, callback) => handlers.set(event, callback),
     removeEventListener: (event) => handlers.delete(event),
     getBoundingClientRect: () => ({ top: 100 }),
-    querySelector(selector) {
-      const number = Number(selector.replace("#login-terms-text-article-", ""));
-      const position = articlePositions[number];
-      if (position === undefined) return null;
-      return {
-        getBoundingClientRect: () => ({ top: 101 + position - this.scrollTop }),
-        focus: ({ preventScroll }) => focused.push({ number, preventScroll }),
-      };
-    },
+    querySelector: (selector) => headings.find(({ id }) => `#${id}` === selector) ?? null,
   };
   const unmountTerms = form.byId("login-terms-text").ref(scrollBox);
+  const currentArticle = () => form.byId("login-terms-current-article").children;
 
+  assert.equal(currentArticle(), "Introduction");
   assert.equal(go().disabled, true);
   assert.equal(articleSelect()["aria-controls"], "login-terms-text");
   articleSelect().onChange({ currentTarget: { value: "2" } });
   assert.equal(go().disabled, false);
   assert.equal(scrollBox.scrollTop, 0);
   go().onClick();
+  handlers.get("scroll")();
   assert.equal(scrollBox.scrollTop, 300);
+  assert.equal(currentArticle(), "Article 2 · Permitted Scope of Use");
   assert.deepEqual(focused, [{ number: 2, preventScroll: true }]);
 
   articleSelect().onChange({ currentTarget: { value: "8" } });
+  assert.equal(currentArticle(), "Article 2 · Permitted Scope of Use");
   go().onClick();
   handlers.get("scroll")();
   assert.ok(scrollBox.scrollTop > 600 && scrollBox.scrollTop < 792);
   assert.deepEqual(focused.at(-1), { number: 8, preventScroll: true });
+  assert.equal(currentArticle(), "Article 8 · Changes to the Terms and Final Interpretation");
   assert.equal(agree().disabled, true);
-  scrollBox.scrollTop = 800;
+  scrollBox.clientHeight = 300;
+  scrollBox.scrollTop = 700;
+  form.resize();
+  assert.equal(scrollBox.scrollTop, 690);
+  assert.equal(currentArticle(), "Article 8 · Changes to the Terms and Final Interpretation");
+  assert.equal(agree().disabled, true);
+  scrollBox.scrollTop = 700;
   handlers.get("scroll")();
   assert.equal(agree().disabled, false);
 
   unmountTerms();
   form.byId("agree-terms-link").onClick();
+  assert.equal(currentArticle(), "Introduction");
   assert.equal(articleSelect().value, "");
   assert.equal(go().disabled, true);
   assert.equal(agree().disabled, true);

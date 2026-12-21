@@ -40,6 +40,8 @@ const TERMS_VERSION = "Version v1.1 · Effective 2026-10-11";
 const TERMS_TEXT_SIZE_KEY = "superartex_terms_text_size";
 const TERMS_LARGE_TEXT_KEY = "superartex_terms_large_text";
 const TERMS_TEXT_ID = "login-terms-text";
+const TERMS_ARTICLE_ID_PREFIX = `${TERMS_TEXT_ID}-article-`;
+const TERMS_CURRENT_ARTICLE_ID = "login-terms-current-article";
 const TERMS_TEXT_SIZE_ID = "login-terms-text-size";
 const TERMS_FIND_ID = "login-terms-find";
 const TERMS_FIND_ALL_HIGHLIGHT = "superartex-terms-matches";
@@ -113,7 +115,7 @@ function findTermsMatches(terms: HTMLElement | null, query: string): Range[] {
 function TermsArticleHeading({ number, warning }: { number: number; warning?: boolean }) {
   return (
     <h4
-      id={`${TERMS_TEXT_ID}-article-${number}`}
+      id={`${TERMS_ARTICLE_ID_PREFIX}${number}`}
       tabIndex={-1}
       className={cn(
         "flex items-center gap-2 font-medium focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2",
@@ -150,6 +152,7 @@ export default function LoginPage() {
   const [termsTextSize, setTermsTextSize] = useState<TermsTextSize>("standard");
   const [readToEnd, setReadToEnd] = useState(false);
   const [termsScrollProgress, setTermsScrollProgress] = useState(0);
+  const [currentTermsArticle, setCurrentTermsArticle] = useState(0);
   const [selectedTermsArticle, setSelectedTermsArticle] = useState(0);
   const [termsActionStatus, setTermsActionStatus] = useState("");
   const [termsFindOpen, setTermsFindOpen] = useState(false);
@@ -170,6 +173,7 @@ export default function LoginPage() {
   const cooldownDeadline = cooldown?.deadline;
   const secondsLeft = cooldown?.seconds ?? 0;
   const canClearPassword = !loading && password.length > 0;
+  const currentTermsArticleLabel = TERMS_ARTICLES[currentTermsArticle - 1] ?? "Introduction";
 
   function clearPassword() {
     if (!canClearPassword) return;
@@ -187,21 +191,56 @@ export default function LoginPage() {
     termsBodyRef.current = terms;
     if (!terms) return;
 
+    const children = Array.from(terms.children);
+    const headings = children.flatMap(({ firstElementChild: heading }) =>
+      heading?.id.startsWith(TERMS_ARTICLE_ID_PREFIX) ? [heading] : [],
+    );
+    let previousRange: number | undefined;
+    let reachedEnd = false;
+
     const updateProgress = () => {
       if (termsPrintCleanup.current) return;
       const range = terms.scrollHeight - terms.clientHeight;
+      if (
+        previousRange !== undefined &&
+        range !== previousRange &&
+        range > TERMS_END_TOLERANCE &&
+        !reachedEnd &&
+        range - terms.scrollTop <= TERMS_END_TOLERANCE
+      ) {
+        // A reflow can clamp the scroll position to the new bottom after a reading jump.
+        scrollTermsTo(terms, terms.scrollTop, false);
+      }
+      previousRange = range;
+
       const top = Math.max(0, terms.scrollTop);
       // A zoomed scroll offset can be fractional even though the height measurements are rounded.
       const atEnd = range <= 0 || (top > 0 && range - top <= 1);
       setTermsScrollProgress(atEnd ? 100 : Math.floor((top / range) * 100));
+
+      let currentArticle = 0;
+      if (top > 0 && headings.length) {
+        const readingLine = terms.getBoundingClientRect().top + terms.clientTop + TERMS_END_TOLERANCE;
+        // The final heading may never reach the reading line, even after a jump to the final article.
+        const heading =
+          range - top <= TERMS_END_TOLERANCE + 2
+            ? headings.at(-1)
+            : headings.findLast((candidate) => candidate.getBoundingClientRect().top <= readingLine);
+        if (heading) currentArticle = Number(heading.id.slice(TERMS_ARTICLE_ID_PREFIX.length));
+      }
+      setCurrentTermsArticle(currentArticle);
+
       // Reaching the bottom unlocks agreement even after the reader scrolls back up.
-      if (terms.scrollTop + terms.clientHeight >= terms.scrollHeight - TERMS_END_TOLERANCE) setReadToEnd(true);
+      if (!reachedEnd && range - terms.scrollTop <= TERMS_END_TOLERANCE) {
+        reachedEnd = true;
+        setReadToEnd(true);
+      }
     };
 
     terms.addEventListener("scroll", updateProgress, { passive: true });
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateProgress);
     observer?.observe(terms);
-    for (const child of terms.children) observer?.observe(child);
+    for (const child of children) observer?.observe(child);
     updateProgress();
 
     return () => {
@@ -226,7 +265,7 @@ export default function LoginPage() {
   }
 
   function selectedTermsHeading() {
-    return termsBodyRef.current?.querySelector<HTMLElement>(`#${TERMS_TEXT_ID}-article-${selectedTermsArticle}`);
+    return termsBodyRef.current?.querySelector<HTMLElement>(`#${TERMS_ARTICLE_ID_PREFIX}${selectedTermsArticle}`);
   }
 
   function jumpToTermsArticle() {
@@ -641,6 +680,7 @@ export default function LoginPage() {
               onClick={() => {
                 setReadToEnd(false);
                 setTermsScrollProgress(0);
+                setCurrentTermsArticle(0);
                 setSelectedTermsArticle(0);
                 setTermsTextSize(readTermsTextSize());
                 setTermsExpanded(false);
@@ -695,7 +735,7 @@ export default function LoginPage() {
           onEscapeKeyDown={handleTermsFindEscape}
           onKeyDown={handleTermsFindShortcut}
           className={cn(
-            "grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 transition-none sm:max-w-2xl",
+            "grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 transition-none sm:max-w-2xl",
             termsExpanded && "h-dvh max-h-dvh max-w-none grid-rows-[auto_minmax(6rem,1fr)_auto] rounded-none sm:max-w-4xl",
           )}
           onOpenAutoFocus={(event) => {
@@ -967,9 +1007,17 @@ export default function LoginPage() {
           <DialogFooter className="mx-0 mb-0 flex-col items-stretch gap-2 rounded-b-xl px-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <div className="min-w-0 basis-full space-y-1.5">
               <div className="flex items-center gap-2 text-muted-foreground text-xs">
+                <span
+                  id={TERMS_CURRENT_ARTICLE_ID}
+                  className="min-w-0 flex-1 truncate text-foreground"
+                  title={currentTermsArticleLabel}
+                >
+                  {currentTermsArticleLabel}
+                </span>
                 <progress
                   aria-label="Terms scroll progress"
-                  className="h-2 min-w-0 flex-1 accent-primary"
+                  aria-describedby={TERMS_CURRENT_ARTICLE_ID}
+                  className="h-2 w-14 shrink-0 accent-primary sm:w-24"
                   value={termsScrollProgress}
                   max={100}
                 />
