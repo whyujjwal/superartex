@@ -358,6 +358,7 @@ export function ReportFind({
   const sectionMatchJump = React.useRef<HTMLDetailsElement>(null);
   const [query, setQuery] = React.useState("");
   const [findOptions, setFindOptions] = React.useState(defaultFindOptions);
+  const [findOptionsExpanded, setFindOptionsExpanded] = React.useState(true);
   const [rememberFindOptions, setRememberFindOptions] = React.useState(false);
   const [findScope, setFindScope] = React.useState<FindScope>("report");
   const [{ matches, matchNumber, invalidMatchNumber }, setResults] = React.useState(emptyResults);
@@ -669,106 +670,125 @@ export function ReportFind({
         <Button type="button" size="sm" variant="outline" disabled={!query} onClick={clearSearch}>
           Clear search
         </Button>
-        <Toggle
-          size="sm"
-          variant="outline"
-          aria-controls={previewId}
-          pressed={matchCase}
-          onPressedChange={(next) => changeFindOptions({ matchCase: next })}
+        <details
+          className="min-w-0 basis-full"
+          open={findOptionsExpanded}
+          onToggle={(event) => setFindOptionsExpanded(event.currentTarget.open)}
         >
-          Match case
-        </Toggle>
-        <Toggle
-          size="sm"
-          variant="outline"
-          aria-controls={previewId}
-          title="Ignore accents on Latin letters"
-          pressed={ignoreAccents}
-          onPressedChange={(next) => changeFindOptions({ ignoreAccents: next })}
-        >
-          Ignore accents
-        </Toggle>
-        <Toggle
-          size="sm"
-          variant="outline"
-          aria-controls={previewId}
-          pressed={wholeWords}
-          onPressedChange={(next) => changeFindOptions({ wholeWords: next })}
-        >
-          Whole words
-        </Toggle>
-        <Toggle
-          size="sm"
-          variant="outline"
-          aria-controls={previewId}
-          pressed={headingsOnly}
-          onPressedChange={(next) => changeFindOptions({ headingsOnly: next })}
-        >
-          Headings only
-        </Toggle>
-        <Toggle
-          size="sm"
-          variant="outline"
-          aria-controls={previewId}
-          pressed={skipHiddenCode}
-          aria-disabled={hideCodeBlocks}
-          onPressedChange={(next) => {
-            if (!hideCodeBlocks) changeFindOptions({ skipCodeBlocks: next });
-          }}
-        >
-          Skip code blocks
-        </Toggle>
-        <Toggle
-          size="sm"
-          variant="outline"
-          aria-controls={previewId}
-          pressed={sectionStart !== undefined}
-          disabled={!selectedHeading}
-          onPressedChange={(next) => setFindScope(next && selectedHeading ? "section" : "report")}
-        >
-          Selected section only
-        </Toggle>
-        {selectedBlock && (
-          <Toggle
-            size="sm"
-            variant="outline"
-            aria-controls={previewId}
-            pressed={blockStart !== undefined}
-            onPressedChange={(next) => setFindScope(next ? "block" : "report")}
-          >
-            Selected block only
-          </Toggle>
-        )}
-        <Toggle
-          size="sm"
-          variant="outline"
-          aria-controls={previewId}
-          pressed={highlightAll}
-          onPressedChange={(next) => changeFindOptions({ highlightAll: next })}
-        >
-          Highlight all matches
-        </Toggle>
-        <Toggle
-          size="sm"
-          variant="outline"
-          aria-controls={previewId}
-          pressed={keepReadingPosition}
-          onPressedChange={(next) => changeFindOptions({ keepReadingPosition: next })}
-        >
-          Keep reading position while searching
-        </Toggle>
-        <Toggle
-          size="sm"
-          variant="outline"
-          aria-controls={previewId}
-          pressed={wrapNavigation}
-          onPressedChange={(next) => changeFindOptions({ wrapNavigation: next })}
-        >
-          Wrap match navigation
-        </Toggle>
-        <Toggle size="sm" variant="outline" pressed={rememberFindOptions} onPressedChange={changeRememberFindOptions}>
-          Remember Find options
-        </Toggle>
+          <summary className="cursor-pointer font-medium text-sm focus-visible:outline-2 focus-visible:outline-ring">
+            Find options
+            {!findOptionsExpanded && hasCustomOptions && (
+              <span className="ms-2 font-normal text-muted-foreground">Custom options applied</span>
+            )}
+          </summary>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              pressed={matchCase}
+              onPressedChange={(next) => changeFindOptions({ matchCase: next })}
+            >
+              Match case
+            </Toggle>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              title="Ignore accents on Latin letters"
+              pressed={ignoreAccents}
+              onPressedChange={(next) => changeFindOptions({ ignoreAccents: next })}
+            >
+              Ignore accents
+            </Toggle>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              pressed={wholeWords}
+              onPressedChange={(next) => changeFindOptions({ wholeWords: next })}
+            >
+              Whole words
+            </Toggle>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              pressed={headingsOnly}
+              onPressedChange={(next) => changeFindOptions({ headingsOnly: next })}
+            >
+              Headings only
+            </Toggle>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              pressed={skipHiddenCode}
+              aria-disabled={hideCodeBlocks}
+              onPressedChange={(next) => {
+                if (!hideCodeBlocks) changeFindOptions({ skipCodeBlocks: next });
+              }}
+            >
+              Skip code blocks
+            </Toggle>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              pressed={sectionStart !== undefined}
+              disabled={!selectedHeading}
+              onPressedChange={(next) => setFindScope(next && selectedHeading ? "section" : "report")}
+            >
+              Selected section only
+            </Toggle>
+            {selectedBlock && (
+              <Toggle
+                size="sm"
+                variant="outline"
+                aria-controls={previewId}
+                pressed={blockStart !== undefined}
+                onPressedChange={(next) => setFindScope(next ? "block" : "report")}
+              >
+                Selected block only
+              </Toggle>
+            )}
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              pressed={highlightAll}
+              onPressedChange={(next) => changeFindOptions({ highlightAll: next })}
+            >
+              Highlight all matches
+            </Toggle>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              pressed={keepReadingPosition}
+              onPressedChange={(next) => changeFindOptions({ keepReadingPosition: next })}
+            >
+              Keep reading position while searching
+            </Toggle>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              pressed={wrapNavigation}
+              onPressedChange={(next) => changeFindOptions({ wrapNavigation: next })}
+            >
+              Wrap match navigation
+            </Toggle>
+            <Toggle
+              size="sm"
+              variant="outline"
+              pressed={rememberFindOptions}
+              onPressedChange={changeRememberFindOptions}
+            >
+              Remember Find options
+            </Toggle>
+          </div>
+        </details>
         <Button
           type="button"
           size="sm"
