@@ -491,34 +491,45 @@ test("the reminder menu offers lead times up to 30 minutes and follows another t
   assert.equal(readReminderSummary(first), "1 minute before");
 });
 
-test("the five-minute snooze preference syncs independently of reminder lead and survives blocked writes", () => {
+test("snooze choices sync independently of reminder lead and survive blocked writes", () => {
   const expiry = new Date(start + 20 * minute);
   const stored = new Map([[reminderKey, "15"]]);
   const first = mount(expiry, true, stored);
   const second = mount(expiry, true, stored);
-  const checkbox = (label) => label.reminderMenu().children[1].props.children.props.children[1].props;
+  const controls = (label) => label.reminderMenu().children[1].props.children.props.children;
+  const group = (label) => controls(label)[2].props;
 
-  assert.equal(checkbox(first).children, "Snooze for 5 minutes when available");
-  assert.equal(checkbox(first).checked, false);
-  checkbox(first).onCheckedChange(true);
-  assert.equal(checkbox(first).checked, true);
+  assert.equal(group(first)["aria-labelledby"], controls(first)[1].props.id);
+  assert.deepEqual(
+    Array.from(group(first).children, (option) => option.props.value),
+    ["1", "5", "final-minute"],
+  );
+  assert.equal(group(first).value, "1");
+  group(first).onValueChange("5");
+  assert.equal(group(first).value, "5");
   assert.equal(stored.get(snoozeKey), "5");
-  assert.equal(stored.get(reminderKey), "15");
 
   second.storageChanged(snoozeKey, {});
-  assert.equal(checkbox(second).checked, false);
+  assert.equal(group(second).value, "1");
   second.storageChanged(snoozeKey);
-  assert.equal(checkbox(second).checked, true);
+  assert.equal(group(second).value, "5");
+  group(first).onValueChange("final-minute");
+  second.storageChanged(snoozeKey);
+  assert.equal(group(second).value, "final-minute");
+  assert.equal(group(mount(expiry, true, stored)).value, "final-minute");
+  assert.equal(stored.get(reminderKey), "15");
 
+  group(first).onValueChange("unknown");
+  assert.equal(group(first).value, "final-minute");
   first.blockSnoozeWrite();
-  checkbox(first).onCheckedChange(false);
+  group(first).onValueChange("1");
   first.reopen();
-  assert.equal(checkbox(first).checked, false);
-  assert.equal(stored.get(snoozeKey), "5");
+  assert.equal(group(first).value, "1");
+  assert.equal(stored.get(snoozeKey), "final-minute");
   first.storageChanged(reminderKey);
-  assert.equal(checkbox(first).checked, false);
+  assert.equal(group(first).value, "1");
   first.storageChanged(snoozeKey);
-  assert.equal(checkbox(first).checked, true);
+  assert.equal(group(first).value, "final-minute");
 });
 
 test("the reminder menu shows a tab-only pause without changing saved reminder choices", () => {

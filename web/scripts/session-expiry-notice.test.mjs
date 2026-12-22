@@ -560,6 +560,41 @@ test("the five-minute snooze leaves one minute before expiry or falls back to a 
   assert.equal(late.notices[1].options.action?.label, "Snooze 1 minute");
 });
 
+test("final-minute snoozing returns once at the expiry deadline minus one minute", () => {
+  const expiry = now + 10 * minute;
+  const fixture = mount({ expiry, reminderMinutes: "15", snoozeMinutes: "final-minute" });
+  assert.equal(fixture.notices[0].options.action.label, "Snooze until the final minute");
+  assert.equal(fixture.clickSnooze().defaultPrevented, false);
+  assert.equal(fixture.pendingSnooze().until, expiry - minute);
+
+  fixture.changeSnooze("5");
+  fixture.advance(expiry - minute - 1);
+  assert.equal(fixture.notices.length, 1);
+  fixture.advance(expiry - minute);
+  assert.equal(fixture.notices.length, 2);
+  assert.equal(fixture.pendingSnooze(), null);
+  assert.equal(fixture.notices[1].options.action, undefined);
+  assert.equal(fixture.notices[1].options.cancel.label, "Pause until reload");
+  assert.equal(fixture.clickSnooze(0).defaultPrevented, true);
+  fixture.restore();
+  fixture.advance(expiry - 1);
+  assert.equal(fixture.notices.length, 2);
+  assert.equal(fixture.pendingSnooze(), null);
+  fixture.advance(expiry);
+  assert.deepEqual(fixture.dismissals, [2]);
+});
+
+test("the final-minute option disappears when there is less than a minute to defer", () => {
+  const expiry = now + 5 * minute;
+  const fixture = mount({ expiry, snoozeMinutes: "final-minute" });
+  fixture.advance(expiry - 2 * minute);
+  assert.equal(fixture.notices[0].options.action.label, "Snooze until the final minute");
+  fixture.advance(expiry - 2 * minute + 1);
+  assert.equal(fixture.notices.length, 1);
+  assert.equal(fixture.notices[0].options.action, undefined);
+  assert.equal(fixture.notices[0].options.cancel.label, "Pause until reload");
+});
+
 test("an open warning updates snooze choices in place and preserves nearby focus", () => {
   const fixture = mount({ expiry: now + 8 * minute, reminderMinutes: "15", snoozeMinutes: "5" });
   const warning = fixture.notices[0];

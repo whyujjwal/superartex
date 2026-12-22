@@ -22,13 +22,19 @@ const WARNING_TITLE = "Your sign-in will expire soon";
 const WARNING_DESCRIPTION = "Finish any unsaved changes before signing in again.";
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
-type SnoozeMinutes = ReturnType<typeof getSessionExpirySnooze>;
+type SnoozeOption = ReturnType<typeof getSessionExpirySnooze>;
 
-function snoozeThreshold(minutes: SnoozeMinutes) {
-  return (Number(minutes) + 1) * MINUTE_MS;
+const SNOOZE_ACTION_LABELS: Record<SnoozeOption, string> = {
+  "1": "Snooze 1 minute",
+  "5": "Snooze 5 minutes",
+  "final-minute": "Snooze until the final minute",
+};
+
+function snoozeThreshold(option: SnoozeOption) {
+  return (option === "5" ? 6 : 2) * MINUTE_MS;
 }
 
-function getAvailableSnooze(remaining: number, preferred: SnoozeMinutes): SnoozeMinutes | undefined {
+function getAvailableSnooze(remaining: number, preferred: SnoozeOption): SnoozeOption | undefined {
   if (remaining >= snoozeThreshold(preferred)) return preferred;
   if (remaining >= snoozeThreshold("1")) return "1";
 }
@@ -49,8 +55,8 @@ export function SessionExpiryNotice() {
     let pendingSnooze: PendingSessionExpirySnooze | null = null;
     let reopenDismissedWarning: (() => void) | null = null;
     let warningId: ReturnType<typeof toast.warning> | undefined;
-    let warningPreference: SnoozeMinutes | undefined;
-    let warningSnooze: SnoozeMinutes | undefined;
+    let warningPreference: SnoozeOption | undefined;
+    let warningSnooze: SnoozeOption | undefined;
     let timer: number | undefined;
 
     function clearDismissedWarning() {
@@ -87,7 +93,7 @@ export function SessionExpiryNotice() {
       setPendingSessionExpirySnooze(pending);
     }
 
-    function showWarning(shownSnooze: SnoozeMinutes | undefined, preferred: SnoozeMinutes) {
+    function showWarning(shownSnooze: SnoozeOption | undefined, preferred: SnoozeOption) {
       if (warningId !== undefined && warningSnooze && !shownSnooze) focusWarningCloseButton();
       warningPreference = preferred;
       warningSnooze = shownSnooze;
@@ -128,7 +134,7 @@ export function SessionExpiryNotice() {
         },
         action: shownSnooze
           ? {
-              label: shownSnooze === "5" ? "Snooze 5 minutes" : "Snooze 1 minute",
+              label: SNOOZE_ACTION_LABELS[shownSnooze],
               onClick(event) {
                 if (event.defaultPrevented) return;
                 if (
@@ -152,7 +158,9 @@ export function SessionExpiryNotice() {
                 // Sonner closes the current warning after a successful action.
                 warningId = undefined;
                 warned = false;
-                snoozeWarning(now + Number(shownSnooze) * MINUTE_MS);
+                snoozeWarning(
+                  shownSnooze === "final-minute" ? expiry - MINUTE_MS : now + Number(shownSnooze) * MINUTE_MS,
+                );
                 checkExpiry();
               },
             }

@@ -27,11 +27,18 @@ import {
   onSessionExpiryReminderChange,
   type PendingSessionExpirySnooze,
   SESSION_EXPIRY_REMINDER_OPTIONS,
+  SESSION_EXPIRY_SNOOZE_OPTIONS,
   setSessionExpiryReminder,
   setSessionExpiryReminderPaused,
   setSessionExpirySnooze,
 } from "@/lib/session-expiry-reminder.client";
 import { copyText } from "@/lib/utils";
+
+const SNOOZE_OPTION_LABELS = {
+  "1": "1 minute",
+  "5": "5 minutes when available",
+  "final-minute": "Until the final minute",
+} satisfies Record<(typeof SESSION_EXPIRY_SNOOZE_OPTIONS)[number], string>;
 
 const SECOND_MS = 1_000;
 const MINUTE_MS = 60_000;
@@ -100,6 +107,7 @@ function moveFocusFromTimeAction(control: HTMLDivElement | null, attribute: stri
 
 export function SessionExpiryLabel() {
   const reminderSummaryId = useId();
+  const snoozeDurationId = `${reminderSummaryId}-snooze-duration`;
   const signInDetailsId = useId();
   const expiryId = `${signInDetailsId}-expiry`;
   const timeLeftId = `${signInDetailsId}-remaining`;
@@ -120,13 +128,13 @@ export function SessionExpiryLabel() {
   const timeHidden = savedTimeHidden || tabTimeHidden;
   const [reminder, setReminder] = useState<ReturnType<typeof getSessionExpiryReminder>>(DEFAULT_SESSION_EXPIRY_REMINDER);
   const [reminderPaused, setReminderPaused] = useState(false);
-  const [useLongSnooze, setUseLongSnooze] = useState(false);
+  const [snoozePreference, setSnoozePreference] = useState<ReturnType<typeof getSessionExpirySnooze>>("1");
 
   useEffect(() => {
     function refreshReminder() {
       setReminder(getSessionExpiryReminder());
       setReminderPaused(isSessionExpiryReminderPaused());
-      setUseLongSnooze(getSessionExpirySnooze() === "5");
+      setSnoozePreference(getSessionExpirySnooze());
     }
 
     const unsubscribe = onSessionExpiryReminderChange(refreshReminder);
@@ -451,13 +459,18 @@ export function SessionExpiryLabel() {
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
-            <DropdownMenuCheckboxItem
-              checked={useLongSnooze}
-              onCheckedChange={(checked) => setSessionExpirySnooze(checked ? "5" : "1")}
-              onSelect={(event) => event.preventDefault()}
+            <DropdownMenuLabel id={snoozeDurationId}>Snooze duration</DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              aria-labelledby={snoozeDurationId}
+              value={snoozePreference}
+              onValueChange={setSessionExpirySnooze}
             >
-              Snooze for 5 minutes when available
-            </DropdownMenuCheckboxItem>
+              {SESSION_EXPIRY_SNOOZE_OPTIONS.map((option) => (
+                <DropdownMenuRadioItem key={option} value={option} onSelect={(event) => event.preventDefault()}>
+                  {SNOOZE_OPTION_LABELS[option]}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
             <DropdownMenuCheckboxItem
               aria-description="Applies only to this tab."
               checked={reminderPaused}
