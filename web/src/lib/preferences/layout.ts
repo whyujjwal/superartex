@@ -19,6 +19,7 @@ export type SidebarCollapsible = (typeof SIDEBAR_COLLAPSIBLE_VALUES)[number];
 export const CONTENT_LAYOUT_OPTIONS = [
   { label: "Centered", value: "centered" },
   { label: "Full Width", value: "full-width" },
+  { label: "Narrow", value: "narrow" },
 ] as const;
 export const CONTENT_LAYOUT_VALUES = CONTENT_LAYOUT_OPTIONS.map((v) => v.value);
 export type ContentLayout = (typeof CONTENT_LAYOUT_VALUES)[number];

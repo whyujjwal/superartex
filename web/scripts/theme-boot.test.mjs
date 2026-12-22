@@ -59,7 +59,8 @@ test("a malformed preset cookie falls back without discarding saved dark mode or
   assert.equal(colorScheme, "dark");
 });
 
-test("obsolete layout and font preferences revert to their defaults on load", () => {
+test("supported layout preferences apply before hydration and obsolete preferences use defaults", () => {
+  assert.equal(loadAppearance("content_layout=narrow").attributes["data-content-layout"], "narrow");
   const { attributes } = loadAppearance("content_layout=old-layout; font=old-font; navbar_style=scroll");
 
   assert.equal(attributes["data-content-layout"], "full-width");

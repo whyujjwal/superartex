@@ -1639,6 +1639,9 @@ export function LayoutControls() {
                 <ToggleGroupItem value="full-width" aria-label="Toggle full-width">
                   Full Width
                 </ToggleGroupItem>
+                <ToggleGroupItem value="narrow" aria-label="Toggle narrow">
+                  Narrow
+                </ToggleGroupItem>
               </ToggleGroup>
             </div>
 

@@ -1,6 +1,6 @@
-import type { FocusOutline, MotionPreference, UiScale } from "./layout";
+import type { ContentLayout, FocusOutline, MotionPreference, UiScale } from "./layout";
 
-export function applyContentLayout(value: "centered" | "full-width") {
+export function applyContentLayout(value: ContentLayout) {
   const root = document.documentElement;
   root.setAttribute("data-content-layout", value);
 }

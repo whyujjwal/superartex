@@ -116,9 +116,10 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
         id="main-content"
         tabIndex={-1}
         className={cn(
-          "[html[data-content-layout=centered]_&>*]:mx-auto",
-          "[html[data-content-layout=centered]_&>*]:w-full",
+          "[html:is([data-content-layout=centered],[data-content-layout=narrow])_&>*]:mx-auto",
+          "[html:is([data-content-layout=centered],[data-content-layout=narrow])_&>*]:w-full",
           "[html[data-content-layout=centered]_&>*]:max-w-screen-2xl",
+          "[html[data-content-layout=narrow]_&>*]:max-w-5xl",
           "peer-data-[variant=inset]:border",
           "[--dashboard-header-height:--spacing(14)]",
           "min-w-0 overflow-x-clip",
