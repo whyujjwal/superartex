@@ -10,6 +10,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 import { Settings, X } from "lucide-react";
@@ -181,6 +182,45 @@ function getSavedReviewNotice(review: ImportReview | null, stored: StoredAppeara
   return "";
 }
 
+// Keep these media queries aligned with the Appearance rules in globals.css.
+const systemPreferenceDescriptions = {
+  motion: {
+    query: "(prefers-reduced-motion: reduce)",
+    active: "System motion reduction is on.",
+    inactive: "System motion reduction is off.",
+  },
+  focus_outline: {
+    query: "(prefers-contrast: more), (forced-colors: active)",
+    active: "Using a strong outline for system contrast.",
+    inactive: "Using the standard outline.",
+  },
+} as const;
+
+type SystemPreferenceKey = keyof typeof systemPreferenceDescriptions;
+
+function SystemPreferenceDescription({ id, setting }: { id: string; setting: SystemPreferenceKey }) {
+  const { query, active, inactive } = systemPreferenceDescriptions[setting];
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      const media = window.matchMedia(query);
+      media.addEventListener("change", onChange);
+      return () => media.removeEventListener("change", onChange);
+    },
+    [query],
+  );
+  const matches = useSyncExternalStore(
+    subscribe,
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
+
+  return (
+    <p id={id} aria-live="polite" className="text-muted-foreground text-xs">
+      {matches ? active : inactive}
+    </p>
+  );
+}
+
 export function LayoutControls() {
   const appearance = usePreferencesStore(
     useShallow((state) => ({
@@ -220,6 +260,8 @@ export function LayoutControls() {
   const setMotion = usePreferencesStore((s) => s.setMotion);
   const setFocusOutline = usePreferencesStore((s) => s.setFocusOutline);
   const appearanceId = useId();
+  const systemMotionDescriptionId = motion === "system" ? `${appearanceId}-motion-system` : undefined;
+  const systemFocusDescriptionId = focusOutline === "system" ? `${appearanceId}-focus-outline-system` : undefined;
   const appearanceOpen = useRef(false);
   const importInput = useRef<HTMLInputElement>(null);
   const backupsHeading = useRef<HTMLHeadingElement>(null);
@@ -648,6 +690,9 @@ export function LayoutControls() {
     comparedAppearance && appearance[key] !== comparedAppearance[key]
       ? `${appearanceId}-${key}-saved-value`
       : undefined;
+
+  const getSettingDescriptionIds = (key: SystemPreferenceKey, systemDescriptionId?: string) =>
+    [getSavedValueDescriptionId(key), systemDescriptionId].filter(Boolean).join(" ") || undefined;
 
   const renderSettingHeading = (key: PreferenceKey, labelId: string, controlId?: string) => {
     const savedValueDescriptionId = getSavedValueDescriptionId(key);
@@ -1416,7 +1461,7 @@ export function LayoutControls() {
               {renderSettingHeading("motion", `${appearanceId}-motion-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-motion-label`}
-                aria-describedby={getSavedValueDescriptionId("motion")}
+                aria-describedby={getSettingDescriptionIds("motion", systemMotionDescriptionId)}
                 size="sm"
                 spacing={0}
                 variant="outline"
@@ -1430,13 +1475,16 @@ export function LayoutControls() {
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
+              {systemMotionDescriptionId && (
+                <SystemPreferenceDescription id={systemMotionDescriptionId} setting="motion" />
+              )}
             </div>
 
             <div className="space-y-1" data-appearance-setting="focus_outline" hidden={!matchesFilter("focus_outline")}>
               {renderSettingHeading("focus_outline", `${appearanceId}-focus-outline-label`)}
               <ToggleGroup
                 aria-labelledby={`${appearanceId}-focus-outline-label`}
-                aria-describedby={getSavedValueDescriptionId("focus_outline")}
+                aria-describedby={getSettingDescriptionIds("focus_outline", systemFocusDescriptionId)}
                 size="sm"
                 spacing={0}
                 variant="outline"
@@ -1450,6 +1498,9 @@ export function LayoutControls() {
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
+              {systemFocusDescriptionId && (
+                <SystemPreferenceDescription id={systemFocusDescriptionId} setting="focus_outline" />
+              )}
             </div>
 
             <div className="space-y-1" data-appearance-setting="theme_mode" hidden={!matchesFilter("theme_mode")}>
