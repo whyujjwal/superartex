@@ -27,6 +27,7 @@ function createSession(mock = false, protocol = "http:") {
   const cookieWrites = [];
   let removals = 0;
   let readsBlocked = false;
+  let removalsBlocked = false;
   const localStorage = {
     getItem(name) {
       if (readsBlocked) throw new Error("synthetic account storage unavailable");
@@ -34,6 +35,7 @@ function createSession(mock = false, protocol = "http:") {
     },
     setItem: (name, value) => values.set(name, value),
     removeItem(name) {
+      if (removalsBlocked) throw new Error("synthetic account storage unavailable");
       removals++;
       values.delete(name);
     },
@@ -65,6 +67,9 @@ function createSession(mock = false, protocol = "http:") {
     cookieWrites,
     blockReads(blocked) {
       readsBlocked = blocked;
+    },
+    blockRemovals(blocked) {
+      removalsBlocked = blocked;
     },
     emit(event) {
       for (const listener of listeners) listener({ storageArea: localStorage, ...event });
@@ -412,7 +417,7 @@ test("saved account privacy syncs across tabs and temporary privacy performs no 
   assert.deepEqual(snapshots, [false, false]);
 });
 
-test("the sign-out confirmation restores idle focus on cancellation and clears the session once on confirmation", () => {
+test("sign-out restores focus on cancel and allows retry after the browser blocks session removal", () => {
   const exports = {};
   const session = createSession();
   const location = { href: "/function/tasks" };
@@ -425,8 +430,15 @@ test("the sign-out confirmation restores idle focus on cancellation and clears t
       ownerDocument.activeElement = this;
     },
   };
+  const confirmed = { current: false };
+  let failed = false;
+  session.blockRemovals(true);
   const imports = {
-    react: { useRef: (current) => ({ current }) },
+    react: {
+      useId: () => "fixture-sign-out-error",
+      useRef: () => confirmed,
+      useState: () => [failed, (next) => (failed = next)],
+    },
     "react/jsx-runtime": jsxRuntime,
     "@/components/ui/alert-dialog": {
       AlertDialog: "dialog",
@@ -442,9 +454,15 @@ test("the sign-out confirmation restores idle focus on cancellation and clears t
   };
   runInNewContext(signOutDialog, { exports, require: (name) => imports[name], window: { location } });
 
-  const view = exports.SignOutDialog({ open: true, returnFocusRef: { current: trigger } });
-  const content = findElement(view, (element) => element.type === "section");
-  const confirm = findElement(view, (element) => element.type === "button" && element.props.children === "Sign out");
+  const render = () => exports.SignOutDialog({ open: true, returnFocusRef: { current: trigger } });
+  const content = findElement(render(), (element) => element.type === "section");
+  const button = (label) =>
+    findElement(render(), (element) => element.type === "button" && element.props.children === label).props;
+  const click = (label) => {
+    const event = new Event("click", { cancelable: true });
+    button(label).onClick(event);
+    return event;
+  };
   assert.equal(session.removals, 0);
   const close = new Event("close", { cancelable: true });
   content.props.onCloseAutoFocus(close);
@@ -455,8 +473,19 @@ test("the sign-out confirmation restores idle focus on cancellation and clears t
 
   content.props.onOpenAutoFocus();
   ownerDocument.activeElement = body;
-  confirm.props.onClick();
-  confirm.props.onClick();
+  assert.equal(click("Sign out").defaultPrevented, true);
+  assert.equal(session.removals, 0);
+  assert.equal(location.href, "/function/tasks");
+  const feedback = findElement(render(), (element) => element.props.role === "alert").props;
+  assert.equal(feedback.children, "Could not complete sign-out. Try again.");
+  assert.equal(button("Retry sign-out")["aria-describedby"], feedback.id);
+  assert.equal(click("Retry sign-out").defaultPrevented, true);
+  assert.equal(session.removals, 0);
+  assert.equal(session.auth.getToken(), "previous-token");
+  assert.deepEqual(session.cookieWrites, []);
+  session.blockRemovals(false);
+  assert.equal(click("Retry sign-out").defaultPrevented, false);
+  click("Retry sign-out");
   content.props.onCloseAutoFocus(new Event("close", { cancelable: true }));
   assert.equal(session.removals, 1);
   assert.equal(session.values.get(key), undefined);

@@ -1,6 +1,6 @@
 "use client";
 
-import { type RefObject, useRef, useState } from "react";
+import { type MouseEvent, type RefObject, useId, useRef, useState } from "react";
 
 import {
   AlertDialog,
@@ -42,11 +42,20 @@ export function SignOutDialog({
   returnFocusRef: RefObject<HTMLButtonElement | null>;
 }) {
   const confirmed = useRef(false);
+  const [signOutFailed, setSignOutFailed] = useState(false);
+  const errorId = useId();
 
-  function confirmSignOut() {
+  function confirmSignOut(event: MouseEvent<HTMLButtonElement>) {
     if (confirmed.current) return;
     confirmed.current = true;
-    auth.clearToken();
+    try {
+      auth.clearToken();
+    } catch {
+      event.preventDefault();
+      confirmed.current = false;
+      setSignOutFailed(true);
+      return;
+    }
     // Start a fresh request with the cleared session cookie.
     window.location.href = "/login";
   }
@@ -56,6 +65,7 @@ export function SignOutDialog({
       <AlertDialogContent
         onOpenAutoFocus={() => {
           confirmed.current = false;
+          setSignOutFailed(false);
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
@@ -73,10 +83,19 @@ export function SignOutDialog({
           <AlertDialogTitle>Sign out?</AlertDialogTitle>
           <AlertDialogDescription>Sign in again to continue using this workspace.</AlertDialogDescription>
         </AlertDialogHeader>
+        {signOutFailed && (
+          <p id={errorId} role="alert" className="text-destructive text-sm">
+            Could not complete sign-out. Try again.
+          </p>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={confirmSignOut}>
-            Sign out
+          <AlertDialogAction
+            variant="destructive"
+            aria-describedby={signOutFailed ? errorId : undefined}
+            onClick={confirmSignOut}
+          >
+            {signOutFailed ? "Retry sign-out" : "Sign out"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
