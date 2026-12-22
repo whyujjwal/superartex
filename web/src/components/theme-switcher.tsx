@@ -3,41 +3,55 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { persistPreference } from "@/lib/preferences/preferences-storage";
+import { THEME_MODE_OPTIONS } from "@/lib/preferences/theme";
 import { cn } from "@/lib/utils";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
-
-const THEME_CYCLE = ["light", "dark", "system"] as const;
 
 export function ThemeSwitcher({ className }: { className?: string }) {
   const themeMode = usePreferencesStore((s) => s.themeMode);
   const setThemeMode = usePreferencesStore((s) => s.setThemeMode);
+  const selectedLabel = THEME_MODE_OPTIONS.find(({ value }) => value === themeMode)?.label ?? themeMode;
 
-  const cycleTheme = () => {
-    const currentIndex = THEME_CYCLE.indexOf(themeMode);
-    const nextTheme = THEME_CYCLE[(currentIndex + 1) % THEME_CYCLE.length];
-
-    setThemeMode(nextTheme);
-    void persistPreference("theme_mode", nextTheme);
+  const changeTheme = (value: string) => {
+    const option = THEME_MODE_OPTIONS.find((option) => option.value === value);
+    if (!option || option.value === themeMode) return;
+    setThemeMode(option.value);
+    void persistPreference("theme_mode", option.value);
   };
 
   return (
-    <Button
-      type="button"
-      size="icon"
-      variant="ghost"
-      className={cn("text-muted-foreground", className)}
-      onClick={cycleTheme}
-      aria-label={`Current theme: ${themeMode}. Click to cycle themes`}
-    >
-      {/* SYSTEM */}
-      <Monitor className="hidden [html[data-theme-mode=system]_&]:block" />
-
-      {/* DARK (resolved) */}
-      <Sun className="hidden dark:block [html[data-theme-mode=system]_&]:hidden" />
-
-      {/* LIGHT (resolved) */}
-      <Moon className="block dark:hidden [html[data-theme-mode=system]_&]:hidden" />
-    </Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className={cn("text-muted-foreground", className)}
+          aria-label={`Theme, ${selectedLabel} selected`}
+          title="Choose theme"
+        >
+          <Monitor aria-hidden="true" className="hidden [html[data-theme-mode=system]_&]:block" />
+          <Moon aria-hidden="true" className="hidden dark:block [html[data-theme-mode=system]_&]:hidden" />
+          <Sun aria-hidden="true" className="block dark:hidden [html[data-theme-mode=system]_&]:hidden" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuRadioGroup value={themeMode} onValueChange={changeTheme}>
+          {THEME_MODE_OPTIONS.map(({ label, value }) => (
+            <DropdownMenuRadioItem key={value} value={value}>
+              {label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
