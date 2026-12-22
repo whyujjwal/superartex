@@ -100,6 +100,9 @@ function moveFocusFromTimeAction(control: HTMLDivElement | null, attribute: stri
 
 export function SessionExpiryLabel() {
   const reminderSummaryId = useId();
+  const signInDetailsId = useId();
+  const expiryId = `${signInDetailsId}-expiry`;
+  const timeLeftId = `${signInDetailsId}-remaining`;
   const countdownOnlyControl = useRef<HTMLDivElement>(null);
   const savedHideTimeControl = useRef<HTMLDivElement>(null);
   const hideTimeControl = useRef<HTMLDivElement>(null);
@@ -341,7 +344,7 @@ export function SessionExpiryLabel() {
           <DropdownMenuLabel className="grid gap-0.5">
             <span>Sign-in expiry</span>
             {timestamp && (
-              <time className="text-foreground" dateTime={timestamp}>
+              <time id={expiryId} className="text-foreground" dateTime={timestamp}>
                 {expiry.toLocaleString(undefined, {
                   year: "numeric",
                   month: "short",
@@ -354,10 +357,13 @@ export function SessionExpiryLabel() {
                 })}
               </time>
             )}
-            <span className="font-normal text-muted-foreground">{timeLeft}</span>
+            <span id={timeLeftId} className="font-normal text-muted-foreground">
+              {timeLeft}
+            </span>
           </DropdownMenuLabel>
           <DropdownMenuCheckboxItem
             ref={countdownOnlyControl}
+            aria-describedby={timestamp ? `${expiryId} ${timeLeftId}` : timeLeftId}
             data-sign-in-time-action=""
             checked={countdownOnly}
             onCheckedChange={changeCountdownOnly}
@@ -394,7 +400,11 @@ export function SessionExpiryLabel() {
               </DropdownMenuItem>
             </>
           )}
-          <DropdownMenuItem data-sign-in-time-action="" onSelect={(event) => void copyExpiry(event, "remaining")}>
+          <DropdownMenuItem
+            aria-describedby={timeLeftId}
+            data-sign-in-time-action=""
+            onSelect={(event) => void copyExpiry(event, "remaining")}
+          >
             Copy remaining sign-in time
           </DropdownMenuItem>
         </>

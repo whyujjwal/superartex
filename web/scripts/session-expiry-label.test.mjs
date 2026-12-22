@@ -785,6 +785,30 @@ test("countdown-only mode remains in the same tab when storage writes are blocke
   assert.equal(readLabel(label.render()).exact, expiry.toISOString());
 });
 
+test("keyboard-accessible time controls describe only the displayed sign-in values", () => {
+  const expiry = new Date(start + 5 * minute);
+  const label = mount(expiry);
+  const details = () => findExpiryLabel(label.render()).props.children;
+  const [, exact, remaining] = details();
+  assert.ok(exact.props.id && remaining.props.id && exact.props.id !== remaining.props.id);
+  assert.equal(label.countdownOnlyCheckbox()["aria-describedby"], `${exact.props.id} ${remaining.props.id}`);
+  assert.equal(label.remainingCopyAction()["aria-describedby"], remaining.props.id);
+  assert.equal(remaining.props["aria-live"], undefined);
+  assert.equal(remaining.props.role, undefined);
+
+  label.countdownOnlyCheckbox().onCheckedChange(true);
+  const [, hiddenExact, stillRemaining] = details();
+  assert.equal(hiddenExact, null);
+  assert.equal(stillRemaining.props.id, remaining.props.id);
+  assert.equal(label.countdownOnlyCheckbox()["aria-describedby"], remaining.props.id);
+  assert.equal(label.remainingCopyAction()["aria-describedby"], remaining.props.id);
+
+  label.hideTimeCheckbox().onCheckedChange(true);
+  assert.equal(findExpiryLabel(label.render()), undefined);
+  assert.equal(label.countdownOnlyCheckbox(), undefined);
+  assert.equal(label.remainingCopyAction(), undefined);
+});
+
 test("the account menu shows time remaining alongside the exact session expiry", () => {
   const expiry = new Date(start + 5 * minute);
   const label = mount(expiry);
