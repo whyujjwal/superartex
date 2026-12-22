@@ -67,6 +67,7 @@ const TERMS_TEXT_SETTINGS_ID = "login-terms-text-settings";
 const TERMS_FIND_ID = "login-terms-find";
 const TERMS_FIND_OPTIONS_KEY = "superartex_terms_find_options";
 const TERMS_ARTICLE_BOOKMARK_KEY = "superartex_terms_article_bookmark";
+const TERMS_FIND_MAX_LENGTH = 256;
 const TERMS_FIND_ALL_HIGHLIGHT = "superartex-terms-matches";
 const TERMS_FIND_HIGHLIGHT = "superartex-terms-match";
 const TERMS_END_TOLERANCE = 8;
@@ -162,6 +163,18 @@ function scrollTermsTo(terms: HTMLElement, top: number, readToEnd: boolean) {
   terms.scrollTop = Math.min(top, limit);
 }
 
+function getTermsSelection(reader: HTMLElement) {
+  const selection = reader.ownerDocument.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return;
+
+  const node = selection.getRangeAt(0).commonAncestorContainer;
+  const element = node instanceof Element ? node : node.parentElement;
+  if (!reader.contains(node) || !element?.closest("h4, p, li") || element.closest('[aria-hidden="true"]')) return;
+
+  const text = selection.toString().trim();
+  if (text && text.length <= TERMS_FIND_MAX_LENGTH && !/[\r\n]/.test(text)) return text;
+}
+
 function findTermsMatches(
   terms: HTMLElement | null,
   query: string,
@@ -230,7 +243,7 @@ function TermsArticleHeading({ number, warning }: { number: number; warning?: bo
 }
 
 const termsKeyboardShortcuts = [
-  { keys: "Ctrl+F or Command+F", action: "Open or focus Find in Terms." },
+  { keys: "Ctrl+F or Command+F", action: "Open Find in Terms. Select a phrase in the reader first to search for it." },
   { keys: "Enter / Shift+Enter", action: "Go to the next or previous match from the search field." },
   { keys: "Alt+Enter or Option+Enter", action: "Focus the current match from the search field." },
   { keys: "Escape", action: "Clear a nonempty search from the search field." },
@@ -772,16 +785,18 @@ export default function LoginPage() {
   }
 
   function toggleTermsFind() {
-    if (termsFindOpen) {
-      resizeTermsReader(closeTermsFind);
-      return;
-    }
+    if (termsFindOpen) resizeTermsReader(closeTermsFind);
+    else openTermsFind();
+  }
 
+  function openTermsFind(query?: string) {
     const remembered = readTermsFindOptions();
+    const options = remembered ?? defaultTermsFindOptions;
     resizeTermsReader(() => {
-      setTermsFindOptions(remembered ?? defaultTermsFindOptions);
+      setTermsFindOptions(options);
       setRememberTermsFind(remembered !== null);
       setTermsFindOpen(true);
+      if (query) changeTermsQuery(query, options);
     });
     termsFindInputRef.current?.focus({ preventScroll: true });
   }
@@ -796,13 +811,18 @@ export default function LoginPage() {
     if (!isTermsFindShortcut(event)) return;
 
     event.preventDefault();
-    if (!event.repeat) focusTermsFind();
+    if (event.repeat) return;
+
+    const reader = termsBodyRef.current;
+    const query = reader?.contains(event.target as Node) ? getTermsSelection(reader) : undefined;
+    focusTermsFind(query);
   }
 
-  function focusTermsFind() {
+  function focusTermsFind(query?: string) {
     if (!termsOpen) return;
-    if (!termsFindOpen) toggleTermsFind();
+    if (!termsFindOpen) openTermsFind(query);
     else {
+      if (query && query !== termsQuery) resizeTermsReader(() => changeTermsQuery(query));
       termsFindInputRef.current?.focus({ preventScroll: true });
       termsFindInputRef.current?.select();
     }
@@ -1520,7 +1540,7 @@ export default function LoginPage() {
                         .filter(Boolean)
                         .join(" ")}
                       placeholder="Search Terms"
-                      maxLength={256}
+                      maxLength={TERMS_FIND_MAX_LENGTH}
                       className="h-7 w-36 min-w-0 appearance-none text-sm [&::-webkit-search-cancel-button]:hidden"
                       value={termsQuery}
                       onChange={(event) => changeTermsQuery(event.target.value)}
