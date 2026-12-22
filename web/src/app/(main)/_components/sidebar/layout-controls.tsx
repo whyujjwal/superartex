@@ -78,7 +78,13 @@ const SAVED_APPEARANCE_KEY = "superartex-saved-appearance";
 const SAVED_APPEARANCE_METADATA_KEY = "superartex-saved-appearance-meta";
 const MAX_SAVED_APPEARANCE_NAME_LENGTH = 60;
 
-type ImportOrigin = "file" | "paste" | "saved";
+type AppearanceSelectionOrigin = "file" | "paste" | "saved" | "defaults";
+const appearanceSelectionMessages = {
+  file: "Appearance imported.",
+  paste: "Appearance imported.",
+  saved: "Saved appearance applied.",
+  defaults: "Selected settings reset to defaults.",
+} satisfies Record<AppearanceSelectionOrigin, string>;
 type ImportReview = { settings: ImportedAppearanceSettings } & ({ origin: "file"; name: string } | { origin: "saved" });
 type SavedAppearanceMetadata = { savedAt: Date | null; name: string };
 type SavedAppearance = SavedAppearanceMetadata & { status: "saved"; text: string; settings: PreferenceValueMap };
@@ -87,7 +93,7 @@ type SavedAppearanceNameEdit = { original: SavedAppearance; draft: string };
 type SavedAppearanceUndo = { previous: SavedAppearance; replacement: SavedAppearance | null };
 type UndoSnapshot = { appearance: PreferenceValueMap; sequence: number } & (
   | { kind: "reset" }
-  | { kind: "import"; applied: ImportedAppearanceSettings; keys: PreferenceKey[]; origin: ImportOrigin }
+  | { kind: "apply"; applied: ImportedAppearanceSettings; keys: PreferenceKey[]; origin: AppearanceSelectionOrigin }
 );
 type SettingValue = { key: PreferenceKey; value: PreferenceValueMap[PreferenceKey] };
 type SettingChangeSnapshot = SettingValue & {
@@ -95,8 +101,8 @@ type SettingChangeSnapshot = SettingValue & {
   source: "default" | "saved";
 };
 
-function getUndoableImportKeys(snapshot: UndoSnapshot | null, appearance: PreferenceValueMap) {
-  return snapshot?.kind === "import" ? snapshot.keys.filter((key) => appearance[key] === snapshot.applied[key]) : [];
+function getUndoableAppliedKeys(snapshot: UndoSnapshot | null, appearance: PreferenceValueMap) {
+  return snapshot?.kind === "apply" ? snapshot.keys.filter((key) => appearance[key] === snapshot.applied[key]) : [];
 }
 
 function parseSavedAppearance(text: string): PreferenceValueMap | null {
@@ -278,6 +284,8 @@ export function LayoutControls() {
   const fileReadSequence = useRef(0);
   const undoSequence = useRef(0);
   const restoreDefaultsButton = useRef<HTMLButtonElement>(null);
+  const reviewDefaultsButton = useRef<HTMLButtonElement>(null);
+  const defaultsReviewHeading = useRef<HTMLHeadingElement>(null);
   const settingsFilterInput = useRef<HTMLInputElement>(null);
   const settingsRows = useRef<HTMLDivElement>(null);
   const filterJumpTarget = useRef<{ control: HTMLElement; key: "ArrowDown" | "ArrowUp" }>(null);
@@ -293,6 +301,7 @@ export function LayoutControls() {
   const [isImportDragOver, setIsImportDragOver] = useState(false);
   const [isReadingImport, setIsReadingImport] = useState(false);
   const [importReview, setImportReview] = useState<ImportReview | null>(null);
+  const [isReviewingDefaults, setIsReviewingDefaults] = useState(false);
   const [storedAppearance, setStoredAppearance] = useState<StoredAppearance>({ status: "empty" });
   const [savedAppearanceUndo, setSavedAppearanceUndo] = useState<SavedAppearanceUndo | null>(null);
   const [savedAppearanceNameEdit, setSavedAppearanceNameEdit] = useState<SavedAppearanceNameEdit | null>(null);
@@ -302,6 +311,7 @@ export function LayoutControls() {
     storedAppearance.status === "saved" ? getNamedAppearanceFilename(storedAppearance.name) : undefined;
   const savedReviewNotice = getSavedReviewNotice(importReview, storedAppearance);
   const appearanceReview = useAppearanceReview(appearance, importReview?.settings ?? null);
+  const defaultsReview = useAppearanceReview(appearance, isReviewingDefaults ? PREFERENCE_DEFAULTS : null);
   const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
   const [settingChangeSnapshot, setSettingChangeSnapshot] = useState<SettingChangeSnapshot | null>(null);
   const isChanged = (key: PreferenceKey) => appearance[key] !== PREFERENCE_DEFAULTS[key];
@@ -309,7 +319,9 @@ export function LayoutControls() {
   const changedSettingsText = formatChangedAppearanceSettings(appearance);
   const changedSettingsJson = serializeChangedAppearanceFile(appearance);
   const canUndoReset = undoSnapshot?.kind === "reset" && isDefaultAppearance;
-  const undoableImportKeys = getUndoableImportKeys(undoSnapshot, appearance);
+  const undoableAppliedKeys = getUndoableAppliedKeys(undoSnapshot, appearance);
+  const canUndoSelectedReset =
+    undoSnapshot?.kind === "apply" && undoSnapshot.origin === "defaults" && undoableAppliedKeys.length > 0;
   const undoableSettingChange =
     settingChangeSnapshot && appearance[settingChangeSnapshot.key] === settingChangeSnapshot.applied
       ? settingChangeSnapshot
@@ -433,8 +445,8 @@ export function LayoutControls() {
       if (!snapshot) return null;
       if (snapshot.kind === "reset") return isDefaultAppearance ? snapshot : null;
 
-      // Once edited, a preference stays out of undo even if it later matches the imported value.
-      const keys = getUndoableImportKeys(snapshot, appearance);
+      // Once edited, a preference stays out of undo even if it later matches the applied value.
+      const keys = getUndoableAppliedKeys(snapshot, appearance);
       if (keys.length === snapshot.keys.length) return snapshot;
       return keys.length ? { ...snapshot, keys } : null;
     });
@@ -447,6 +459,10 @@ export function LayoutControls() {
   useEffect(() => {
     if (importReview) importReviewHeading.current?.focus();
   }, [importReview]);
+
+  useEffect(() => {
+    if (isReviewingDefaults) defaultsReviewHeading.current?.focus();
+  }, [isReviewingDefaults]);
 
   useLayoutEffect(() => {
     const pending = focusAfterSettingChange.current;
@@ -747,10 +763,10 @@ export function LayoutControls() {
     setIsReadingImport(false);
   };
 
-  const applyImportedSettings = (
+  const applyAppearanceSelection = (
     settings: ImportedAppearanceSettings,
     selectedKeys: PreferenceKey[],
-    origin: ImportOrigin = "paste",
+    origin: AppearanceSelectionOrigin = "paste",
   ) => {
     invalidateFileRead();
     const keys = selectedKeys.filter((key) => settings[key] !== undefined && settings[key] !== appearance[key]);
@@ -762,8 +778,8 @@ export function LayoutControls() {
     const sequence = ++undoSequence.current;
     setSettingChangeSnapshot(null);
     applyPreferences(settings, keys);
-    setUndoSnapshot({ kind: "import", appearance, sequence, applied: settings, keys, origin });
-    toast.success(origin === "saved" ? "Saved appearance applied." : "Appearance imported.");
+    setUndoSnapshot({ kind: "apply", appearance, sequence, applied: settings, keys, origin });
+    toast.success(appearanceSelectionMessages[origin]);
   };
 
   const getUnchangedSavedAppearance = (unavailableMessage: string) => {
@@ -1146,8 +1162,10 @@ export function LayoutControls() {
     );
   };
 
-  const getReviewTrigger = (origin?: ImportOrigin) =>
-    origin === "saved" ? (reviewSavedButton.current ?? saveAppearanceButton.current) : importButton.current;
+  const getReviewTrigger = (origin?: AppearanceSelectionOrigin) => {
+    if (origin === "defaults") return reviewDefaultsButton.current;
+    return origin === "saved" ? (reviewSavedButton.current ?? saveAppearanceButton.current) : importButton.current;
+  };
 
   const closeImportReview = () => {
     setImportReview(null);
@@ -1161,13 +1179,38 @@ export function LayoutControls() {
 
   const applyImportReview = () => {
     if (!importReview || !appearanceReview.canApply) return;
-    applyImportedSettings(importReview.settings, appearanceReview.selectedKeys, importReview.origin);
+    applyAppearanceSelection(importReview.settings, appearanceReview.selectedKeys, importReview.origin);
     closeImportReview();
+  };
+
+  const closeDefaultsReview = () => {
+    setIsReviewingDefaults(false);
+    reviewDefaultsButton.current?.focus();
+  };
+
+  const toggleDefaultsReview = () => {
+    if (isReviewingDefaults) {
+      closeDefaultsReview();
+      return;
+    }
+    invalidateFileRead();
+    defaultsReview.resetSelection();
+    setIsReviewingDefaults(true);
+  };
+
+  const applyDefaultsReview = () => {
+    if (!defaultsReview.selectedKeys.length) return;
+    applyAppearanceSelection(PREFERENCE_DEFAULTS, defaultsReview.selectedKeys, "defaults");
+    closeDefaultsReview();
   };
 
   const restoreDefaults = () => {
     invalidateFileRead();
     if (isDefaultAppearance) return;
+    if (isReviewingDefaults) {
+      restoreDefaultsButton.current?.focus({ preventScroll: true });
+      setIsReviewingDefaults(false);
+    }
     const sequence = ++undoSequence.current;
     setSettingChangeSnapshot(null);
     applyPreferences(PREFERENCE_DEFAULTS);
@@ -1176,14 +1219,14 @@ export function LayoutControls() {
 
   const undoAppearance = () => {
     if (!undoSnapshot || undoSnapshot.sequence !== undoSequence.current) return;
-    if (!canUndoReset && !undoableImportKeys.length) return;
+    if (!canUndoReset && !undoableAppliedKeys.length) return;
 
     invalidateFileRead();
     undoSequence.current++;
-    const isImport = undoSnapshot.kind === "import";
-    applyPreferences(undoSnapshot.appearance, isImport ? undoableImportKeys : appearanceKeys);
+    const isSelection = undoSnapshot.kind === "apply";
+    applyPreferences(undoSnapshot.appearance, isSelection ? undoableAppliedKeys : appearanceKeys);
     setUndoSnapshot(null);
-    const focusTarget = isImport ? getReviewTrigger(undoSnapshot.origin) : restoreDefaultsButton.current;
+    const focusTarget = isSelection ? getReviewTrigger(undoSnapshot.origin) : restoreDefaultsButton.current;
     focusTarget?.focus();
     toast.success("Previous appearance restored.");
   };
@@ -1197,6 +1240,7 @@ export function LayoutControls() {
         } else {
           invalidateFileRead();
           setImportReview(null);
+          setIsReviewingDefaults(false);
           setSavedAppearanceNameEdit(null);
           setSavedAppearanceUndo(null);
           setIsImportDragOver(false);
@@ -1937,26 +1981,75 @@ export function LayoutControls() {
               <PasteAppearanceJson
                 appearance={appearance}
                 onOpen={invalidateFileRead}
-                onApply={applyImportedSettings}
+                onApply={applyAppearanceSelection}
               />
             )}
-            {undoableImportKeys.length > 0 && (
+            {undoableAppliedKeys.length > 0 && !canUndoSelectedReset && (
               <Button type="button" size="sm" variant="outline" className="w-full" onClick={undoAppearance}>
                 Undo import
               </Button>
             )}
           </section>
-          <div>
-            <Button
-              ref={restoreDefaultsButton}
-              type="button"
-              size="sm"
-              variant="outline"
-              className="w-full text-xs"
-              onClick={restoreDefaults}
-            >
-              Restore Defaults
-            </Button>
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                ref={reviewDefaultsButton}
+                type="button"
+                size="sm"
+                variant="outline"
+                className="grow text-xs"
+                aria-expanded={isReviewingDefaults}
+                aria-controls={isReviewingDefaults ? `${appearanceId}-defaults-review` : undefined}
+                onClick={toggleDefaultsReview}
+              >
+                Review defaults
+              </Button>
+              <Button
+                ref={restoreDefaultsButton}
+                type="button"
+                size="sm"
+                variant="outline"
+                className="grow text-xs"
+                onClick={restoreDefaults}
+              >
+                Restore Defaults
+              </Button>
+            </div>
+            {isReviewingDefaults && (
+              <section
+                id={`${appearanceId}-defaults-review`}
+                aria-labelledby={`${appearanceId}-defaults-review-title`}
+                className="space-y-2"
+              >
+                <h5
+                  ref={defaultsReviewHeading}
+                  id={`${appearanceId}-defaults-review-title`}
+                  tabIndex={-1}
+                  className="font-medium"
+                >
+                  Review appearance defaults
+                </h5>
+                <AppearanceChangesPreview review={defaultsReview} />
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={closeDefaultsReview}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={applyDefaultsReview}
+                    disabled={!defaultsReview.selectedKeys.length}
+                  >
+                    Restore selected defaults
+                  </Button>
+                </div>
+              </section>
+            )}
+            {canUndoSelectedReset && (
+              <Button type="button" size="sm" variant="outline" className="w-full" onClick={undoAppearance}>
+                Undo selected reset
+              </Button>
+            )}
             <div className={canUndoReset ? "mt-2 flex flex-wrap items-center justify-between gap-2" : "sr-only"}>
               <p role="status" className="text-muted-foreground text-xs">
                 {canUndoReset && "Appearance reset to defaults."}
