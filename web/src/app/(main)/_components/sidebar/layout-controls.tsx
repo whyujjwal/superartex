@@ -29,6 +29,7 @@ import {
   type ImportedAppearanceSettings,
   MAX_APPEARANCE_FILE_BYTES,
   parseAppearanceFile,
+  serializeAppearanceChangesFile,
   serializeAppearanceFile,
   serializeChangedAppearanceFile,
 } from "@/lib/preferences/appearance-file";
@@ -288,6 +289,7 @@ export function LayoutControls() {
   const reviewDefaultsButton = useRef<HTMLButtonElement>(null);
   const defaultsReviewHeading = useRef<HTMLHeadingElement>(null);
   const settingsFilterInput = useRef<HTMLInputElement>(null);
+  const exportVisibleSettingsButton = useRef<HTMLButtonElement>(null);
   const settingsRows = useRef<HTMLDivElement>(null);
   const filterJumpTarget = useRef<{ control: HTMLElement; key: "ArrowDown" | "ArrowUp" }>(null);
   const currentOptionsOnlyFilter = useRef<HTMLButtonElement>(null);
@@ -328,6 +330,7 @@ export function LayoutControls() {
       ? settingChangeSnapshot
       : null;
   const filter = normalizeAppearanceFilter(settingsFilter);
+  const hasSearchOrChangedFilter = Boolean(filter) || showChangedOnly;
   const comparedAppearance =
     showSavedDifferencesOnly && storedAppearance.status === "saved" ? storedAppearance.settings : null;
   const activeFilterCount =
@@ -342,7 +345,8 @@ export function LayoutControls() {
     matchesSettingSearch(key) &&
     (!showChangedOnly || isChanged(key)) &&
     (!comparedAppearance || appearance[key] !== comparedAppearance[key]);
-  const matchingSettingsCount = appearanceKeys.filter(matchesFilter).length;
+  const matchingSettingKeys = appearanceKeys.filter(matchesFilter);
+  const matchingSettingsCount = matchingSettingKeys.length;
   const filterJumpHintId = matchingSettingsCount > 0 ? `${appearanceId}-filter-jump-hint` : undefined;
   const filterJumpHint = "Press Down Arrow to focus the first visible setting or Up Arrow to focus the last.";
   let emptyMessage = "No appearance settings match.";
@@ -407,6 +411,7 @@ export function LayoutControls() {
       if (stored.status !== "saved") {
         if (
           (comparisonControl && focused === comparisonControl) ||
+          (comparedAppearance && !hasSearchOrChangedFilter && focused === exportVisibleSettingsButton.current) ||
           focused?.hasAttribute("data-appearance-saved-value-action")
         ) {
           settingsFilterInput.current?.focus({ preventScroll: true });
@@ -416,7 +421,7 @@ export function LayoutControls() {
       }
       return stored;
     },
-    [appearance, comparedAppearance, importReview, savedAppearanceUndo],
+    [appearance, comparedAppearance, hasSearchOrChangedFilter, importReview, savedAppearanceUndo],
   );
 
   useEffect(() => {
@@ -1074,6 +1079,11 @@ export function LayoutControls() {
     }
   };
 
+  const exportVisibleSettings = () => {
+    const json = serializeAppearanceChangesFile(appearance, matchingSettingKeys);
+    if (json) downloadAppearanceJson(json, "superartex-appearance-filtered.json");
+  };
+
   const copyChangedSettingsJson = async (trigger: HTMLButtonElement) => {
     if (!changedSettingsJson) return;
     if (await copyText(changedSettingsJson, trigger)) {
@@ -1375,20 +1385,36 @@ export function LayoutControls() {
                   </>
                 )}
               </p>
-              {activeFilterCount > 1 && (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => {
-                    clearSettingsFilter();
-                    setMatchCurrentOptions(false);
-                    setShowChangedOnly(false);
-                    setShowSavedDifferencesOnly(false);
-                  }}
-                >
-                  Clear filters
-                </Button>
+              {filtersActive && (
+                <div className="flex flex-wrap gap-1">
+                  {activeFilterCount > 1 && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => {
+                        clearSettingsFilter();
+                        setMatchCurrentOptions(false);
+                        setShowChangedOnly(false);
+                        setShowSavedDifferencesOnly(false);
+                      }}
+                    >
+                      Clear filters
+                    </Button>
+                  )}
+                  <Button
+                    ref={exportVisibleSettingsButton}
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                    aria-disabled={matchingSettingsCount === 0}
+                    title="Download the current values of the visible settings"
+                    onClick={exportVisibleSettings}
+                  >
+                    Export visible settings JSON
+                  </Button>
+                </div>
               )}
             </div>
             <Button
