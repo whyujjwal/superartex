@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -78,6 +79,27 @@ const settingControlSelector = '[role="combobox"], [role="radio"][aria-checked="
 const SAVED_APPEARANCE_KEY = "superartex-saved-appearance";
 const SAVED_APPEARANCE_METADATA_KEY = "superartex-saved-appearance-meta";
 const MAX_SAVED_APPEARANCE_NAME_LENGTH = 60;
+
+const appearanceGroupLabels = {
+  all: "All settings",
+  accessibility: "Accessibility",
+  theme: "Theme and fonts",
+  layout: "Layout",
+} as const;
+type AppearanceGroup = keyof typeof appearanceGroupLabels;
+
+const groupBySetting = {
+  theme_preset: "theme",
+  font: "theme",
+  ui_scale: "accessibility",
+  motion: "accessibility",
+  focus_outline: "accessibility",
+  theme_mode: "theme",
+  content_layout: "layout",
+  navbar_style: "layout",
+  sidebar_variant: "layout",
+  sidebar_collapsible: "layout",
+} satisfies Record<PreferenceKey, Exclude<AppearanceGroup, "all">>;
 
 type AppearanceSelectionOrigin = "file" | "paste" | "saved" | "defaults";
 const appearanceSelectionMessages = {
@@ -298,6 +320,7 @@ export function LayoutControls() {
   const focusAfterSelect = useRef<{ key: PreferenceKey; target: HTMLButtonElement }>(null);
   const focusAfterSettingChange = useRef<SettingValue & { row: Element }>(null);
   const [settingsFilter, setSettingsFilter] = useState("");
+  const [settingsGroup, setSettingsGroup] = useState<AppearanceGroup>("all");
   const [matchCurrentOptions, setMatchCurrentOptions] = useState(false);
   const [showChangedOnly, setShowChangedOnly] = useState(false);
   const [showSavedDifferencesOnly, setShowSavedDifferencesOnly] = useState(false);
@@ -330,18 +353,21 @@ export function LayoutControls() {
       ? settingChangeSnapshot
       : null;
   const filter = normalizeAppearanceFilter(settingsFilter);
-  const hasSearchOrChangedFilter = Boolean(filter) || showChangedOnly;
+  const hasGroupFilter = settingsGroup !== "all";
+  const hasNonComparisonFilter = Boolean(filter) || showChangedOnly || hasGroupFilter;
   const comparedAppearance =
     showSavedDifferencesOnly && storedAppearance.status === "saved" ? storedAppearance.settings : null;
   const activeFilterCount =
     Number(Boolean(filter)) +
     Number(Boolean(filter) && matchCurrentOptions) +
     Number(showChangedOnly) +
+    Number(hasGroupFilter) +
     Number(Boolean(comparedAppearance));
   const filtersActive = activeFilterCount > 0;
   const matchesSettingSearch = (key: PreferenceKey, value: string = appearance[key]) =>
     matchesAppearanceFilter(key, filter, matchCurrentOptions ? value : undefined);
   const matchesFilter = (key: PreferenceKey) =>
+    (!hasGroupFilter || groupBySetting[key] === settingsGroup) &&
     matchesSettingSearch(key) &&
     (!showChangedOnly || isChanged(key)) &&
     (!comparedAppearance || appearance[key] !== comparedAppearance[key]);
@@ -351,12 +377,14 @@ export function LayoutControls() {
   const filterJumpHint = "Press Down Arrow to focus the first visible setting or Up Arrow to focus the last.";
   let emptyMessage = "No appearance settings match.";
   if (comparedAppearance) {
-    emptyMessage =
-      filter || showChangedOnly
-        ? "No appearance settings match these filters."
-        : "Current settings match the saved appearance.";
+    emptyMessage = hasNonComparisonFilter
+      ? "No appearance settings match these filters."
+      : "Current settings match the saved appearance.";
   } else if (showChangedOnly) {
-    emptyMessage = filter ? "No changed appearance settings match." : "All appearance settings are at their defaults.";
+    emptyMessage =
+      filter || hasGroupFilter
+        ? "No changed appearance settings match."
+        : "All appearance settings are at their defaults.";
   }
 
   const refreshSavedAppearance = useCallback(
@@ -411,7 +439,7 @@ export function LayoutControls() {
       if (stored.status !== "saved") {
         if (
           (comparisonControl && focused === comparisonControl) ||
-          (comparedAppearance && !hasSearchOrChangedFilter && focused === exportVisibleSettingsButton.current) ||
+          (comparedAppearance && !hasNonComparisonFilter && focused === exportVisibleSettingsButton.current) ||
           focused?.hasAttribute("data-appearance-saved-value-action")
         ) {
           settingsFilterInput.current?.focus({ preventScroll: true });
@@ -421,7 +449,7 @@ export function LayoutControls() {
       }
       return stored;
     },
-    [appearance, comparedAppearance, hasSearchOrChangedFilter, importReview, savedAppearanceUndo],
+    [appearance, comparedAppearance, hasNonComparisonFilter, importReview, savedAppearanceUndo],
   );
 
   useEffect(() => {
@@ -1256,6 +1284,7 @@ export function LayoutControls() {
           setSavedAppearanceUndo(null);
           setIsImportDragOver(false);
           setSettingsFilter("");
+          setSettingsGroup("all");
           setMatchCurrentOptions(false);
           setShowChangedOnly(false);
           setShowSavedDifferencesOnly(false);
@@ -1337,6 +1366,27 @@ export function LayoutControls() {
                 {filterJumpHint}
               </span>
             )}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <Label htmlFor={`${appearanceId}-settings-group`} className="font-medium text-xs">
+                Settings group
+              </Label>
+              <NativeSelect
+                id={`${appearanceId}-settings-group`}
+                size="sm"
+                className="max-w-full **:data-[slot=native-select]:text-xs"
+                value={settingsGroup}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  if (Object.hasOwn(appearanceGroupLabels, value)) setSettingsGroup(value as AppearanceGroup);
+                }}
+              >
+                {Object.entries(appearanceGroupLabels).map(([value, label]) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </div>
             <div className="flex items-center gap-2 pt-2">
               <Checkbox
                 id={`${appearanceId}-current-options-only`}
@@ -1394,6 +1444,7 @@ export function LayoutControls() {
                       variant="ghost"
                       onClick={() => {
                         clearSettingsFilter();
+                        setSettingsGroup("all");
                         setMatchCurrentOptions(false);
                         setShowChangedOnly(false);
                         setShowSavedDifferencesOnly(false);
