@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { Keyboard, X } from "lucide-react";
 
@@ -45,6 +45,13 @@ const reportShortcutScope = "Focus the report preview in the Report tab first.";
 const reportSectionShortcutScope = "For section shortcuts, focus the report preview or a report heading.";
 const readMatchShortcutScope = "Focus Find in report with a matching search first.";
 const sectionShortcutKeys: readonly string[] = [REPORT_PREVIOUS_SECTION_KEY, REPORT_NEXT_SECTION_KEY];
+const singleKeyShortcutKeys = [OPEN_SHORTCUTS_HELP_KEY, REPORT_FIND_SHORTCUT_KEY, ...sectionShortcutKeys];
+const reportShortcutKeys = [
+  REPORT_FIND_SHORTCUT_KEY,
+  ...sectionShortcutKeys,
+  REPORT_HIDE_SHORTCUT_KEY,
+  REPORT_READ_MATCH_SHORTCUT,
+];
 const SHORTCUT_REFERENCE_PLATFORM_KEY = "superartex-shortcut-reference-platform";
 const SHORTCUT_REFERENCE_PLATFORM_CHANGED = "superartex:shortcut-reference-platform-changed";
 const shortcutPlatforms = { all: "All platforms", macos: "macOS", pc: "Windows and Linux" } as const;
@@ -190,6 +197,21 @@ export function KeyboardShortcutsDialog({
   const readMatchShortcutScopeId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const filterInput = useRef<HTMLInputElement>(null);
+  const workspaceSwitch = useRef<HTMLButtonElement>(null);
+  const singleKeySwitch = useRef<HTMLButtonElement>(null);
+  const attachDisabledShortcutGuide = useCallback((guide: HTMLDetailsElement | null) => {
+    if (!guide) return;
+    return () => {
+      const document = guide.ownerDocument;
+      if (!guide.contains(document.activeElement)) return;
+      // Read the switches after React has applied the new shortcut settings.
+      queueMicrotask(() => {
+        if (document.activeElement !== document.body && !guide.contains(document.activeElement)) return;
+        const target = singleKeySwitch.current?.disabled ? workspaceSwitch.current : singleKeySwitch.current;
+        target?.focus({ preventScroll: true });
+      });
+    };
+  }, []);
   const shortcutsEnabled = usePreferencesStore((state) => state.workspaceShortcutsEnabled);
   const setShortcutsEnabled = usePreferencesStore((state) => state.setWorkspaceShortcutsEnabled);
   const singleKeyShortcutsEnabled = usePreferencesStore((state) => state.singleKeyShortcutsEnabled);
@@ -199,15 +221,18 @@ export function KeyboardShortcutsDialog({
   const [platform, setPlatform] = useState<ShortcutPlatform>("all");
   const [filter, setFilter] = useState("");
   const singleKeyShortcutsActive = shortcutsEnabled && singleKeyShortcutsEnabled;
-  const availableShortcuts = shortcuts.filter(({ key }) => {
+  const contextShortcuts = shortcuts.filter(({ key }) => {
     if (key === SEARCH_PAGES_KEY) return showPageSearch;
-    if (key === OPEN_SHORTCUTS_HELP_KEY) return singleKeyShortcutsActive;
-    if (key === REPORT_FIND_SHORTCUT_KEY || sectionShortcutKeys.includes(key)) {
-      return showReportFind && singleKeyShortcutsActive;
-    }
-    if (key === REPORT_HIDE_SHORTCUT_KEY || key === REPORT_READ_MATCH_SHORTCUT) return showReportFind;
+    if (reportShortcutKeys.includes(key)) return showReportFind;
     return true;
   });
+  const availableShortcuts = contextShortcuts.filter(
+    ({ key }) => singleKeyShortcutsActive || !singleKeyShortcutKeys.includes(key),
+  );
+  const disabledSingleKeyShortcuts =
+    shortcutsEnabled && !singleKeyShortcutsActive
+      ? contextShortcuts.filter(({ key }) => singleKeyShortcutKeys.includes(key))
+      : [];
   const filterTerm = filter.trim().toLowerCase().replace(/\s+/g, " ");
   const matchingShortcuts = filterTerm
     ? availableShortcuts.filter(({ label, key }) => matchesShortcutFilter(label, key, filterTerm, platform))
@@ -388,17 +413,37 @@ export function KeyboardShortcutsDialog({
         </DialogHeader>
         <div className="flex items-center justify-between gap-4 rounded-md border p-3">
           <Label htmlFor={switchId}>Enable workspace shortcuts</Label>
-          <Switch id={switchId} checked={shortcutsEnabled} onCheckedChange={changeShortcutsEnabled} />
+          <Switch
+            ref={workspaceSwitch}
+            id={switchId}
+            checked={shortcutsEnabled}
+            onCheckedChange={changeShortcutsEnabled}
+          />
         </div>
         <div className="flex items-center justify-between gap-4 rounded-md border p-3">
           <Label htmlFor={singleKeySwitchId}>Enable single-key shortcuts</Label>
           <Switch
+            ref={singleKeySwitch}
             id={singleKeySwitchId}
             checked={singleKeyShortcutsEnabled}
             disabled={!shortcutsEnabled}
             onCheckedChange={changeSingleKeyShortcutsEnabled}
           />
         </div>
+        {disabledSingleKeyShortcuts.length > 0 && (
+          <details ref={attachDisabledShortcutGuide} className="rounded-md border p-3">
+            <summary className="cursor-pointer font-medium text-sm">Disabled single-key shortcuts</summary>
+            <p className="mt-2 text-muted-foreground text-xs">Enable single-key shortcuts to use these keys.</p>
+            <ul className="mt-2 space-y-1">
+              {disabledSingleKeyShortcuts.map(({ label, key }) => (
+                <li key={key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                  <span>{label}</span>
+                  <Kbd>{key}</Kbd>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         <div>
           <Button
             type="button"

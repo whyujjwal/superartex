@@ -99,6 +99,7 @@ function mountPreferences(storage) {
         ["all", platform],
       ]);
       const react = {
+        useCallback: (callback) => callback,
         useEffect: () => undefined,
         useId: () => "switch-id",
         useRef: () => ({}),
@@ -279,6 +280,29 @@ test("the shortcut reference handles Find chords only when its filter is present
   preferences.optOut();
   press({}, preferences.renderDialog());
   assert.deepEqual(calls, []);
+});
+
+test("the reference lists disabled single-key shortcuts separately from available search results", (t) => {
+  const preferences = mountPreferences(new Map([[singleKey, "off"]]));
+  t.after(() => preferences.unmount());
+  const disabledKeys = (view) => {
+    const section = findElement(view, (element) => element.type === "details");
+    if (!section) return [];
+    const list = findElement(section, (element) => element.type === "ul");
+    return Array.from(list.props.children, ({ props }) => props.children[1].props.children);
+  };
+
+  assert.deepEqual(disabledKeys(preferences.renderDialog()), ["?"]);
+  const filtered = preferences.renderDialog({ filter: "report", showReportFind: true });
+  assert.deepEqual(disabledKeys(filtered), ["?", "/", "[", "]"]);
+  const displayed = findElement(filtered, (element) => element.type === "dl");
+  assert.deepEqual(
+    Array.from(displayed.props.children, ({ props }) => props.children[0].props.children),
+    ["Hide report preview"],
+  );
+
+  preferences.optOut();
+  assert.deepEqual(disabledKeys(preferences.renderDialog({ showReportFind: true })), []);
 });
 
 test("the shortcut reference can match an action and a full key chord on the same row", (t) => {
