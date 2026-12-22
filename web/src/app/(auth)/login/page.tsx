@@ -262,6 +262,7 @@ export default function LoginPage() {
   const [termsMatchIndex, setTermsMatchIndex] = useState<number | null>(null);
   const [termsFindOrigin, setTermsFindOrigin] = useState<number | null>(null);
   const termsBodyRef = useRef<HTMLElement>(null);
+  const termsBookmarkActions = useRef<HTMLDivElement>(null);
   const refreshTermsProgress = useRef<(() => void) | null>(null);
   const termsArticleJump = useRef<{ article: number; heading: HTMLElement; top: number } | null>(null);
   const termsFindInputRef = useRef<HTMLInputElement>(null);
@@ -481,30 +482,76 @@ export default function LoginPage() {
     heading.focus({ preventScroll: true });
   }
 
-  function toggleTermsArticleBookmark() {
-    if (!currentTermsArticle) return;
+  const updateTermsArticleBookmark = useCallback((article: number | null) => {
+    const actions = termsBookmarkActions.current;
+    if (article === null && actions?.contains(actions.ownerDocument.activeElement)) {
+      termsBodyRef.current?.focus({ preventScroll: true });
+    }
+    setBookmarkedTermsArticle(article);
+  }, []);
+
+  useEffect(() => {
+    if (!termsOpen) return;
+
+    function refreshBookmark() {
+      try {
+        updateTermsArticleBookmark(parseTermsArticleBookmark(window.localStorage.getItem(TERMS_ARTICLE_BOOKMARK_KEY)));
+      } catch {
+        // Keep the current bookmark when access to storage is blocked.
+      }
+    }
+
+    function handleStorage(event: StorageEvent) {
+      if (event.key !== TERMS_ARTICLE_BOOKMARK_KEY && event.key !== null) return;
+      try {
+        if (event.storageArea !== window.localStorage) return;
+      } catch {
+        return;
+      }
+      refreshBookmark();
+    }
+
+    function handlePageShow(event: PageTransitionEvent) {
+      if (event.persisted) refreshBookmark();
+    }
+
+    refreshBookmark();
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("pageshow", handlePageShow);
+    return () => {
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("pageshow", handlePageShow);
+    };
+  }, [termsOpen, updateTermsArticleBookmark]);
+
+  function changeTermsArticleBookmark(article: number | null) {
     termsCopyRequest.current++;
     setTermsActionStatus("");
-    const removing = currentTermsArticle === bookmarkedTermsArticle;
+    const removing = article === null;
     try {
       if (removing) {
         const latest = parseTermsArticleBookmark(window.localStorage.getItem(TERMS_ARTICLE_BOOKMARK_KEY));
         if (latest !== bookmarkedTermsArticle) {
-          setBookmarkedTermsArticle(latest);
+          updateTermsArticleBookmark(latest);
           return;
         }
         window.localStorage.removeItem(TERMS_ARTICLE_BOOKMARK_KEY);
       } else {
         window.localStorage.setItem(
           TERMS_ARTICLE_BOOKMARK_KEY,
-          JSON.stringify({ version: TERMS_VERSION, article: currentTermsArticle }),
+          JSON.stringify({ version: TERMS_VERSION, article }),
         );
       }
-      setBookmarkedTermsArticle(removing ? null : currentTermsArticle);
-      setTermsActionStatus(removing ? "Terms bookmark removed." : `Article ${currentTermsArticle} bookmarked.`);
+      updateTermsArticleBookmark(article);
+      setTermsActionStatus(removing ? "Terms bookmark removed." : `Article ${article} bookmarked.`);
     } catch {
       setTermsActionStatus(removing ? "Could not remove the Terms bookmark." : "Could not save the Terms bookmark.");
     }
+  }
+
+  function toggleTermsArticleBookmark() {
+    if (!currentTermsArticle) return;
+    changeTermsArticleBookmark(currentTermsArticle === bookmarkedTermsArticle ? null : currentTermsArticle);
   }
 
   function jumpToAdjacentTermsSection(direction: -1 | 1) {
@@ -1276,16 +1323,29 @@ export default function LoginPage() {
                   Find in Terms
                 </Button>
                 {bookmarkedTermsArticle !== null && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    aria-controls={TERMS_TEXT_ID}
-                    aria-description={TERMS_ARTICLES[bookmarkedTermsArticle - 1]}
-                    onClick={() => jumpToTermsArticle(bookmarkedTermsArticle)}
-                  >
-                    Go to bookmarked article
-                  </Button>
+                  <div ref={termsBookmarkActions} className="flex max-w-full flex-wrap items-center gap-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-controls={TERMS_TEXT_ID}
+                      aria-description={TERMS_ARTICLES[bookmarkedTermsArticle - 1]}
+                      onClick={() => jumpToTermsArticle(bookmarkedTermsArticle)}
+                    >
+                      Go to bookmarked article
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="outline"
+                      aria-label="Remove Terms bookmark"
+                      aria-description={TERMS_ARTICLES[bookmarkedTermsArticle - 1]}
+                      title="Remove Terms bookmark"
+                      onClick={() => changeTermsArticleBookmark(null)}
+                    >
+                      <XIcon aria-hidden="true" />
+                    </Button>
+                  </div>
                 )}
                 {termsResumePosition !== null && (
                   <Button
