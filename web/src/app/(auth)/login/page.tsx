@@ -237,8 +237,27 @@ const termsKeyboardShortcuts = [
   { keys: "[ / ]", action: "Go to the previous or next section while reading the text." },
 ];
 
-function TermsKeyboardHelp() {
+function isTermsFindShortcut(event: ReactKeyboardEvent<HTMLDivElement>) {
+  return (
+    !event.defaultPrevented &&
+    event.ctrlKey !== event.metaKey &&
+    !event.altKey &&
+    !event.shiftKey &&
+    !event.nativeEvent.isComposing &&
+    event.nativeEvent.keyCode !== 229 &&
+    event.key.toLowerCase() === "f" &&
+    event.currentTarget.contains(event.target as Node)
+  );
+}
+
+function TermsKeyboardHelp({ onFind }: { onFind: () => void }) {
   const [open, setOpen] = useState(false);
+  const findOnClose = useRef(false);
+
+  function openFind() {
+    findOnClose.current = true;
+    setOpen(false);
+  }
 
   return (
     <Popover modal open={open} onOpenChange={setOpen}>
@@ -257,8 +276,18 @@ function TermsKeyboardHelp() {
         align="start"
         aria-label="Terms keyboard shortcuts"
         className="max-h-(--radix-popover-content-available-height) max-w-[calc(100vw-1rem)] overflow-y-auto"
+        onKeyDown={(event) => {
+          if (!isTermsFindShortcut(event)) return;
+          event.preventDefault();
+          if (!event.repeat) openFind();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!findOnClose.current) return;
+          findOnClose.current = false;
+          event.preventDefault();
+          onFind();
+        }}
       >
-        <p className="text-muted-foreground text-xs">Close this guide to use the shortcuts.</p>
         <dl className="space-y-2 text-xs">
           {termsKeyboardShortcuts.map(({ keys, action }) => (
             <div key={keys}>
@@ -269,9 +298,14 @@ function TermsKeyboardHelp() {
             </div>
           ))}
         </dl>
-        <Button type="button" size="sm" variant="outline" className="self-start" onClick={() => setOpen(false)}>
-          Close shortcut guide
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={() => setOpen(false)}>
+            Close shortcut guide
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={openFind}>
+            Find in Terms
+          </Button>
+        </div>
       </PopoverContent>
     </Popover>
   );
@@ -759,22 +793,14 @@ export default function LoginPage() {
   }
 
   function handleTermsFindShortcut(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (
-      !termsOpen ||
-      event.defaultPrevented ||
-      event.ctrlKey === event.metaKey ||
-      event.altKey ||
-      event.shiftKey ||
-      event.nativeEvent.isComposing ||
-      event.nativeEvent.keyCode === 229 ||
-      event.key.toLowerCase() !== "f" ||
-      !event.currentTarget.contains(event.target as Node)
-    ) {
-      return;
-    }
+    if (!isTermsFindShortcut(event)) return;
 
     event.preventDefault();
-    if (event.repeat) return;
+    if (!event.repeat) focusTermsFind();
+  }
+
+  function focusTermsFind() {
+    if (!termsOpen) return;
     if (!termsFindOpen) toggleTermsFind();
     else {
       termsFindInputRef.current?.focus({ preventScroll: true });
@@ -1372,7 +1398,7 @@ export default function LoginPage() {
                 >
                   Find in Terms
                 </Button>
-                <TermsKeyboardHelp />
+                <TermsKeyboardHelp onFind={focusTermsFind} />
                 {bookmarkedTermsArticle !== null && (
                   <div ref={termsBookmarkActions} className="flex max-w-full flex-wrap items-center gap-1">
                     <Button
