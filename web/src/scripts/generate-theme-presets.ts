@@ -2,8 +2,7 @@
  * Script: generate-theme-presets.ts
  *
  * This script scans the /styles/presets directory for CSS files containing theme definitions.
- * It extracts `label:`, `value:`, and primary color definitions (`--primary`) for both light and dark modes.
- * These primary colors are used to visually represent each theme in the UI (e.g., colored dots or theme previews).
+ * It extracts `label:`, `value:`, and the primary and background colors for both light and dark previews.
  * Default theme colors are fetched from /app/globals.css.
  * All extracted metadata is injected into a marked section of the /lib/preferences/theme.ts file.
  *
@@ -34,7 +33,18 @@ if (files.length === 0) {
   console.warn("⚠️ No preset CSS files found. Only default preset will be included.");
 }
 
-const presets = files.map((file) => {
+function readPreviewColors(lightRule: string, darkRule: string) {
+  const readToken = (pattern: RegExp) => ({
+    light: lightRule.match(pattern)?.[1]?.trim() ?? "",
+    dark: darkRule.match(pattern)?.[1]?.trim() ?? "",
+  });
+  return {
+    primary: readToken(/--primary:\s*([^;]+);/),
+    background: readToken(/--background:\s*([^;]+);/),
+  };
+}
+
+const customPresets = files.map((file) => {
   const filePath = path.join(presetDir, file);
   const content = fs.readFileSync(filePath, "utf8");
 
@@ -51,19 +61,15 @@ const presets = files.map((file) => {
   const label = labelMatch?.[1]?.trim() ?? file.replace(".css", "");
   const value = valueMatch?.[1]?.trim() ?? file.replace(".css", "");
 
-  const lightPrimaryMatch = content.match(/:root\[data-theme-preset="[^"]*"\][\s\S]*?--primary:\s*([^;]+);/);
-  const darkPrimaryMatch = content.match(/\.dark:root\[data-theme-preset="[^"]*"\][\s\S]*?--primary:\s*([^;]+);/);
+  const lightRule = content.match(/^\s*:root\[data-theme-preset="[^"]*"\]\s*\{([^}]*)\}/m)?.[1] ?? "";
+  const darkRule = content.match(/^\s*\.dark:root\[data-theme-preset="[^"]*"\]\s*\{([^}]*)\}/m)?.[1] ?? "";
+  const colors = readPreviewColors(lightRule, darkRule);
 
-  const primary = {
-    light: lightPrimaryMatch?.[1]?.trim() ?? "",
-    dark: darkPrimaryMatch?.[1]?.trim() ?? "",
-  };
-
-  if (!lightPrimaryMatch || !darkPrimaryMatch) {
+  if (!colors.primary.light || !colors.primary.dark) {
     console.warn(`⚠️ Missing --primary for ${file} (light or dark). Check CSS syntax.`);
   }
 
-  return { label, value, primary };
+  return { label, value, ...colors };
 });
 
 const globalStylesPath = path.resolve(__dirname, "../app/globals.css");
@@ -77,18 +83,21 @@ try {
   process.exit(1);
 }
 
-const defaultLightPrimaryRegex = /:root\s*{[^}]*--primary:\s*([^;]+);/;
-const defaultDarkPrimaryRegex = /\.dark\s*{[^}]*--primary:\s*([^;]+);/;
+const defaultColors = readPreviewColors(
+  globalContent.match(/^\s*:root\s*\{([^}]*)\}/m)?.[1] ?? "",
+  globalContent.match(/^\s*\.dark\s*\{([^}]*)\}/m)?.[1] ?? "",
+);
 
-const defaultLightPrimaryMatch = defaultLightPrimaryRegex.exec(globalContent);
-const defaultDarkPrimaryMatch = defaultDarkPrimaryRegex.exec(globalContent);
-
-const defaultPrimary = {
-  light: defaultLightPrimaryMatch?.[1]?.trim() ?? "",
-  dark: defaultDarkPrimaryMatch?.[1]?.trim() ?? "",
-};
-
-presets.unshift({ label: "Default", value: "default", primary: defaultPrimary });
+const presets = [
+  { label: "Default", value: "default", ...defaultColors },
+  ...customPresets.map((preset) => ({
+    ...preset,
+    background: {
+      light: preset.background.light || defaultColors.background.light,
+      dark: preset.background.dark || defaultColors.background.dark,
+    },
+  })),
+];
 
 const generatedBlock = `// --- generated:themePresets:start ---
 

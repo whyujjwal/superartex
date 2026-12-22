@@ -18,6 +18,10 @@ export const THEME_PRESET_OPTIONS = [
       light: "#a33d18",
       dark: "#ff9b63",
     },
+    background: {
+      light: "#f0f0ed",
+      dark: "#07080a",
+    },
   },
   {
     label: "Brutalist",
@@ -25,6 +29,10 @@ export const THEME_PRESET_OPTIONS = [
     primary: {
       light: "oklch(0.6489 0.237 26.9728)",
       dark: "oklch(0.7044 0.1872 23.1858)",
+    },
+    background: {
+      light: "oklch(1 0 0)",
+      dark: "oklch(0 0 0)",
     },
   },
   {
@@ -34,6 +42,10 @@ export const THEME_PRESET_OPTIONS = [
       light: "oklch(0.5106 0.2301 276.9656)",
       dark: "oklch(0.6801 0.1583 276.9349)",
     },
+    background: {
+      light: "oklch(0.9789 0.0082 121.6272)",
+      dark: "oklch(0 0 0)",
+    },
   },
   {
     label: "Tangerine",
@@ -41,6 +53,10 @@ export const THEME_PRESET_OPTIONS = [
     primary: {
       light: "oklch(0.64 0.17 36.44)",
       dark: "oklch(0.64 0.17 36.44)",
+    },
+    background: {
+      light: "oklch(0.94 0 236.5)",
+      dark: "oklch(0.26 0.03 262.67)",
     },
   },
 ] as const;

@@ -255,6 +255,7 @@ export function LayoutControls() {
     sidebar_collapsible: collapsible,
   } = appearance;
   const resolvedThemeMode = usePreferencesStore((s) => s.resolvedThemeMode);
+  const selectedPreset = THEME_PRESET_OPTIONS.find((preset) => preset.value === themePreset);
   const setThemeMode = usePreferencesStore((s) => s.setThemeMode);
   const setThemePreset = usePreferencesStore((s) => s.setThemePreset);
   const setContentLayout = usePreferencesStore((s) => s.setContentLayout);
@@ -1429,23 +1430,42 @@ export function LayoutControls() {
                   size="sm"
                   className="w-full text-xs"
                 >
-                  <SelectValue placeholder="Preset" />
+                  <SelectValue placeholder="Preset">
+                    {selectedPreset && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: selectedPreset.primary[resolvedThemeMode] }}
+                        />
+                        {selectedPreset.label}
+                      </>
+                    )}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent
                   aria-labelledby={`${appearanceId}-theme-preset-label`}
                   data-appearance-setting="theme_preset"
                   onCloseAutoFocus={(event) => restoreFocusAfterSelect("theme_preset", event)}
                 >
+                  <p aria-hidden="true" className="px-2 pt-1.5 text-muted-foreground text-xs">
+                    Light / dark previews
+                  </p>
                   <SelectGroup>
                     {THEME_PRESET_OPTIONS.map((preset) => (
                       <SelectItem key={preset.value} className="text-xs" value={preset.value}>
-                        <span
-                          className="size-2.5 rounded-full"
-                          style={{
-                            backgroundColor:
-                              (resolvedThemeMode ?? "light") === "dark" ? preset.primary.dark : preset.primary.light,
-                          }}
-                        />
+                        <span aria-hidden="true" className="inline-flex shrink-0 gap-1">
+                          {(["light", "dark"] as const).map((mode) => (
+                            <span
+                              key={mode}
+                              title={mode === "light" ? "Light mode" : "Dark mode"}
+                              className="flex h-4 w-5 items-center justify-center rounded-sm border"
+                              style={{ backgroundColor: preset.background[mode] }}
+                            >
+                              <span className="size-2 rounded-full" style={{ backgroundColor: preset.primary[mode] }} />
+                            </span>
+                          ))}
+                        </span>
                         {preset.label}
                       </SelectItem>
                     ))}
