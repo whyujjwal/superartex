@@ -38,6 +38,7 @@ const emptyResults = { matches: [] as Match[], matchNumber: "", invalidMatchNumb
 const defaultFindOptions = {
   matchCase: false,
   ignoreAccents: false,
+  ignoreQuoteStyle: false,
   wholeWords: false,
   headingsOnly: false,
   skipCodeBlocks: false,
@@ -64,6 +65,7 @@ function readRememberedFindOptions(): FindOptions | null {
     const {
       matchCase,
       ignoreAccents = defaultFindOptions.ignoreAccents,
+      ignoreQuoteStyle = defaultFindOptions.ignoreQuoteStyle,
       wholeWords,
       headingsOnly,
       skipCodeBlocks,
@@ -74,6 +76,7 @@ function readRememberedFindOptions(): FindOptions | null {
     if (
       typeof matchCase === "boolean" &&
       typeof ignoreAccents === "boolean" &&
+      typeof ignoreQuoteStyle === "boolean" &&
       typeof wholeWords === "boolean" &&
       typeof headingsOnly === "boolean" &&
       typeof skipCodeBlocks === "boolean" &&
@@ -84,6 +87,7 @@ function readRememberedFindOptions(): FindOptions | null {
       return {
         matchCase,
         ignoreAccents,
+        ignoreQuoteStyle,
         wholeWords,
         headingsOnly,
         skipCodeBlocks,
@@ -168,13 +172,21 @@ function findMatches(
   {
     matchCase,
     ignoreAccents,
+    ignoreQuoteStyle,
     wholeWords,
     headingsOnly,
     skipCodeBlocks,
-  }: Pick<FindOptions, "matchCase" | "ignoreAccents" | "wholeWords" | "headingsOnly" | "skipCodeBlocks">,
+  }: Pick<
+    FindOptions,
+    "matchCase" | "ignoreAccents" | "ignoreQuoteStyle" | "wholeWords" | "headingsOnly" | "skipCodeBlocks"
+  >,
 ) {
   const searchTerm = ignoreAccents ? query.replace(latinAccentClusters, foldLatinAccents) : query;
-  const words = searchTerm.split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const words = searchTerm.split(/\s+/).map((word) => {
+    const literal = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // Match equivalent punctuation in the pattern so result ranges retain the original text.
+    return ignoreQuoteStyle ? literal.replace(/['‘’]/g, "['‘’]").replace(/["“”]/g, '["“”]') : literal;
+  });
   const phrase = words.join("\\s+");
   const source = wholeWords ? `(?<!${wordCharacterClass})${phrase}(?!${wordCharacterClass})` : phrase;
   const pattern = new RegExp(source, matchCase ? "gu" : "giu");
@@ -367,6 +379,7 @@ export function ReportFind({
   const {
     matchCase,
     ignoreAccents,
+    ignoreQuoteStyle,
     wholeWords,
     headingsOnly,
     skipCodeBlocks,
@@ -413,6 +426,7 @@ export function ReportFind({
   const hasCustomOptions =
     matchCase ||
     ignoreAccents ||
+    ignoreQuoteStyle ||
     wholeWords ||
     headingsOnly ||
     skipCodeBlocks ||
@@ -461,6 +475,7 @@ export function ReportFind({
       nextMatches = findMatches(blocks, term, {
         matchCase,
         ignoreAccents,
+        ignoreQuoteStyle,
         wholeWords,
         headingsOnly,
         skipCodeBlocks: skipHiddenCode,
@@ -486,6 +501,7 @@ export function ReportFind({
     term,
     matchCase,
     ignoreAccents,
+    ignoreQuoteStyle,
     wholeWords,
     headingsOnly,
     skipHiddenCode,
@@ -700,6 +716,16 @@ export function ReportFind({
               onPressedChange={(next) => changeFindOptions({ ignoreAccents: next })}
             >
               Ignore accents
+            </Toggle>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              aria-description="Matches straight and curly quotes and apostrophes."
+              pressed={ignoreQuoteStyle}
+              onPressedChange={(next) => changeFindOptions({ ignoreQuoteStyle: next })}
+            >
+              Ignore quote style
             </Toggle>
             <Toggle
               size="sm"
