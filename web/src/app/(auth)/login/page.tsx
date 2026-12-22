@@ -13,6 +13,7 @@ import {
   ChevronUp,
   Copy,
   Download,
+  Keyboard,
   Printer,
   ShieldCheck,
   Undo2,
@@ -36,6 +37,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { PasswordInput } from "@/components/ui/password-input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { api, LoginError } from "@/lib/api";
 import { auth } from "@/lib/auth";
 import { getLoginDestination } from "@/lib/auth-redirects";
@@ -224,6 +226,54 @@ function TermsArticleHeading({ number, warning }: { number: number; warning?: bo
       {warning && <AlertTriangle className="size-4" aria-hidden="true" />}
       {TERMS_ARTICLES[number - 1]}
     </h4>
+  );
+}
+
+const termsKeyboardShortcuts = [
+  { keys: "Ctrl+F or Command+F", action: "Open or focus Find in Terms." },
+  { keys: "Enter / Shift+Enter", action: "Go to the next or previous match from the search field." },
+  { keys: "Alt+Enter or Option+Enter", action: "Focus the current match from the search field." },
+  { keys: "Escape", action: "Clear a nonempty search from the search field." },
+  { keys: "[ / ]", action: "Go to the previous or next section while reading the text." },
+];
+
+function TermsKeyboardHelp() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Popover modal open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="outline"
+          aria-label="Terms keyboard shortcuts"
+          title="Terms keyboard shortcuts"
+        >
+          <Keyboard aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        aria-label="Terms keyboard shortcuts"
+        className="max-h-(--radix-popover-content-available-height) max-w-[calc(100vw-1rem)] overflow-y-auto"
+      >
+        <p className="text-muted-foreground text-xs">Close this guide to use the shortcuts.</p>
+        <dl className="space-y-2 text-xs">
+          {termsKeyboardShortcuts.map(({ keys, action }) => (
+            <div key={keys}>
+              <dt>
+                <kbd className="font-medium">{keys}</kbd>
+              </dt>
+              <dd className="text-muted-foreground">{action}</dd>
+            </div>
+          ))}
+        </dl>
+        <Button type="button" size="sm" variant="outline" className="self-start" onClick={() => setOpen(false)}>
+          Close shortcut guide
+        </Button>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -1322,6 +1372,7 @@ export default function LoginPage() {
                 >
                   Find in Terms
                 </Button>
+                <TermsKeyboardHelp />
                 {bookmarkedTermsArticle !== null && (
                   <div ref={termsBookmarkActions} className="flex max-w-full flex-wrap items-center gap-1">
                     <Button
