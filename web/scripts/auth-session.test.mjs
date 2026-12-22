@@ -230,6 +230,8 @@ test("the account menu keeps its selection by ID and displays the latest details
   let selection;
   let savedHidden = false;
   let temporarilyHidden = false;
+  let saveFailed = false;
+  const retrySaving = () => undefined;
   let signOutPromptOpened = false;
   const imports = {
     react: {
@@ -255,6 +257,8 @@ test("the account menu keeps its selection by ID and displays the latest details
         hidden: savedHidden || temporarilyHidden,
         savedHidden,
         temporarilyHidden,
+        saveFailed,
+        retrySaving,
         setSavedHidden: (hidden) => (savedHidden = hidden),
         setHiddenUntilReload: (hidden) => (temporarilyHidden = hidden),
       }),
@@ -340,6 +344,17 @@ test("the account menu keeps its selection by ID and displays the latest details
   savedToggle(stillMasked).props.onCheckedChange(false);
   assert.equal(trigger(render([updatedFirst, updatedSecond])).props.title, updatedSecond.name);
 
+  saveFailed = true;
+  const unsavedPrivacy = render([updatedFirst]);
+  assert.equal(savedToggle(unsavedPrivacy).props["aria-description"], "This change applies in this tab until reload.");
+  const retry = findElement(unsavedPrivacy, (element) => element.props.children === "Retry saving account privacy");
+  assert.equal(retry.props.onSelect, retrySaving);
+  saveFailed = false;
+  assert.equal(
+    findElement(render([updatedFirst]), (element) => element.props.children === "Retry saving account privacy"),
+    undefined,
+  );
+
   assert.equal(trigger(render([updatedFirst])).props.title, updatedFirst.name);
   assert.equal(render([]), null);
 });
@@ -351,19 +366,30 @@ test("saved account privacy syncs across tabs and temporary privacy performs no 
   const exports = {};
   const snapshots = [];
   const cleanups = [];
+  const feedback = [];
   const localStorage = {
     setItem(name, value) {
       values.set(name, value);
     },
   };
+  const originalSetItem = localStorage.setItem;
   const imports = {
     react: {
+      useCallback: (callback) => callback,
+      useRef: (current) => ({ current }),
       useSyncExternalStore(subscribe, getSnapshot, serverSnapshot) {
         assert.equal(serverSnapshot(), false);
         const index = cleanups.length;
         const refresh = () => (snapshots[index] = getSnapshot());
         cleanups.push(subscribe(refresh));
         return refresh();
+      },
+    },
+    sonner: {
+      toast: {
+        warning: (message) => feedback.push(["warning", message]),
+        success: (message) => feedback.push(["success", message]),
+        dismiss: () => feedback.push(["dismiss"]),
       },
     },
     "@/lib/local-storage.client": { getLocalStorageValue: (name) => values.get(name) ?? null },
@@ -379,42 +405,66 @@ test("saved account privacy syncs across tabs and temporary privacy performs no 
   assert.equal(initial.hidden, true);
   assert.equal(initial.savedHidden, true);
   assert.equal(initial.temporarilyHidden, false);
+  assert.equal(initial.saveFailed, false);
   setHiddenUntilReload(true);
   assert.deepEqual([...values], [[setting, "true"]]);
-  assert.deepEqual(snapshots, [true, true]);
+  assert.deepEqual(snapshots, [true, true, false]);
 
-  setSavedHidden(false);
+  assert.equal(setSavedHidden(false), true);
   assert.equal(values.get(setting), "false");
-  assert.deepEqual(snapshots, [false, true]);
+  assert.deepEqual(snapshots, [false, true, false]);
 
   localStorage.setItem = () => {
     throw new Error("synthetic storage write failure");
   };
-  setSavedHidden(true);
+  assert.equal(setSavedHidden(true), false);
   assert.equal(values.get(setting), "false");
-  assert.deepEqual(snapshots, [true, true]);
+  assert.deepEqual(snapshots, [true, true, true]);
+  assert.deepEqual(feedback, [["warning", "Account privacy changed until this tab reloads."]]);
 
+  const focusCalls = [];
+  const retryNode = { ownerDocument: {} };
+  retryNode.ownerDocument.activeElement = retryNode;
+  initial.savedPrivacyRef.current = { focus: (options) => focusCalls.push(options) };
+  initial.retryControlRef(retryNode);
   const storageChange = (key, storageArea = localStorage) =>
     events.dispatchEvent(Object.assign(new Event("storage"), { key, storageArea }));
   storageChange(setting, {});
-  assert.deepEqual(snapshots, [true, true]);
+  assert.deepEqual(snapshots, [true, true, true]);
   storageChange("unrelated");
-  assert.deepEqual(snapshots, [true, true]);
+  assert.deepEqual(snapshots, [true, true, true]);
   storageChange(setting);
-  assert.deepEqual(snapshots, [false, true]);
+  initial.retryControlRef(null);
+  assert.equal(focusCalls.length, 1);
+  assert.equal(focusCalls[0].preventScroll, true);
+  assert.deepEqual(snapshots, [false, true, false]);
   values.set(setting, "true");
   events.dispatchEvent(new Event("pageshow"));
-  assert.deepEqual(snapshots, [true, true]);
+  assert.deepEqual(snapshots, [true, true, false]);
+  assert.deepEqual(feedback.at(-1), ["dismiss"]);
+  assert.equal(setSavedHidden(false), false);
+  assert.equal(values.get(setting), "true");
+  assert.deepEqual(snapshots, [false, true, true]);
+  localStorage.setItem = originalSetItem;
+  initial.retryControlRef(retryNode);
+  const select = new Event("select", { cancelable: true });
+  initial.retrySaving(select);
+  initial.retryControlRef(null);
+  assert.equal(select.defaultPrevented, false);
+  assert.equal(focusCalls.length, 1);
+  assert.equal(values.get(setting), "false");
+  assert.deepEqual(snapshots, [false, true, false]);
+  assert.deepEqual(feedback.at(-1), ["success", "Account privacy saved."]);
   values.clear();
   storageChange(null);
-  assert.deepEqual(snapshots, [false, true]);
+  assert.deepEqual(snapshots, [false, true, false]);
   setHiddenUntilReload(false);
-  assert.deepEqual(snapshots, [false, false]);
+  assert.deepEqual(snapshots, [false, false, false]);
   assert.equal(values.size, 0);
   for (const cleanup of cleanups) cleanup();
   values.set(setting, "true");
   storageChange(setting);
-  assert.deepEqual(snapshots, [false, false]);
+  assert.deepEqual(snapshots, [false, false, false]);
 });
 
 test("sign-out restores focus on cancel and allows retry after the browser blocks session removal", () => {

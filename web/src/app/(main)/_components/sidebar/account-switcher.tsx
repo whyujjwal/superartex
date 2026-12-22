@@ -37,6 +37,10 @@ export function AccountSwitcher({
     hidden: hideAccountDetails,
     savedHidden,
     temporarilyHidden,
+    saveFailed,
+    savedPrivacyRef,
+    retryControlRef,
+    retrySaving,
     setSavedHidden,
     setHiddenUntilReload,
   } = useHideAccountDetails();
@@ -111,13 +115,23 @@ export function AccountSwitcher({
           ))}
           <DropdownMenuSeparator />
           <DropdownMenuCheckboxItem
-            aria-description="Save this setting for future visits and other tabs."
+            ref={savedPrivacyRef}
+            aria-description={
+              saveFailed
+                ? "This change applies in this tab until reload."
+                : "Save this setting for future visits and other tabs."
+            }
             checked={savedHidden}
             onCheckedChange={setSavedHidden}
             onSelect={(event) => event.preventDefault()}
           >
             Hide account details in menus
           </DropdownMenuCheckboxItem>
+          {saveFailed && (
+            <DropdownMenuItem ref={retryControlRef} onSelect={retrySaving}>
+              Retry saving account privacy
+            </DropdownMenuItem>
+          )}
           <DropdownMenuCheckboxItem
             aria-description={
               savedHidden ? "Keeps this tab hidden if the saved preference is turned off." : "Applies only to this tab."
