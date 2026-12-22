@@ -1412,6 +1412,7 @@ function ReportPreview({
   const sections = outline ?? [];
   const [sectionFilter, setSectionFilter] = React.useState("");
   const [matchSectionPhrase, setMatchSectionPhrase] = React.useState(false);
+  const [includeParentHeadings, setIncludeParentHeadings] = React.useState(false);
   const [topLevelOnly, setTopLevelOnly] = React.useState(false);
   const [selectedSection, setSelectedSection] = React.useState("");
   const [includeSubsections, setIncludeSubsections] = React.useState(false);
@@ -1451,11 +1452,14 @@ function ReportPreview({
   const sectionHeadings = sections[0]?.level === REPORT_PREVIEW_FIRST_HEADING_LEVEL ? sections.slice(1) : sections;
   const topLevel = sectionHeadings.reduce((shallowest, section) => Math.min(shallowest, section.level), 6);
   const hasNestedSections = sectionHeadings.some((section) => section.level > topLevel);
+  const hasParentHeadings = sections.some(({ parent }) => parent !== null);
   const topLevelFilter = topLevelOnly && hasNestedSections;
   const isOutlineFiltered = hasSectionFilter || topLevelFilter;
   const filteredSections = isOutlineFiltered
     ? sections.filter(
-        (section) => (!topLevelFilter || section.level === topLevel) && matchesSectionFilter(section, filterTerms),
+        (section) =>
+          (!topLevelFilter || section.level === topLevel) &&
+          matchesSectionFilter(section, filterTerms, includeParentHeadings),
       )
     : sections;
   const noSectionsMatch = filteredSections.length === 0;
@@ -1679,14 +1683,21 @@ function ReportPreview({
     setSelectedSection(next);
   }
 
-  function changeSectionFilter(next: string, matchPhrase = matchSectionPhrase) {
+  function changeSectionFilter(next: string, matchPhrase = matchSectionPhrase, includeParents = includeParentHeadings) {
     setSectionFilter(next);
-    if (selected && !matchesSectionFilter(selected, getSectionFilterTerms(next, matchPhrase))) chooseSection("");
+    if (selected && !matchesSectionFilter(selected, getSectionFilterTerms(next, matchPhrase), includeParents)) {
+      chooseSection("");
+    }
   }
 
   function changeSectionPhrase(next: boolean) {
     setMatchSectionPhrase(next);
     changeSectionFilter(sectionFilter, next);
+  }
+
+  function changeIncludeParentHeadings(next: boolean) {
+    setIncludeParentHeadings(next);
+    changeSectionFilter(sectionFilter, matchSectionPhrase, next);
   }
 
   function changeTopLevelOnly(next: boolean) {
@@ -1751,7 +1762,7 @@ function ReportPreview({
     const from = { top: container.scrollTop, left: container.scrollLeft };
     // A scoped Find may scroll while applying the new section. Align the heading after it updates.
     flushSync(() => {
-      if (!matchesSectionFilter(section, filterTerms)) setSectionFilter("");
+      if (!matchesSectionFilter(section, filterTerms, includeParentHeadings)) setSectionFilter("");
       if (topLevelFilter && section.level !== topLevel) setTopLevelOnly(false);
       chooseSection(String(section.index));
       onNavigate?.();
@@ -2105,6 +2116,18 @@ function ReportPreview({
                 >
                   Match section phrase
                 </Toggle>
+                {hasParentHeadings && (
+                  <Toggle
+                    size="sm"
+                    variant="outline"
+                    aria-controls={selectId}
+                    aria-description="Matches words in each section heading or any of its parent headings."
+                    pressed={includeParentHeadings}
+                    onPressedChange={changeIncludeParentHeadings}
+                  >
+                    Include parent headings
+                  </Toggle>
+                )}
                 {hasNestedSections && (
                   <Toggle
                     size="sm"
@@ -3215,8 +3238,13 @@ function getSectionFilterTerms(value: string, matchPhrase: boolean) {
   return matchPhrase ? [normalized] : normalized.split(" ");
 }
 
-function matchesSectionFilter(section: ReportSection, terms: readonly string[]) {
-  return terms.every((term) => section.normalizedLabel.includes(term));
+function matchesSectionFilter(section: ReportSection, terms: readonly string[], includeParents: boolean) {
+  return terms.every((term) => {
+    for (let current: ReportSection | null = section; current; current = includeParents ? current.parent : null) {
+      if (current.normalizedLabel.includes(term)) return true;
+    }
+    return false;
+  });
 }
 
 function readCompleteReportText(container: HTMLElement, read: () => string) {
