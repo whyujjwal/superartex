@@ -252,7 +252,11 @@ function fixture({
     },
     input: (id, value) => byId(id).onChange({ target: { value } }),
     submitDisabled: () => getProps((element) => element.props.type === "submit").disabled,
-    submit: () => getProps((element) => element.type === "form").onSubmit({ preventDefault: noop }),
+    submit: () =>
+      getProps((element) => element.type === "form").onSubmit({
+        preventDefault: noop,
+        currentTarget: { ownerDocument: document, contains: () => false },
+      }),
     focus(element = body) {
       document.activeElement = element;
       for (const listener of focusListeners) listener({ target: element });
@@ -606,6 +610,48 @@ test("change password keeps a wrong-current-password error inline and preserves 
   assert.deepEqual(dialog.calls[1], ["correct password", "a different password"]);
   assert.deepEqual(dialog.openChanges, [false]);
   assert.deepEqual(dialog.toasts, ["Password changed"]);
+});
+
+test("password changes announce pending work and keep their submit control focused", async () => {
+  const request = Promise.withResolvers();
+  const dialog = fixture({ changePassword: () => request.promise });
+  dialog.input("cp-old", "synthetic current password");
+  dialog.input("cp-new", "synthetic replacement password");
+  dialog.input("cp-confirm", "synthetic replacement password");
+  const field = {};
+  dialog.focus(field);
+  const focusCalls = [];
+  const button = {
+    focus(options) {
+      focusCalls.push(options);
+      dialog.focus(button);
+    },
+  };
+  dialog.submitButton().ref.current = button;
+
+  const submit = findElement(dialog.render(), (element) => element.type === "form").props.onSubmit;
+  const event = {
+    preventDefault: () => undefined,
+    currentTarget: { ownerDocument: dialog.document, contains: (element) => element === field },
+  };
+  const pending = submit(event);
+  await submit(event);
+  assert.equal(dialog.calls.length, 1);
+  assert.equal(dialog.document.activeElement, button);
+  assert.equal(focusCalls[0], undefined, "The pending action should be scrolled into view");
+  assert.equal(dialog.submitButton().disabled, false);
+  assert.equal(dialog.submitButton()["aria-disabled"], true);
+  const pendingStatus = () =>
+    findElement(dialog.render(), (element) => element.props.children === "Changing password. Please wait.");
+  assert.equal(pendingStatus().props.role, "status");
+
+  request.reject(new Error("Data source temporarily unavailable, please retry later"));
+  await pending;
+  assert.equal(pendingStatus(), undefined);
+  assert.equal(dialog.submitButton()["aria-disabled"], undefined);
+  assert.equal(dialog.submitButton().children, "Retry change");
+  assert.equal(dialog.document.activeElement, button);
+  assert.equal(dialog.byId("cp-new").value, "synthetic replacement password");
 });
 
 test("a change request from a closed dialog cannot show an error when reopened", async () => {

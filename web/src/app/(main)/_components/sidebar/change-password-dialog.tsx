@@ -78,6 +78,7 @@ export function ChangePasswordDialog({
   const [saving, setSaving] = React.useState(false);
   const [submissionError, setSubmissionError] = React.useState("");
   const dialogVersion = React.useRef(0);
+  const requestPending = React.useRef(false);
   const currentPasswordInput = React.useRef<HTMLInputElement>(null);
   const submitButton = React.useRef<HTMLButtonElement>(null);
   const { isValid, lengthInvalid, confirmationMismatch, lengthMessage, lengthAnnouncement, confirmationMessage } =
@@ -148,10 +149,15 @@ export function ChangePasswordDialog({
     currentPasswordInput.current?.focus({ preventScroll: true });
   }
 
-  async function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!canSubmit || saving) return;
+    if (!canSubmit || requestPending.current) return;
+    requestPending.current = true;
     const version = dialogVersion.current;
+    const form = e.currentTarget;
+    if (form.contains(form.ownerDocument.activeElement)) {
+      submitButton.current?.focus();
+    }
     setSaving(true);
     setSubmissionError("");
     try {
@@ -167,6 +173,7 @@ export function ChangePasswordDialog({
         SAFE_SERVER_ERRORS.has(message) ? message : "Unable to change the password. Please try again.",
       );
     } finally {
+      requestPending.current = false;
       setSaving(false);
     }
   }
@@ -312,6 +319,9 @@ export function ChangePasswordDialog({
               {submissionError}
             </p>
           )}
+          <p role="status" className="sr-only">
+            {saving ? "Changing password. Please wait." : ""}
+          </p>
           <DialogFooter>
             <Button
               type="button"
@@ -325,7 +335,13 @@ export function ChangePasswordDialog({
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               Cancel
             </Button>
-            <Button ref={submitButton} type="submit" disabled={!canSubmit || saving}>
+            <Button
+              ref={submitButton}
+              type="submit"
+              disabled={!canSubmit}
+              aria-disabled={saving || undefined}
+              className="aria-disabled:cursor-wait aria-disabled:opacity-50"
+            >
               {saving ? "Changing…" : submitLabel}
             </Button>
           </DialogFooter>
