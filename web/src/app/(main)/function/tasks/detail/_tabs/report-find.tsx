@@ -379,6 +379,7 @@ export function ReportFind({
   const matchNumberId = React.useId();
   const matchNumberErrorId = React.useId();
   const disclosure = React.useRef<HTMLButtonElement>(null);
+  const clearScopeButton = React.useRef<HTMLButtonElement>(null);
   const matchJump = React.useRef<HTMLDivElement>(null);
   const sectionMatchJump = React.useRef<HTMLDetailsElement>(null);
   const [query, setQuery] = React.useState("");
@@ -450,6 +451,14 @@ export function ReportFind({
     !wrapNavigation ||
     keepReadingPosition;
 
+  const clearFindScope = React.useCallback(() => {
+    const button = clearScopeButton.current;
+    if (button && button.ownerDocument.activeElement === button) {
+      (expanded ? queryInput.current : disclosure.current)?.focus({ preventScroll: true });
+    }
+    setFindScope("report");
+  }, [expanded, queryInput]);
+
   React.useLayoutEffect(() => {
     const remembered = readRememberedFindOptions();
     if (remembered) {
@@ -474,9 +483,9 @@ export function ReportFind({
 
   React.useLayoutEffect(() => {
     if ((findScope === "section" && !selectedHeading) || (findScope === "block" && !selectedBlock)) {
-      setFindScope("report");
+      clearFindScope();
     }
-  }, [findScope, selectedHeading, selectedBlock]);
+  }, [findScope, selectedHeading, selectedBlock, clearFindScope]);
 
   React.useLayoutEffect(() => {
     if (indexed.current?.report !== report) indexed.current = null;
@@ -635,6 +644,24 @@ export function ReportFind({
             matches.length > allMatchesLimit &&
             ` · First ${allMatchesLimit.toLocaleString("en-US")} highlighted`}
         </output>
+        {findScope !== "report" && (
+          <div className="flex flex-wrap items-center gap-x-2">
+            <span className="text-muted-foreground text-xs">
+              {findScope === "section" ? "Limited to the selected section" : "Limited to the selected block"}
+            </span>
+            <Button
+              ref={clearScopeButton}
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              aria-description="Keeps the current search text and matching options."
+              onClick={clearFindScope}
+            >
+              Search whole report
+            </Button>
+          </div>
+        )}
         {!expanded && query && (
           <Button type="button" size="sm" variant="ghost" aria-controls={previewId} onClick={clearSearch}>
             Clear search
