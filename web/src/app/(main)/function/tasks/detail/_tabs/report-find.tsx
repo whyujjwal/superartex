@@ -27,6 +27,7 @@ type TextBlock = {
   element: Element;
   sectionHeading: Element | null;
   isCodeBlock: boolean;
+  isInTable: boolean;
   text: string;
   segments: { node: Text; start: number }[];
   accentFold?: AccentFold;
@@ -42,6 +43,7 @@ const defaultFindOptions = {
   wholeWords: false,
   headingsOnly: false,
   skipCodeBlocks: false,
+  skipTables: false,
   highlightAll: false,
   wrapNavigation: true,
   keepReadingPosition: false,
@@ -69,6 +71,7 @@ function readRememberedFindOptions(): FindOptions | null {
       wholeWords,
       headingsOnly,
       skipCodeBlocks,
+      skipTables = defaultFindOptions.skipTables,
       highlightAll,
       wrapNavigation = defaultFindOptions.wrapNavigation,
       keepReadingPosition = defaultFindOptions.keepReadingPosition,
@@ -80,6 +83,7 @@ function readRememberedFindOptions(): FindOptions | null {
       typeof wholeWords === "boolean" &&
       typeof headingsOnly === "boolean" &&
       typeof skipCodeBlocks === "boolean" &&
+      typeof skipTables === "boolean" &&
       typeof highlightAll === "boolean" &&
       typeof wrapNavigation === "boolean" &&
       typeof keepReadingPosition === "boolean"
@@ -91,6 +95,7 @@ function readRememberedFindOptions(): FindOptions | null {
         wholeWords,
         headingsOnly,
         skipCodeBlocks,
+        skipTables,
         highlightAll,
         wrapNavigation,
         keepReadingPosition,
@@ -113,7 +118,14 @@ function indexPreview(preview: HTMLElement) {
     let block = blocks.at(-1);
     if (!block || block.element !== element) {
       if (element.matches(headingSelector) && element.textContent?.trim()) sectionHeading = element;
-      block = { element, sectionHeading, isCodeBlock: element.closest("pre") !== null, text: "", segments: [] };
+      block = {
+        element,
+        sectionHeading,
+        isCodeBlock: element.closest("pre") !== null,
+        isInTable: element.closest("table") !== null,
+        text: "",
+        segments: [],
+      };
       blocks.push(block);
     }
     block.segments.push({ node, start: block.text.length });
@@ -176,9 +188,10 @@ function findMatches(
     wholeWords,
     headingsOnly,
     skipCodeBlocks,
+    skipTables,
   }: Pick<
     FindOptions,
-    "matchCase" | "ignoreAccents" | "ignoreQuoteStyle" | "wholeWords" | "headingsOnly" | "skipCodeBlocks"
+    "matchCase" | "ignoreAccents" | "ignoreQuoteStyle" | "wholeWords" | "headingsOnly" | "skipCodeBlocks" | "skipTables"
   >,
 ) {
   const searchTerm = ignoreAccents ? query.replace(latinAccentClusters, foldLatinAccents) : query;
@@ -192,7 +205,7 @@ function findMatches(
   const pattern = new RegExp(source, matchCase ? "gu" : "giu");
   const matches: Match[] = [];
   for (const block of blocks) {
-    if (skipCodeBlocks && block.isCodeBlock) continue;
+    if ((skipCodeBlocks && block.isCodeBlock) || (skipTables && block.isInTable)) continue;
     if (headingsOnly && !block.element.matches(headingSelector)) continue;
     if (ignoreAccents) block.accentFold ??= foldBlockAccents(block.text);
     const folded = ignoreAccents ? block.accentFold : undefined;
@@ -383,6 +396,7 @@ export function ReportFind({
     wholeWords,
     headingsOnly,
     skipCodeBlocks,
+    skipTables,
     highlightAll,
     wrapNavigation,
     keepReadingPosition,
@@ -430,6 +444,7 @@ export function ReportFind({
     wholeWords ||
     headingsOnly ||
     skipCodeBlocks ||
+    skipTables ||
     findScope !== "report" ||
     highlightAll ||
     !wrapNavigation ||
@@ -479,6 +494,7 @@ export function ReportFind({
         wholeWords,
         headingsOnly,
         skipCodeBlocks: skipHiddenCode,
+        skipTables,
       });
     }
 
@@ -505,6 +521,7 @@ export function ReportFind({
     wholeWords,
     headingsOnly,
     skipHiddenCode,
+    skipTables,
     sectionStart,
     sectionEnd,
     blockStart,
@@ -756,6 +773,16 @@ export function ReportFind({
               }}
             >
               Skip code blocks
+            </Toggle>
+            <Toggle
+              size="sm"
+              variant="outline"
+              aria-controls={previewId}
+              aria-description="Exclude report table headers and cells from Find results."
+              pressed={skipTables}
+              onPressedChange={(next) => changeFindOptions({ skipTables: next })}
+            >
+              Skip tables
             </Toggle>
             <Toggle
               size="sm"
