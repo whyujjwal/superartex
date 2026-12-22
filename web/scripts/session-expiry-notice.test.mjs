@@ -116,6 +116,7 @@ function mount({
     dismissedReminder: reminder.getDismissedSessionExpiryReminder,
     changeReminder: reminder.setSessionExpiryReminder,
     pauseReminder: reminder.setSessionExpiryReminderPaused,
+    isPaused: reminder.isSessionExpiryReminderPaused,
     changeSnooze: reminder.setSessionExpirySnooze,
     updateStoredReminder(value) {
       reminderMinutes = value;
@@ -130,6 +131,9 @@ function mount({
       const event = new Event("click", { cancelable: true });
       notices[index].options.action.onClick(event);
       return event;
+    },
+    clickPause(index = notices.length - 1) {
+      notices[index].options.cancel.onClick(new Event("click", { cancelable: true }));
     },
     closeWarning(index = notices.length - 1) {
       const { id, options } = notices[index];
@@ -237,6 +241,38 @@ test("a temporary pause silences and rearms the reminder in its own tab", () => 
   first.advance(now + 5 * minute);
   assert.equal(first.notices.length, 2);
   assert.equal(first.notices[1].options.action.label, "Snooze 1 minute");
+});
+
+test("the expiry warning can pause reminders in its tab when snoozing is unavailable", () => {
+  const options = { expiry: now + minute, reminderMinutes: "5", snoozeMinutes: "5" };
+  const first = mount(options);
+  const otherTab = mount(options);
+  assert.equal(first.notices[0].options.action, undefined);
+  assert.equal(first.notices[0].options.cancel.label, "Pause until reload");
+
+  first.clickPause();
+  first.closeWarning();
+  assert.equal(first.isPaused(), true);
+  assert.equal(first.dismissedReminder(), null);
+  assert.equal(first.timers.size, 0);
+  assert.equal(otherTab.isPaused(), false);
+  assert.equal(otherTab.notices.length, 1);
+
+  first.pauseReminder(false);
+  assert.equal(first.notices.length, 2);
+  assert.equal(first.isPaused(), false);
+});
+
+test("an old warning cannot pause reminders after account replacement or expiry", () => {
+  const fixture = mount({ expiry: now + 5 * minute, reminderMinutes: "15" });
+  fixture.replace("synthetic-replacement", now + 6 * minute);
+  assert.equal(fixture.notices.length, 2);
+  fixture.clickPause(0);
+  assert.equal(fixture.isPaused(), false);
+
+  fixture.advance(now + 6 * minute, false);
+  fixture.clickPause(1);
+  assert.equal(fixture.isPaused(), false);
 });
 
 test("pausing clears a pending snooze and leaves the saved Off setting in effect", () => {

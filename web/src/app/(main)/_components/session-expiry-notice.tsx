@@ -13,6 +13,7 @@ import {
   type PendingSessionExpirySnooze,
   setDismissedSessionExpiryReminder,
   setPendingSessionExpirySnooze,
+  setSessionExpiryReminderPaused,
 } from "@/lib/session-expiry-reminder.client";
 
 const MINUTE_MS = 60_000;
@@ -93,7 +94,9 @@ export function SessionExpiryNotice() {
 
       const id = toast.warning(WARNING_TITLE, {
         id: warningId,
-        classNames: { toast: WARNING_CLASS },
+        classNames: { toast: WARNING_CLASS, content: "min-w-[75%] flex-1" },
+        style: { flexWrap: "wrap" },
+        actionButtonStyle: { marginInlineStart: 0 },
         description: shownSnooze
           ? WARNING_DESCRIPTION
           : `${WARNING_DESCRIPTION} Your sign-in expires too soon to snooze.`,
@@ -110,6 +113,18 @@ export function SessionExpiryNotice() {
           };
           reopenDismissedWarning = reopen;
           setDismissedSessionExpiryReminder(reopen);
+        },
+        cancel: {
+          label: "Pause until reload",
+          onClick(event) {
+            if (event.defaultPrevented || warningId !== id || auth.getToken() !== token) return;
+            const expiry = auth.getSessionExpiry()?.getTime();
+            if (expiry === undefined || expiry <= Date.now()) return;
+
+            // Sonner closes the warning after activating its secondary button.
+            warningId = undefined;
+            setSessionExpiryReminderPaused(true);
+          },
         },
         action: shownSnooze
           ? {
