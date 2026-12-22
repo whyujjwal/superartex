@@ -2899,6 +2899,7 @@ function ReportReadingProgress({
   const parentSectionButton = React.useRef<HTMLButtonElement>(null);
   const previousSiblingSectionButton = React.useRef<HTMLButtonElement>(null);
   const nextSiblingSectionButton = React.useRef<HTMLButtonElement>(null);
+  const sectionPath = React.useRef<HTMLDetailsElement>(null);
   const sectionLinkButton = React.useRef<HTMLButtonElement>(null);
   const percentageControls = React.useRef<HTMLDivElement>(null);
   const percentageInput = React.useRef<HTMLInputElement>(null);
@@ -2906,6 +2907,7 @@ function ReportReadingProgress({
   const previousSiblingSection = currentSection?.previousSibling;
   const nextSiblingSection = currentSection?.nextSibling;
   const hasRelatedSection = Boolean(parentSection || previousSiblingSection || nextSiblingSection);
+  const ancestors = getReportSectionAncestors(currentSection);
   const percentageId = `${previewId}-jump-percentage`;
   const percentageErrorId = `${percentageId}-error`;
 
@@ -2916,12 +2918,19 @@ function ReportReadingProgress({
 
     const updateReadingSection = (section: ReportSection | null, progress: number | null = null) => {
       const focused = container.ownerDocument.activeElement;
+      const focusedAncestorId = focused?.getAttribute("data-report-ancestor") ?? null;
+      const losingSectionPathFocus =
+        sectionPath.current?.contains(focused) &&
+        (!section?.parent?.parent ||
+          (focusedAncestorId !== null &&
+            !getReportSectionAncestors(section).some(({ id }) => id === focusedAncestorId)));
       if (
         focused &&
         ((!section && (focused === sectionStartButton.current || focused === sectionLinkButton.current)) ||
           (!section?.parent && focused === parentSectionButton.current) ||
           (!section?.previousSibling && focused === previousSiblingSectionButton.current) ||
-          (!section?.nextSibling && focused === nextSiblingSectionButton.current))
+          (!section?.nextSibling && focused === nextSiblingSectionButton.current) ||
+          losingSectionPathFocus)
       ) {
         container.focus({ preventScroll: true });
       }
@@ -3070,6 +3079,35 @@ function ReportReadingProgress({
                     </span>
                   </Button>
                 ),
+            )}
+            {ancestors.length > 1 && (
+              <details ref={sectionPath} className="min-w-0 max-w-full rounded-md border px-2 py-1 text-foreground">
+                <summary className="cursor-pointer font-medium focus-visible:outline-2 focus-visible:outline-ring">
+                  Section path
+                </summary>
+                <ol className="mt-1 space-y-1">
+                  {ancestors.map((ancestor) => (
+                    <li key={ancestor.id}>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        className="wrap-anywhere h-auto w-full min-w-0 justify-start whitespace-normal"
+                        aria-controls={previewId}
+                        data-report-ancestor={ancestor.id}
+                        onClick={() => {
+                          if (sections?.[ancestor.index] === ancestor) onNavigateToSection(ancestor);
+                        }}
+                      >
+                        <bdi className="min-w-0 text-start">{ancestor.label}</bdi>
+                      </Button>
+                    </li>
+                  ))}
+                  <li aria-current="location" className="wrap-anywhere px-2 font-medium">
+                    <bdi>{currentSection.label}</bdi>
+                  </li>
+                </ol>
+              </details>
             )}
             <Button
               ref={sectionLinkButton}
@@ -3226,6 +3264,14 @@ function findSectionAtReadingLine(sections: ReportSection[], readingLine: number
     else high = middle;
   }
   return sections[low - 1];
+}
+
+function getReportSectionAncestors(section: ReportSection | null) {
+  const ancestors: ReportSection[] = [];
+  for (let ancestor = section?.parent; ancestor; ancestor = ancestor.parent) {
+    ancestors.push(ancestor);
+  }
+  return ancestors.reverse();
 }
 
 function normalizeSectionFilter(value: string) {
